@@ -1,5 +1,6 @@
 compiler/target/
 *.exe
+!Strand.exe
 *.obj
 *.pdb
 *.ilk
