@@ -1,0 +1,24 @@
+def worker(p: *int, n: int):
+  for i in range(n): atomic *p += 1
+
+fd = file.open('note.txt', 'w')
+if fd < 0: return 1
+file.write(fd, 'hi', 2)
+file.close(fd)
+fd = file.open('note.txt', 'r')
+buf = data.bytes(8)
+n = file.read(fd, buf, 7)
+buf[n] = 0
+print(buf)
+file.close(fd)
+data.free(buf)
+
+xs = data.float(100)
+parallel for i in range(data.len(xs)): xs[i] = 1.0
+print(data.sum(xs))
+data.free(xs)
+
+counter = 0
+h = thread.spawn(worker, &counter, 1000)
+thread.join(h)
+print(counter)

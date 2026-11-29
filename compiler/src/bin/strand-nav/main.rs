@@ -1,0 +1,1255 @@
+use std::fs;
+use std::io::{Read, Write};
+use std::net::{TcpListener, TcpStream};
+use std::path::{Path, PathBuf};
+use std::process::{Command, Stdio};
+use std::sync::OnceLock;
+use std::thread;
+use std::time::{Duration, Instant};
+
+const EMPTY_PROGRAM: &str = "\
+print(0)
+";
+
+struct Reply {
+    status: u16,
+    content_type: &'static str,
+    body: Vec<u8>,
+}
+
+struct Tool {
+    path: Option<String>,
+    version: Option<String>,
+}
+
+fn main() {
+    let mut args = std::env::args().skip(1);
+    let mut port = 47321u16;
+    let mut open = true;
+    while let Some(arg) = args.next() {
+        match arg.as_str() {
+            "--no-open" => open = false,
+            "--port" => {
+                port = args
+                    .next()
+                    .and_then(|value| value.parse().ok())
+                    .unwrap_or(port);
+            }
+            "-h" | "--help" => {
+                println!("strand-nav [--port 47321] [--no-open]\n\nOpen the Strand navigator and IDE.");
+                return;
+            }
+            other => {
+                eprintln!("unknown option {other}");
+                std::process::exit(1);
+            }
+        }
+    }
+    let (listener, port) = match bind_from(port) {
+        Ok(bound) => bound,
+        Err(err) => {
+            eprintln!("could not listen on 127.0.0.1: {err}");
+            std::process::exit(1);
+        }
+    };
+    let url = format!("http://127.0.0.1:{port}/");
+    println!("Strand Navigator  {url}");
+    let _ = std::io::stdout().flush();
+    if open {
+        open_browser(&url);
+    }
+    for conn in listener.incoming() {
+        let Ok(stream) = conn else { continue };
+        thread::spawn(move || {
+            let _ = std::panic::catch_unwind(std::panic::AssertUnwindSafe(|| {
+                if let Err(err) = handle(stream) {
+                    eprintln!("request error: {err}");
+                }
+            }));
+        });
+    }
+}
+
+fn bind_from(start: u16) -> std::io::Result<(TcpListener, u16)> {
+    let mut last = None;
+    for port in start..start.saturating_add(20) {
+        match TcpListener::bind(("127.0.0.1", port)) {
+            Ok(listener) => return Ok((listener, port)),
+            Err(err) => last = Some(err),
+        }
+    }
+    Err(last.unwrap_or_else(|| std::io::Error::new(std::io::ErrorKind::AddrInUse, "no free port")))
+}
+
+fn open_browser(url: &str) {
+    let _ = if cfg!(windows) {
+        Command::new("cmd").args(["/C", "start", "", url]).spawn()
+    } else if cfg!(target_os = "macos") {
+        Command::new("open").arg(url).spawn()
+    } else {
+        Command::new("xdg-open").arg(url).spawn()
+    };
+}
+
+fn handle(mut stream: TcpStream) -> std::io::Result<()> {
+    let req = match read_request(&mut stream) {
+        Ok(req) => req,
+        Err(_) => {
+            return write_response(
+                &mut stream,
+                400,
+                "application/json; charset=utf-8",
+                br#"{"ok":false,"message":"bad request"}"#,
+            );
+        }
+    };
+    let body = String::from_utf8_lossy(&req.body).into_owned();
+    let path = req.path.split('?').next().unwrap_or("/");
+    let segs: Vec<String> = path
+        .split('/')
+        .filter(|part| !part.is_empty())
+        .map(percent_decode)
+        .collect();
+    let reply = dispatch(&req.method, &segs, &body);
+    write_response(&mut stream, reply.status, reply.content_type, &reply.body)
+}
+
+fn dispatch(method: &str, segs: &[String], body: &str) -> Reply {
+    let s: Vec<&str> = segs.iter().map(String::as_str).collect();
+    match (method, s.as_slice()) {
+        ("GET", []) => Reply {
+            status: 200,
+            content_type: "text/html; charset=utf-8",
+            body: page_html().into_owned().into_bytes(),
+        },
+        ("GET", ["api", "status"]) => json_ok(status_json()),
+        ("GET", ["api", "docs"]) => docs_reply(),
+        ("GET", ["api", "examples"]) => json_ok(examples_json()),
+        ("GET", ["api", "projects"]) => json_ok(projects_json()),
+        ("POST", ["api", "projects"]) => create_project(body),
+        ("GET", ["api", "projects", name]) => project_reply(name),
+        ("DELETE", ["api", "projects", name]) => delete_project(name),
+        ("GET", ["api", "projects", name, "files", file]) => read_file(name, file),
+        ("PUT", ["api", "projects", name, "files", file]) => write_file(name, file, body),
+        ("DELETE", ["api", "projects", name, "files", file]) => delete_file(name, file),
+        ("POST", ["api", "projects", name, "settings"]) => save_settings(name, body),
+        ("POST", ["api", "projects", name, "build"]) => build_project(name, body),
+        ("POST", ["api", "projects", name, "run"]) => run_project(name, body),
+        ("POST", ["api", "check"]) => check_source(body),
+        _ => json_err(404, "not found"),
+    }
+}
+
+fn page_html() -> std::borrow::Cow<'static, str> {
+    let path = Path::new(env!("CARGO_MANIFEST_DIR")).join("src/bin/strand-nav/ui.html");
+    match fs::read_to_string(path) {
+        Ok(text) => std::borrow::Cow::Owned(text),
+        Err(_) => std::borrow::Cow::Borrowed(include_str!("ui.html")),
+    }
+}
+
+fn status_json() -> String {
+    let c = c_tool();
+    let nvcc = nvcc_tool();
+    format!(
+        r#"{{"ok":true,"version":"{}","projects":"{}","c_compiler":{},"c_version":{},"nvcc":{},"nvcc_version":{}}}"#,
+        env!("CARGO_PKG_VERSION"),
+        js_escape(&projects_root().display().to_string()),
+        json_opt(c.path.as_deref()),
+        json_opt(c.version.as_deref()),
+        json_opt(nvcc.path.as_deref()),
+        json_opt(nvcc.version.as_deref()),
+    )
+}
+
+fn c_tool() -> &'static Tool {
+    static TOOL: OnceLock<Tool> = OnceLock::new();
+    TOOL.get_or_init(|| match strandc::find_c_compiler() {
+        Some(path) => Tool {
+            version: version_line(&path),
+            path: Some(path.display().to_string()),
+        },
+        None => Tool {
+            path: None,
+            version: None,
+        },
+    })
+}
+
+fn nvcc_tool() -> &'static Tool {
+    static TOOL: OnceLock<Tool> = OnceLock::new();
+    TOOL.get_or_init(|| match strandc::find_nvcc() {
+        Some(path) => Tool {
+            version: version_line(&path),
+            path: Some(path.display().to_string()),
+        },
+        None => Tool {
+            path: None,
+            version: None,
+        },
+    })
+}
+
+fn version_line(path: &Path) -> Option<String> {
+    let output = Command::new(path).arg("--version").output().ok()?;
+    let text = String::from_utf8_lossy(&output.stdout);
+    let combined = if text.trim().is_empty() {
+        String::from_utf8_lossy(&output.stderr).into_owned()
+    } else {
+        text.into_owned()
+    };
+    combined
+        .lines()
+        .find(|line| !line.trim().is_empty())
+        .map(|line| line.trim().to_string())
+}
+
+fn docs_reply() -> Reply {
+    let path = Path::new(env!("CARGO_MANIFEST_DIR")).join("../docs/language.md");
+    match fs::read_to_string(path) {
+        Ok(text) => json_ok(format!(
+            r#"{{"ok":true,"markdown":"{}"}}"#,
+            js_escape(&normalize_newlines(text))
+        )),
+        Err(err) => json_err(500, &format!("cannot read the language guide: {err}")),
+    }
+}
+
+fn examples_json() -> String {
+    let mut items = Vec::new();
+    for name in example_names() {
+        items.push(format!(
+            r#"{{"name":"{}","blurb":"{}"}}"#,
+            js_escape(&name),
+            js_escape(blurb(&name))
+        ));
+    }
+    format!("[{}]", items.join(","))
+}
+
+fn example_names() -> Vec<String> {
+    let mut names = Vec::new();
+    if let Ok(entries) = fs::read_dir(examples_dir()) {
+        for entry in entries.flatten() {
+            let name = entry.file_name().to_string_lossy().to_string();
+            if valid_example(&name) {
+                names.push(name);
+            }
+        }
+    }
+    names.sort();
+    names
+}
+
+fn blurb(name: &str) -> &'static str {
+    match name {
+        "hello.strand" => "Print 42 and return.",
+        "pointers.strand" => "Allocate a buffer, sum it, and free it.",
+        "control.strand" => "while and if. Prints 45.",
+        "files.strand" => "Write note.txt with file.open and read it back.",
+        "text.strand" => "open_txt reads a whole text file and write_text replaces it.",
+        "csv.strand" => "Prints a csv table. The IDE shows it as a spreadsheet.",
+        "table_edit.strand" => "Edit a table. The IDE shows the grid as a spreadsheet.",
+        "text_edit.strand" => "Edit text in a variable and read UTF-16 back as UTF-8.",
+        "folder_snap.strand" => "A folder list is a snapshot. set does not rename the file.",
+        "office.strand" => "HTML, docx, and PDF print as text. The xlsx prints as a spreadsheet.",
+        "records.strand" => "INI, JSON, and TSV print as spreadsheets.",
+        "open_kinds.strand" => "Opens one file of each kind and prints it.",
+        "run_kinds.strand" => "Runs Python, C, Rust, and a notebook.",
+        "query_shop.strand" => "Queries SQLite. The result is a spreadsheet.",
+        "cloud.strand" => "Lists and reads S3, GCS, and Azure. The body is text.",
+        "file_scan.strand" => "Read a text file and scan it on the thread pool.",
+        "file_numbers.strand" => "Load numbers from a file, double them in parallel, and save them.",
+        "easy.strand" => "A file, a data array on the thread pool, and one spawned thread.",
+        "spawn.strand" => "An OS thread updates an atomic counter.",
+        "parallel.strand" => "A checked parallel loop and a reduction.",
+        "parallel_sum.strand" => "Sum 100000 ones on the thread pool.",
+        "gpu.strand" => "A gpu function scales an array.",
+        "overlap.strand" => "Fill on the CPU while a kernel scales.",
+        "cpu_gpu.strand" => "The CPU fills one array while the GPU scales another.",
+        "bench.strand" => "Time a serial dot product.",
+        _ => "Example program.",
+    }
+}
+
+fn projects_json() -> String {
+    let mut items = Vec::new();
+    if let Ok(entries) = fs::read_dir(projects_root()) {
+        for entry in entries.flatten() {
+            if !entry.path().join("project.json").is_file() {
+                continue;
+            }
+            let name = entry.file_name().to_string_lossy().to_string();
+            if valid_name(&name) {
+                items.push(project_json(&name));
+            }
+        }
+    }
+    items.sort();
+    format!("[{}]", items.join(","))
+}
+
+fn project_json(name: &str) -> String {
+    let dir = projects_root().join(name);
+    let (cpu, from) = read_meta(&dir);
+    let files = project_files(&dir)
+        .into_iter()
+        .map(|file| format!("\"{}\"", js_escape(&file)))
+        .collect::<Vec<_>>()
+        .join(",");
+    format!(
+        r#"{{"ok":true,"name":"{}","cpu":{},"from":"{}","path":"{}","files":[{files}]}}"#,
+        js_escape(name),
+        if cpu { "true" } else { "false" },
+        js_escape(&from),
+        js_escape(&dir.display().to_string()),
+    )
+}
+
+fn project_reply(name: &str) -> Reply {
+    if !valid_name(name) || !projects_root().join(name).join("project.json").is_file() {
+        return json_err(404, "no such project");
+    }
+    json_ok(project_json(name))
+}
+
+fn create_project(body: &str) -> Reply {
+    let name = json_string_field(body, "name").unwrap_or_default();
+    if !valid_name(&name) {
+        return json_err(400, "use a letter, then letters, digits, _ or -");
+    }
+    let dir = projects_root().join(&name);
+    if dir.exists() {
+        return json_err(400, "a project with that name already exists");
+    }
+    let example = json_string_field(body, "example").unwrap_or_default();
+    let (source, from) = if example.is_empty() {
+        (EMPTY_PROGRAM.to_string(), String::new())
+    } else if valid_example(&example) {
+        match fs::read_to_string(examples_dir().join(&example)) {
+            Ok(text) => (normalize_newlines(text), example),
+            Err(_) => return json_err(400, "unknown example"),
+        }
+    } else {
+        return json_err(400, "unknown example");
+    };
+    if fs::create_dir_all(&dir).is_err() {
+        return json_err(500, "could not create the project folder");
+    }
+    let cpu = true;
+    if fs::write(dir.join("main.strand"), &source).is_err() || write_meta(&dir, &name, cpu, &from).is_err() {
+        let _ = fs::remove_dir_all(&dir);
+        return json_err(500, "could not write the project");
+    }
+    json_ok(project_json(&name))
+}
+
+fn delete_project(name: &str) -> Reply {
+    if !valid_name(name) {
+        return json_err(400, "bad project name");
+    }
+    let dir = projects_root().join(name);
+    if !dir.join("project.json").is_file() {
+        return json_err(404, "no such project");
+    }
+    match fs::remove_dir_all(&dir) {
+        Ok(()) => json_ok(r#"{"ok":true}"#.to_string()),
+        Err(err) => json_err(500, &format!("could not delete the project: {err}")),
+    }
+}
+
+fn read_file(name: &str, file: &str) -> Reply {
+    let Some(path) = project_file(name, file) else {
+        return json_err(400, "bad path");
+    };
+    match fs::read_to_string(&path) {
+        Ok(text) => json_ok(format!(
+            r#"{{"ok":true,"file":"{}","source":"{}"}}"#,
+            js_escape(file),
+            js_escape(&normalize_newlines(text))
+        )),
+        Err(_) if path.is_file() => json_err(400, "could not read the file as text"),
+        Err(_) => json_err(404, "no such file"),
+    }
+}
+
+fn write_file(name: &str, file: &str, body: &str) -> Reply {
+    let Some(path) = project_file(name, file) else {
+        return json_err(400, "bad path");
+    };
+    if body.len() > 1_000_000 {
+        return json_err(400, "file is too large");
+    }
+    match fs::write(&path, body) {
+        Ok(()) => json_ok(format!(r#"{{"ok":true,"file":"{}"}}"#, js_escape(file))),
+        Err(err) => json_err(500, &format!("could not write the file: {err}")),
+    }
+}
+
+fn delete_file(name: &str, file: &str) -> Reply {
+    let Some(dir) = project_dir(name) else {
+        return json_err(404, "no such project");
+    };
+    if !valid_project_file(file) {
+        return json_err(400, "bad file name");
+    }
+    let files = project_files(&dir);
+    if files.len() <= 1 {
+        return json_err(400, "a project keeps at least one program");
+    }
+    match fs::remove_file(dir.join(file)) {
+        Ok(()) => json_ok(r#"{"ok":true}"#.to_string()),
+        Err(err) => json_err(500, &format!("could not delete the file: {err}")),
+    }
+}
+
+fn save_settings(name: &str, body: &str) -> Reply {
+    let Some(dir) = project_dir(name) else {
+        return json_err(404, "no such project");
+    };
+    let cpu = json_bool_field(body, "cpu").unwrap_or(true);
+    let (_, from) = read_meta(&dir);
+    if write_meta(&dir, name, cpu, &from).is_err() {
+        return json_err(500, "could not save the setting");
+    }
+    json_ok(project_json(name))
+}
+
+fn check_source(body: &str) -> Reply {
+    match strandc::inspect(body) {
+        Ok(_) => json_ok(r#"{"ok":true,"problems":[]}"#.to_string()),
+        Err(err) => json_ok(problem_json(err.line, err.col, &err.message, "", "")),
+    }
+}
+
+fn build_project(name: &str, body: &str) -> Reply {
+    let Some(dir) = project_dir(name) else {
+        return json_err(404, "no such project");
+    };
+    let file = json_string_field(body, "file").unwrap_or_else(|| "main.strand".into());
+    if valid_notebook(&file) {
+        return json_err(400, "Run executes this notebook");
+    }
+    if valid_source(&file) {
+        return json_err(400, "Run executes this file");
+    }
+    if !valid_file(&file) {
+        return json_err(400, "bad file name");
+    }
+    let Some(source) = json_string_field(body, "source") else {
+        return json_err(400, "missing source");
+    };
+    if source.len() > 1_000_000 {
+        return json_err(400, "file is too large");
+    }
+    let link = json_bool_field(body, "link").unwrap_or(true);
+    let input = dir.join(&file);
+    if fs::write(&input, &source).is_err() {
+        return json_err(500, "could not save the file");
+    }
+    let started = Instant::now();
+    let info = match strandc::inspect(&source) {
+        Ok(info) => info,
+        Err(err) => {
+            return json_ok(problem_json(err.line, err.col, &err.message, "", ""));
+        }
+    };
+    if link && !info.has_main {
+        return json_ok(problem_json(1, 1, "a program needs fn main() -> i32", "", ""));
+    }
+    let exe = exe_path(&input);
+    let c_path = with_ext(&input, "c");
+    let cu_path = with_ext(&input, "cu");
+    if !info.has_gpu {
+        let _ = fs::remove_file(&cu_path);
+    }
+    let opts = strandc::Options {
+        input: input.clone(),
+        output: if link { Some(exe.clone()) } else { None },
+        emit_c: if link { None } else { Some(c_path.clone()) },
+        check_only: false,
+        force_cpu: false,
+    };
+    if let Err(message) = strandc::drive(&opts) {
+        let c_text = fs::read_to_string(&c_path).unwrap_or_default();
+        let cuda_text = fs::read_to_string(&cu_path).unwrap_or_default();
+        return json_ok(format!(
+            r#"{{"ok":false,"ms":{},"message":"{}","exe":"","problems":[],"c":"{}","cuda":"{}","compiler":""}}"#,
+            started.elapsed().as_millis(),
+            js_escape(&message),
+            js_escape(&c_text),
+            js_escape(&cuda_text),
+        ));
+    }
+    let c_text = fs::read_to_string(&c_path).unwrap_or_default();
+    let cuda_text = fs::read_to_string(&cu_path).unwrap_or_default();
+    let compiler = compiler_label(info.has_gpu);
+    let message = if link {
+        format!("linked {} with {compiler}", exe.display())
+    } else {
+        format!("wrote {}", c_path.display())
+    };
+    json_ok(format!(
+        r#"{{"ok":true,"ms":{},"message":"{}","exe":"{}","problems":[],"c":"{}","cuda":"{}","compiler":"{}"}}"#,
+        started.elapsed().as_millis(),
+        js_escape(&message),
+        js_escape(&if link { exe.display().to_string() } else { String::new() }),
+        js_escape(&c_text),
+        js_escape(&cuda_text),
+        js_escape(&compiler),
+    ))
+}
+
+fn compiler_label(has_gpu: bool) -> String {
+    let cc = c_tool()
+        .path
+        .clone()
+        .unwrap_or_else(|| "the C compiler".into());
+    if !has_gpu {
+        return cc;
+    }
+    match nvcc_tool().path.clone() {
+        Some(nvcc) => format!("{cc} and {nvcc}"),
+        None => format!("{cc} (parallel code on the thread pool)"),
+    }
+}
+
+struct NbCell {
+    markdown: bool,
+    body: String,
+}
+
+fn parse_notebook(text: &str) -> Vec<NbCell> {
+    let text = text.replace("\r\n", "\n").replace('\r', "\n");
+    let lines: Vec<&str> = text.split('\n').collect();
+    let marker = |line: &str| line.trim() == "%%" || line.trim() == "%% md";
+    if !lines.iter().any(|line| marker(line)) {
+        return vec![NbCell {
+            markdown: false,
+            body: text.trim_end_matches('\n').to_string(),
+        }];
+    }
+    let mut cells = Vec::new();
+    let mut markdown = false;
+    let mut body = String::new();
+    let mut started = false;
+    for line in lines {
+        if marker(line) {
+            if started {
+                cells.push(NbCell {
+                    markdown,
+                    body: body.trim_end_matches('\n').to_string(),
+                });
+            }
+            started = true;
+            markdown = line.trim() == "%% md";
+            body.clear();
+        } else if started || !line.is_empty() {
+            if !started {
+                started = true;
+                markdown = false;
+            }
+            body.push_str(line);
+            body.push('\n');
+        }
+    }
+    if started {
+        cells.push(NbCell {
+            markdown,
+            body: body.trim_end_matches('\n').to_string(),
+        });
+    }
+    if cells.is_empty() {
+        cells.push(NbCell {
+            markdown: false,
+            body: String::new(),
+        });
+    }
+    cells
+}
+
+fn join_notebook(cells: &[NbCell], through: usize) -> (String, Vec<(usize, usize)>) {
+    let mut program = String::new();
+    let mut spans = Vec::new();
+    let mut line = 1usize;
+    for (index, cell) in cells.iter().enumerate() {
+        if index > through || cell.markdown {
+            continue;
+        }
+        program.push_str(&format!("print('@@strand-cell-{}@@')\n", spans.len()));
+        line += 1;
+        spans.push((index, line));
+        if !cell.body.is_empty() {
+            program.push_str(&cell.body);
+            program.push('\n');
+            line += cell.body.matches('\n').count() + 1;
+        }
+    }
+    (program, spans)
+}
+
+fn split_cell_outputs(stdout: &str, count: usize) -> Vec<String> {
+    let mut outputs = vec![String::new(); count];
+    let mut current: Option<usize> = None;
+    let mut rest: &str = stdout;
+    while !rest.is_empty() {
+        let Some(pos) = rest.find("@@strand-cell-") else {
+            if let Some(index) = current {
+                if index < count {
+                    outputs[index].push_str(rest);
+                }
+            }
+            break;
+        };
+        if let Some(index) = current {
+            if index < count {
+                outputs[index].push_str(&rest[..pos]);
+            }
+        }
+        let after = &rest[pos + "@@strand-cell-".len()..];
+        let digits: String = after.chars().take_while(|c| c.is_ascii_digit()).collect();
+        let Ok(index) = digits.parse::<usize>() else {
+            break;
+        };
+        current = Some(index);
+        rest = &after[digits.len()..];
+        if let Some(stripped) = rest.strip_prefix("@@") {
+            rest = stripped;
+        }
+        if let Some(stripped) = rest.strip_prefix("\r\n") {
+            rest = stripped;
+        } else if let Some(stripped) = rest.strip_prefix("\n") {
+            rest = stripped;
+        }
+    }
+    outputs
+}
+
+fn notebook_error_line(message: &str) -> Option<usize> {
+    let head = message.split(": error:").next()?;
+    let mut parts = head.rsplitn(3, ':');
+    let _col = parts.next()?;
+    parts.next()?.parse().ok()
+}
+
+fn cell_at_line(spans: &[(usize, usize)], line: usize) -> Option<usize> {
+    let mut found = None;
+    for (index, start) in spans {
+        if *start <= line {
+            found = Some(*index);
+        }
+    }
+    found
+}
+
+fn run_project(name: &str, body: &str) -> Reply {
+    let Some(dir) = project_dir(name) else {
+        return json_err(404, "no such project");
+    };
+    let file = json_string_field(body, "file").unwrap_or_else(|| "main.strand".into());
+    if valid_notebook(&file) {
+        let source = json_string_field(body, "source").unwrap_or_default();
+        let cell = json_string_field(body, "cell").unwrap_or_else(|| "all".into());
+        return run_notebook(&dir, &file, &source, &cell);
+    }
+    if valid_source(&file) {
+        let source = json_string_field(body, "source").unwrap_or_default();
+        return run_source(&dir, &file, &source);
+    }
+    if !valid_file(&file) {
+        return json_err(400, "bad file name");
+    }
+    let exe = exe_path(&dir.join(&file));
+    if !exe.is_file() {
+        return json_err(400, "build the program before running it");
+    }
+    json_ok(run_exe(&exe, &dir))
+}
+
+fn run_source(dir: &Path, file: &str, source: &str) -> Reply {
+    let path = dir.join(file);
+    if source.len() > 1_000_000 {
+        return json_err(400, "file is too large");
+    }
+    if fs::write(&path, source).is_err() {
+        return json_err(500, "could not save the file");
+    }
+    let temp = std::env::temp_dir().join(format!("strand-ide-run-{}", std::process::id()));
+    if fs::create_dir_all(&temp).is_err() {
+        return json_err(500, "could not prepare a run");
+    }
+    let strand_path = temp.join("run_source.strand");
+    let program = format!("got = run_file('{file}')\nprint(got)\n");
+    if fs::write(&strand_path, program).is_err() {
+        return json_err(500, "could not prepare a run");
+    }
+    let exe = temp.join(if cfg!(windows) { "run_source.exe" } else { "run_source" });
+    let opts = strandc::Options {
+        input: strand_path,
+        output: Some(exe.clone()),
+        emit_c: None,
+        check_only: false,
+        force_cpu: true,
+    };
+    if let Err(message) = strandc::drive(&opts) {
+        return json_ok(format!(
+            r#"{{"ok":false,"code":1,"stdout":"","stderr":"{}","timed_out":false,"ms":0}}"#,
+            js_escape(&message)
+        ));
+    }
+    json_ok(run_exe(&exe, dir))
+}
+
+fn run_notebook(dir: &Path, file: &str, source: &str, cell: &str) -> Reply {
+    let path = dir.join(file);
+    if source.len() > 1_000_000 {
+        return json_err(400, "file is too large");
+    }
+    if fs::write(&path, source).is_err() {
+        return json_err(500, "could not save the file");
+    }
+    let cells = parse_notebook(source);
+    let through = if cell == "all" {
+        cells.len().saturating_sub(1)
+    } else {
+        match cell.parse::<usize>() {
+            Ok(index) if index < cells.len() => index,
+            _ => return json_err(400, "no such cell"),
+        }
+    };
+    let (program, spans) = join_notebook(&cells, through);
+    if spans.is_empty() {
+        return json_ok(
+            r#"{"ok":true,"code":0,"cells":[],"stderr":"","timed_out":false}"#.to_string(),
+        );
+    }
+    let temp = std::env::temp_dir().join(format!("strand-ide-nb-{}", std::process::id()));
+    if fs::create_dir_all(&temp).is_err() {
+        return json_err(500, "could not prepare a run");
+    }
+    let strand_path = temp.join("notebook.strand");
+    if fs::write(&strand_path, &program).is_err() {
+        return json_err(500, "could not prepare a run");
+    }
+    let exe = temp.join(if cfg!(windows) { "notebook.exe" } else { "notebook" });
+    let opts = strandc::Options {
+        input: strand_path,
+        output: Some(exe.clone()),
+        emit_c: None,
+        check_only: false,
+        force_cpu: true,
+    };
+    if let Err(message) = strandc::drive(&opts) {
+        let line = notebook_error_line(&message).unwrap_or(1);
+        let index = cell_at_line(&spans, line).unwrap_or(spans[spans.len() - 1].0);
+        return json_ok(format!(
+            r#"{{"ok":false,"code":1,"cells":[{{"index":{index},"output":"","error":"{}"}}],"stderr":"","timed_out":false}}"#,
+            js_escape(&message)
+        ));
+    }
+    let ran = run_exe(&exe, dir);
+    let stdout = json_string_field(&ran, "stdout").unwrap_or_default();
+    let stderr = json_string_field(&ran, "stderr").unwrap_or_default();
+    let outputs = split_cell_outputs(&stdout, spans.len());
+    let listed = spans
+        .iter()
+        .enumerate()
+        .map(|(slot, (index, _))| {
+            format!(
+                r#"{{"index":{index},"output":"{}","error":""}}"#,
+                js_escape(outputs.get(slot).map(String::as_str).unwrap_or(""))
+            )
+        })
+        .collect::<Vec<_>>()
+        .join(",");
+    let code = ran
+        .split("\"code\":")
+        .nth(1)
+        .and_then(|rest| rest.split([',', '}']).next())
+        .unwrap_or("1");
+    let timed_out = ran.contains("\"timed_out\":true");
+    json_ok(format!(
+        r#"{{"ok":{},"code":{code},"cells":[{listed}],"stderr":"{}","timed_out":{}}}"#,
+        if code == "0" && !timed_out { "true" } else { "false" },
+        js_escape(&stderr),
+        if timed_out { "true" } else { "false" },
+    ))
+}
+
+fn run_exe(exe: &Path, cwd: &Path) -> String {
+    let started = Instant::now();
+    let mut command = Command::new(exe);
+    command
+        .current_dir(cwd)
+        .stdout(Stdio::piped())
+        .stderr(Stdio::piped());
+    let mut child = match command.spawn() {
+        Ok(child) => child,
+        Err(err) => {
+            return format!(
+                r#"{{"ok":false,"code":1,"stdout":"","stderr":"{}","timed_out":false,"ms":0}}"#,
+                js_escape(&format!("could not start {}: {err}", exe.display()))
+            );
+        }
+    };
+    let mut stdout_pipe = child.stdout.take().expect("stdout");
+    let mut stderr_pipe = child.stderr.take().expect("stderr");
+    let out_handle = thread::spawn(move || {
+        let mut buf = Vec::new();
+        let _ = stdout_pipe.read_to_end(&mut buf);
+        buf
+    });
+    let err_handle = thread::spawn(move || {
+        let mut buf = Vec::new();
+        let _ = stderr_pipe.read_to_end(&mut buf);
+        buf
+    });
+    let mut timed_out = false;
+    let code = loop {
+        match child.try_wait() {
+            Ok(Some(status)) => break status.code().unwrap_or(1),
+            Ok(None) if started.elapsed() > Duration::from_secs(20) => {
+                timed_out = true;
+                let _ = child.kill();
+                let _ = child.wait();
+                break -1;
+            }
+            Ok(None) => thread::sleep(Duration::from_millis(20)),
+            Err(_) => break -1,
+        }
+    };
+    let stdout = String::from_utf8_lossy(&out_handle.join().unwrap_or_default()).into_owned();
+    let stderr = String::from_utf8_lossy(&err_handle.join().unwrap_or_default()).into_owned();
+    format!(
+        r#"{{"ok":{},"code":{code},"stdout":"{}","stderr":"{}","timed_out":{},"ms":{}}}"#,
+        if code == 0 && !timed_out { "true" } else { "false" },
+        js_escape(&clip(&stdout)),
+        js_escape(&clip(&stderr)),
+        if timed_out { "true" } else { "false" },
+        started.elapsed().as_millis(),
+    )
+}
+
+fn problem_json(line: u32, col: u32, message: &str, c: &str, cuda: &str) -> String {
+    format!(
+        r#"{{"ok":false,"ms":0,"message":"{}","exe":"","problems":[{{"line":{line},"col":{col},"message":"{}"}}],"c":"{}","cuda":"{}"}}"#,
+        js_escape(&format!("{line}:{col}: {message}")),
+        js_escape(message),
+        js_escape(c),
+        js_escape(cuda),
+    )
+}
+
+fn project_dir(name: &str) -> Option<PathBuf> {
+    if !valid_name(name) {
+        return None;
+    }
+    let dir = projects_root().join(name);
+    dir.join("project.json").is_file().then_some(dir)
+}
+
+fn project_file(name: &str, file: &str) -> Option<PathBuf> {
+    if !valid_project_file(file) {
+        return None;
+    }
+    project_dir(name).map(|dir| dir.join(file))
+}
+
+fn projects_root() -> PathBuf {
+    let home = std::env::var("USERPROFILE")
+        .or_else(|_| std::env::var("HOME"))
+        .unwrap_or_else(|_| ".".into());
+    PathBuf::from(home).join(".strand").join("projects")
+}
+
+fn examples_dir() -> PathBuf {
+    Path::new(env!("CARGO_MANIFEST_DIR")).join("../examples")
+}
+
+fn project_files(dir: &Path) -> Vec<String> {
+    let mut files = Vec::new();
+    if let Ok(entries) = fs::read_dir(dir) {
+        for entry in entries.flatten() {
+            let name = entry.file_name().to_string_lossy().to_string();
+            if valid_project_file(&name) && !generated_beside_strand(dir, &name) {
+                files.push(name);
+            }
+        }
+    }
+    files.sort_by(|a, b| file_rank(a).cmp(&file_rank(b)).then(a.cmp(b)));
+    files
+}
+
+fn file_rank(name: &str) -> u8 {
+    if name.ends_with(".strand") { 0 } else { 1 }
+}
+
+fn read_meta(dir: &Path) -> (bool, String) {
+    let text = fs::read_to_string(dir.join("project.json")).unwrap_or_default();
+    let cpu = json_bool_field(&text, "cpu").unwrap_or(true);
+    let from = json_string_field(&text, "from").unwrap_or_default();
+    (cpu, from)
+}
+
+fn write_meta(dir: &Path, name: &str, cpu: bool, from: &str) -> std::io::Result<()> {
+    let text = format!(
+        "{{\n  \"name\": \"{}\",\n  \"cpu\": {},\n  \"from\": \"{}\"\n}}\n",
+        js_escape(name),
+        if cpu { "true" } else { "false" },
+        js_escape(from),
+    );
+    fs::write(dir.join("project.json"), text)
+}
+
+fn exe_path(input: &Path) -> PathBuf {
+    let mut path = input.to_path_buf();
+    if cfg!(windows) {
+        path.set_extension("exe");
+    } else {
+        path.set_extension("");
+    }
+    path
+}
+
+fn with_ext(path: &Path, ext: &str) -> PathBuf {
+    let mut path = path.to_path_buf();
+    path.set_extension(ext);
+    path
+}
+
+fn valid_name(name: &str) -> bool {
+    let mut chars = name.chars();
+    match chars.next() {
+        Some(c) if c.is_ascii_alphabetic() => {}
+        _ => return false,
+    }
+    name.len() <= 41
+        && name
+            .chars()
+            .all(|c| c.is_ascii_alphanumeric() || c == '_' || c == '-')
+}
+
+fn valid_file(name: &str) -> bool {
+    name.strip_suffix(".strand")
+        .map(valid_name)
+        .unwrap_or(false)
+}
+
+const SOURCE_EXTS: &[&str] = &[
+    "py", "pyw", "pyi", "ipynb", "nb", "js", "mjs", "cjs", "ts", "tsx", "jsx", "mts", "cts", "c",
+    "h", "hh", "cpp", "cc", "cxx", "hpp", "hxx", "rs", "java", "go", "rb", "php", "pl", "pm", "lua",
+    "r", "jl", "sh", "bash", "zsh", "fish", "ps1", "psm1", "bat", "cmd", "kt", "kts", "scala", "sc",
+    "swift", "dart", "ex", "exs", "hs", "lhs", "ml", "fs", "fsx", "cr", "nim", "zig", "d", "v",
+    "odin", "f", "f90", "f95", "for", "awk", "tcl", "wasm", "sql", "lisp", "lsp", "scm", "raku",
+    "groovy", "erl",
+];
+
+fn valid_source(name: &str) -> bool {
+    if name.len() > 80 || name.contains('/') || name.contains('\\') || name.contains("..") {
+        return false;
+    }
+    let Some((stem, ext)) = name.rsplit_once('.') else {
+        return false;
+    };
+    !stem.is_empty()
+        && stem
+            .chars()
+            .all(|c| c.is_ascii_alphanumeric() || c == '_' || c == '-')
+        && SOURCE_EXTS.contains(&ext.to_ascii_lowercase().as_str())
+}
+
+fn valid_notebook(name: &str) -> bool {
+    name.strip_suffix(".snb").map(valid_name).unwrap_or(false)
+}
+
+fn valid_project_file(name: &str) -> bool {
+    valid_file(name) || valid_notebook(name) || valid_source(name)
+}
+
+fn generated_beside_strand(dir: &Path, name: &str) -> bool {
+    let Some((stem, ext)) = name.rsplit_once('.') else {
+        return false;
+    };
+    (ext.eq_ignore_ascii_case("c") || ext.eq_ignore_ascii_case("cu"))
+        && dir.join(format!("{stem}.strand")).is_file()
+}
+
+fn valid_example(name: &str) -> bool {
+    name.ends_with(".strand")
+        && !name.contains("..")
+        && !name.contains('/')
+        && !name.contains('\\')
+        && name
+            .chars()
+            .all(|c| c.is_ascii_alphanumeric() || c == '_' || c == '-' || c == '.')
+}
+
+fn normalize_newlines(text: String) -> String {
+    text.replace("\r\n", "\n").replace('\r', "\n")
+}
+
+fn clip(text: &str) -> String {
+    const MAX: usize = 200_000;
+    if text.len() <= MAX {
+        return text.to_string();
+    }
+    let mut end = MAX;
+    while end > 0 && !text.is_char_boundary(end) {
+        end -= 1;
+    }
+    format!("{}\noutput truncated", &text[..end])
+}
+
+fn json_ok(body: String) -> Reply {
+    Reply {
+        status: 200,
+        content_type: "application/json; charset=utf-8",
+        body: body.into_bytes(),
+    }
+}
+
+fn json_err(status: u16, message: &str) -> Reply {
+    json_ok_status(
+        status,
+        format!(r#"{{"ok":false,"message":"{}"}}"#, js_escape(message)),
+    )
+}
+
+fn json_ok_status(status: u16, body: String) -> Reply {
+    Reply {
+        status,
+        content_type: "application/json; charset=utf-8",
+        body: body.into_bytes(),
+    }
+}
+
+fn json_opt(value: Option<&str>) -> String {
+    match value {
+        Some(value) => format!("\"{}\"", js_escape(value)),
+        None => "null".to_string(),
+    }
+}
+
+fn js_escape(text: &str) -> String {
+    let mut out = String::new();
+    for c in text.chars() {
+        match c {
+            '"' => out.push_str("\\\""),
+            '\\' => out.push_str("\\\\"),
+            '\n' => out.push_str("\\n"),
+            '\r' => out.push_str("\\r"),
+            '\t' => out.push_str("\\t"),
+            c if c.is_control() => out.push_str(&format!("\\u{:04x}", c as u32)),
+            c => out.push(c),
+        }
+    }
+    out
+}
+
+fn json_string_field(body: &str, key: &str) -> Option<String> {
+    let pattern = format!("\"{key}\"");
+    let mut start = 0;
+    while let Some(rel) = body[start..].find(&pattern) {
+        let idx = start + rel;
+        let after = body[idx + pattern.len()..].trim_start();
+        if let Some(rest) = after.strip_prefix(':') {
+            let rest = rest.trim_start();
+            if let Some(rest) = rest.strip_prefix('"') {
+                if let Some(value) = parse_json_string(rest) {
+                    return Some(value);
+                }
+            }
+        }
+        start = idx + pattern.len();
+    }
+    None
+}
+
+fn json_bool_field(body: &str, key: &str) -> Option<bool> {
+    let pattern = format!("\"{key}\"");
+    let mut start = 0;
+    while let Some(rel) = body[start..].find(&pattern) {
+        let idx = start + rel;
+        let after = body[idx + pattern.len()..].trim_start();
+        if let Some(rest) = after.strip_prefix(':') {
+            let rest = rest.trim_start();
+            if rest.starts_with("true") {
+                return Some(true);
+            }
+            if rest.starts_with("false") {
+                return Some(false);
+            }
+        }
+        start = idx + pattern.len();
+    }
+    None
+}
+
+fn parse_json_string(rest: &str) -> Option<String> {
+    let mut out = String::new();
+    let mut chars = rest.chars();
+    while let Some(c) = chars.next() {
+        match c {
+            '"' => return Some(out),
+            '\\' => match chars.next()? {
+                '"' => out.push('"'),
+                '\\' => out.push('\\'),
+                '/' => out.push('/'),
+                'n' => out.push('\n'),
+                'r' => out.push('\r'),
+                't' => out.push('\t'),
+                'u' => {
+                    let hex: String = chars.by_ref().take(4).collect();
+                    let code = u32::from_str_radix(&hex, 16).ok()?;
+                    out.push(char::from_u32(code).unwrap_or('\u{FFFD}'));
+                }
+                other => out.push(other),
+            },
+            other => out.push(other),
+        }
+    }
+    None
+}
+
+fn percent_decode(text: &str) -> String {
+    let bytes = text.as_bytes();
+    let mut out = Vec::new();
+    let mut i = 0;
+    while i < bytes.len() {
+        if bytes[i] == b'%' && i + 2 < bytes.len() {
+            if let Ok(value) = u8::from_str_radix(&text[i + 1..i + 3], 16) {
+                out.push(value);
+                i += 3;
+                continue;
+            }
+        }
+        out.push(bytes[i]);
+        i += 1;
+    }
+    String::from_utf8_lossy(&out).into_owned()
+}
+
+struct Request {
+    method: String,
+    path: String,
+    body: Vec<u8>,
+}
+
+fn read_request(stream: &mut TcpStream) -> std::io::Result<Request> {
+    stream.set_read_timeout(Some(Duration::from_secs(60)))?;
+    let mut buf = Vec::new();
+    let mut tmp = [0u8; 8192];
+    let header_end = loop {
+        if buf.len() > 1024 * 1024 {
+            return Err(std::io::Error::new(
+                std::io::ErrorKind::InvalidData,
+                "headers too large",
+            ));
+        }
+        let n = stream.read(&mut tmp)?;
+        if n == 0 {
+            return Err(std::io::Error::new(
+                std::io::ErrorKind::UnexpectedEof,
+                "closed",
+            ));
+        }
+        buf.extend_from_slice(&tmp[..n]);
+        if let Some(pos) = buf.windows(4).position(|window| window == b"\r\n\r\n") {
+            break pos;
+        }
+    };
+    let header = String::from_utf8_lossy(&buf[..header_end]).to_string();
+    let mut lines = header.split("\r\n");
+    let request_line = lines.next().unwrap_or("");
+    let mut parts = request_line.split_whitespace();
+    let method = parts.next().unwrap_or("").to_string();
+    let path = parts.next().unwrap_or("/").to_string();
+    let mut content_length = 0usize;
+    for line in lines {
+        if let Some(rest) = line.to_ascii_lowercase().strip_prefix("content-length:") {
+            content_length = rest.trim().parse().unwrap_or(0);
+        }
+    }
+    if content_length > 2_000_000 {
+        return Err(std::io::Error::new(
+            std::io::ErrorKind::InvalidData,
+            "body too large",
+        ));
+    }
+    let mut body = buf[header_end + 4..].to_vec();
+    while body.len() < content_length {
+        let n = stream.read(&mut tmp)?;
+        if n == 0 {
+            break;
+        }
+        body.extend_from_slice(&tmp[..n]);
+    }
+    body.truncate(content_length);
+    Ok(Request { method, path, body })
+}
+
+fn write_response(stream: &mut TcpStream, status: u16, content_type: &str, body: &[u8]) -> std::io::Result<()> {
+    let reason = match status {
+        200 => "OK",
+        400 => "Bad Request",
+        404 => "Not Found",
+        _ => "Error",
+    };
+    let header = format!(
+        "HTTP/1.1 {status} {reason}\r\nContent-Type: {content_type}\r\nContent-Length: {}\r\nCache-Control: no-store\r\nConnection: close\r\n\r\n",
+        body.len()
+    );
+    stream.write_all(header.as_bytes())?;
+    stream.write_all(body)?;
+    Ok(())
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn parses_json_fields_without_taking_text_inside_source() {
+        let body = r#"{"file":"main.strand","cpu":false,"link":true,"source":"var s = \"cpu\"\nprint(\"hi\")\n"}"#;
+        assert_eq!(json_string_field(body, "file").as_deref(), Some("main.strand"));
+        assert_eq!(json_bool_field(body, "cpu"), Some(false));
+        assert_eq!(json_bool_field(body, "link"), Some(true));
+        assert_eq!(
+            json_string_field(body, "source").as_deref(),
+            Some("var s = \"cpu\"\nprint(\"hi\")\n")
+        );
+    }
+
+    #[test]
+    fn project_names_stay_inside_the_projects_folder() {
+        assert!(valid_name("hello"));
+        assert!(valid_name("parallel_sum"));
+        assert!(!valid_name(""));
+        assert!(!valid_name("../x"));
+        assert!(!valid_name("1abc"));
+        assert!(valid_file("main.strand"));
+        assert!(!valid_file("main.c"));
+        assert!(valid_source("hi.py"));
+        assert!(valid_source("add.c"));
+        assert!(valid_source("note.ipynb"));
+        assert!(!valid_source("photo.png"));
+        assert!(!valid_source("../hi.py"));
+        assert!(valid_notebook("notes.snb"));
+        assert!(!valid_notebook("notes.strand"));
+        assert!(!valid_source("notes.snb"));
+        assert!(valid_project_file("notes.snb"));
+        let text = "%%\nx = 1\nprint(x)\n\n%% md\nAdds one.\n\n%%\nx = x + 1\nprint(x)\n";
+        let cells = parse_notebook(text);
+        assert_eq!(cells.len(), 3);
+        assert!(cells[1].markdown);
+        let (program, spans) = join_notebook(&cells, 2);
+        assert_eq!(spans, vec![(0, 2), (2, 5)]);
+        assert!(program.contains("print('@@strand-cell-0@@')"));
+        assert!(program.contains("x = x + 1"));
+        let split = split_cell_outputs("@@strand-cell-0@@\n1\n@@strand-cell-1@@\n2\n", 2);
+        assert_eq!(split, vec!["1\n".to_string(), "2\n".to_string()]);
+        assert!(valid_project_file("main.strand"));
+        assert!(valid_example("gpu.strand"));
+        assert!(!valid_example("../gpu.strand"));
+    }
+}

@@ -1,0 +1,9 @@
+def add_many(p: *int, n: int):
+  for i in range(n): atomic *p += 1
+
+counter = 0
+h1 = spawn add_many(&counter, 1000)
+h2 = spawn add_many(&counter, 1000)
+join(h1)
+join(h2)
+print(counter)

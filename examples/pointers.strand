@@ -1,0 +1,7 @@
+n = 4
+p: *int = alloc(n * sizeof(int))
+for i in range(n): p[i] = i + 1
+sum = 0
+for i in range(n): sum += p[i]
+print(sum)
+free(p)

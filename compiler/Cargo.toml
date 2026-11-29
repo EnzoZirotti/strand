@@ -1,0 +1,17 @@
+[package]
+name = "strandc"
+version = "0.1.0"
+edition = "2021"
+description = "Strand compiler: a small systems language ahead-of-time compiled to C"
+
+[[bin]]
+name = "strandc"
+path = "src/main.rs"
+
+[[bin]]
+name = "strand-nav"
+path = "src/bin/strand-nav/main.rs"
+
+[lib]
+name = "strandc"
+path = "src/lib.rs"

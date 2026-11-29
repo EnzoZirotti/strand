@@ -1,0 +1,3206 @@
+use std::collections::{HashMap, HashSet};
+
+use crate::ast::{self, AssignOp, BinOp, UnaryOp};
+use crate::error::{CompileError, Result, Span};
+use crate::ir::{self, CallKind, LValue, ReduceOp, Ty};
+
+const RESERVED: &[&str] = &[
+    "alloc",
+    "free",
+    "open",
+    "read",
+    "write",
+    "close",
+    "print",
+    "join",
+    "clock_ns",
+    "atomic_load",
+    "atomic_store",
+    "atomic_add",
+    "data_i64",
+    "data_f64",
+    "data_f32",
+    "data_bytes",
+    "data_len",
+    "data_free",
+    "data_sum",
+    "open_text",
+    "write_text",
+    "open_csv",
+    "csv_rows",
+    "csv_cols",
+    "csv_at",
+    "csv_num",
+    "csv_sum",
+    "csv_free",
+    "csv_min",
+    "csv_max",
+    "csv_mean",
+    "csv_count",
+    "csv_set",
+    "csv_set_num",
+    "csv_add_row",
+    "csv_add_col",
+    "csv_drop_row",
+    "csv_drop_col",
+    "csv_clear",
+    "csv_sort",
+    "csv_sort_num",
+    "csv_unique",
+    "csv_select_eq",
+    "csv_select_num",
+    "csv_append",
+    "csv_hstack",
+    "csv_scale_col",
+    "csv_add_col_num",
+    "csv_group_sum",
+    "csv_header",
+    "csv_text",
+    "tsv_text",
+    "json_text",
+    "ini_text",
+    "value_free",
+    "value_count",
+    "open_bytes",
+    "write_bytes",
+    "append_text",
+    "append_bytes",
+    "replace_file",
+    "open_tsv",
+    "open_ini",
+    "open_json",
+    "open_xlsx",
+    "open_html",
+    "open_docx",
+    "open_pdf",
+    "open_zip_text",
+    "write_csv",
+    "write_tsv",
+    "write_ini",
+    "write_json",
+    "write_xlsx",
+    "write_html",
+    "write_docx",
+    "write_pdf",
+    "list_zip",
+    "extract_zip",
+    "add_zip",
+    "list_folder",
+    "list_files",
+    "list_dirs",
+    "find_files",
+    "folder_size",
+    "file_exists",
+    "is_file",
+    "is_dir",
+    "file_size",
+    "file_modified",
+    "make_folder",
+    "remove_file",
+    "remove_folder",
+    "remove_tree",
+    "touch",
+    "rename",
+    "copy_file",
+    "copy_tree",
+    "current_folder",
+    "set_folder",
+    "path_join",
+    "path_name",
+    "path_parent",
+    "path_ext",
+    "env",
+    "set_env",
+    "list_env",
+    "hostname",
+    "user_name",
+    "os_name",
+    "cpu_count",
+    "run",
+    "http_get",
+    "http_post",
+    "http_call",
+    "html_text",
+    "text_len",
+    "text_slice",
+    "text_find",
+    "text_count",
+    "text_contains",
+    "text_starts",
+    "text_ends",
+    "text_lower",
+    "text_upper",
+    "text_trim",
+    "text_replace",
+    "text_replace_all",
+    "text_lines",
+    "text_split",
+    "text_join",
+    "bytes_find",
+    "bytes_slice",
+    "bytes_replace",
+];
+
+#[derive(Clone)]
+struct Sig {
+    params: Vec<(String, Ty)>,
+    ret: Ty,
+    gpu: bool,
+    is_extern: bool,
+    span: Span,
+}
+
+struct Scope {
+    vars: HashMap<String, Ty>,
+    immutable: HashSet<String>,
+}
+
+struct Checker<'a> {
+    sigs: &'a HashMap<String, Sig>,
+    scopes: Vec<Scope>,
+    ret: Ty,
+    gpu: bool,
+}
+
+pub fn check(program: ast::Program) -> Result<ir::Program> {
+    let mut sigs = HashMap::new();
+    for item in &program.items {
+        match item {
+            ast::Item::Extern {
+                name,
+                params,
+                ret,
+                span,
+            } => {
+                insert_sig(&mut sigs, name, extern_sig(params, ret, *span)?)?;
+            }
+            ast::Item::Function {
+                gpu,
+                name,
+                params,
+                ret,
+                span,
+                ..
+            } => {
+                let mut sig = fn_sig(*gpu, params, ret.as_ref(), *span)?;
+                if name == "main" && ret.is_none() && !gpu {
+                    sig.ret = Ty::I32;
+                }
+                insert_sig(&mut sigs, name, sig)?;
+            }
+        }
+    }
+
+    let mut externs = Vec::new();
+    let mut functions = Vec::new();
+    for item in &program.items {
+        match item {
+            ast::Item::Extern { name, .. } => {
+                let sig = &sigs[name];
+                externs.push(ir::Extern {
+                    name: name.clone(),
+                    params: sig.params.clone(),
+                    ret: sig.ret.clone(),
+                });
+            }
+            ast::Item::Function {
+                gpu,
+                name,
+                body,
+                span,
+                ..
+            } => {
+                let sig = &sigs[name];
+                let mut checker = Checker {
+                    sigs: &sigs,
+                    scopes: Vec::new(),
+                    ret: sig.ret.clone(),
+                    gpu: *gpu,
+                };
+                checker.push();
+                for (pname, pty) in &sig.params {
+                    checker.define(pname, pty.clone(), *span)?;
+                }
+                if *gpu {
+                    checker.define("gid", Ty::I64, *span)?;
+                    checker.scopes.last_mut().unwrap().immutable.insert("gid".into());
+                }
+                let mut body = checker.check_block(body)?;
+                if name == "main" && sig.ret == Ty::I32 && !always_returns(&body) {
+                    body.push(ir::Stmt {
+                        kind: ir::StmtKind::Return(Some(ir::Expr {
+                            kind: ir::ExprKind::Int(0),
+                            ty: Ty::I32,
+                            span: *span,
+                        })),
+                        span: *span,
+                    });
+                }
+                if sig.ret != Ty::Void && !always_returns(&body) {
+                    return Err(CompileError::new(
+                        *span,
+                        format!("'{name}' must return {} on every path", sig.ret.display()),
+                    ));
+                }
+                if name == "main" && (sig.gpu || sig.ret != Ty::I32 || !sig.params.is_empty()) {
+                    return Err(CompileError::new(
+                        *span,
+                        "main takes no parameters and returns i32",
+                    ));
+                }
+                let launch_param = if *gpu {
+                    Some(
+                        sig.params
+                            .iter()
+                            .position(|(_, ty)| *ty == Ty::I64)
+                            .expect("gpu launch param checked earlier"),
+                    )
+                } else {
+                    None
+                };
+                functions.push(ir::Function {
+                    name: name.clone(),
+                    gpu: *gpu,
+                    params: sig.params.clone(),
+                    ret: sig.ret.clone(),
+                    body,
+                    span: *span,
+                    launch_param,
+                });
+            }
+        }
+    }
+
+    let safe = parallel_safe_set(&functions);
+    for function in &functions {
+        validate_parallel(function, &safe)?;
+        if function.gpu {
+            validate_gpu(function)?;
+        }
+    }
+
+    Ok(ir::Program { externs, functions })
+}
+
+fn insert_sig(sigs: &mut HashMap<String, Sig>, name: &str, sig: Sig) -> Result<()> {
+    if is_module(name) {
+        return Err(CompileError::new(
+            sig.span,
+            format!("'{name}' is a module"),
+        ));
+    }
+    if RESERVED.contains(&name) || is_open_kind(name) || is_run_kind(name) || is_query_kind(name) || is_cloud_kind(name) {
+        return Err(CompileError::new(
+            sig.span,
+            format!("'{name}' is a prelude function"),
+        ));
+    }
+    if sigs.contains_key(name) {
+        return Err(CompileError::new(
+            sig.span,
+            format!("'{name}' is already defined"),
+        ));
+    }
+    sigs.insert(name.to_string(), sig);
+    Ok(())
+}
+
+fn extern_sig(params: &[ast::Param], ret: &ast::AstTy, span: Span) -> Result<Sig> {
+    let ret = resolve_type(ret)?;
+    Ok(Sig {
+        params: value_params(params)?,
+        ret,
+        gpu: false,
+        is_extern: true,
+        span,
+    })
+}
+
+fn fn_sig(
+    gpu: bool,
+    params: &[ast::Param],
+    ret: Option<&ast::AstTy>,
+    span: Span,
+) -> Result<Sig> {
+    if gpu && ret.is_some() {
+        return Err(CompileError::new(
+            span,
+            "a gpu function cannot return a value",
+        ));
+    }
+    let params = value_params(params)?;
+    if gpu && params.iter().any(|(n, _)| n == "gid") {
+        return Err(CompileError::new(
+            span,
+            "'gid' is the gpu thread index and cannot be a parameter",
+        ));
+    }
+    if gpu && params.iter().any(|(_, ty)| *ty == Ty::Table) {
+        return Err(CompileError::new(span, "a gpu function cannot use a csv"));
+    }
+    if gpu && !params.iter().any(|(_, ty)| *ty == Ty::I64) {
+        return Err(CompileError::new(
+            span,
+            "a gpu function needs an i64 parameter; it is the launch count and the length of each pointer buffer",
+        ));
+    }
+    let ret = match ret {
+        Some(ty) => resolve_type(ty)?,
+        None => Ty::Void,
+    };
+    Ok(Sig {
+        params,
+        ret,
+        gpu,
+        is_extern: false,
+        span,
+    })
+}
+
+fn value_params(params: &[ast::Param]) -> Result<Vec<(String, Ty)>> {
+    let mut out = Vec::new();
+    let mut seen = HashSet::new();
+    for param in params {
+        if !seen.insert(param.name.clone()) {
+            return Err(CompileError::new(
+                param.span,
+                format!("duplicate parameter '{}'", param.name),
+            ));
+        }
+        let ty = resolve_type(&param.ty)?;
+        if ty == Ty::Void {
+            return Err(CompileError::new(
+                param.span,
+                "a parameter cannot have type void",
+            ));
+        }
+        out.push((param.name.clone(), ty));
+    }
+    Ok(out)
+}
+
+fn resolve_type(ty: &ast::AstTy) -> Result<Ty> {
+    match ty {
+        ast::AstTy::Named(name, span) => match name.as_str() {
+            "i8" | "byte" => Ok(Ty::I8),
+            "i32" => Ok(Ty::I32),
+            "i64" | "int" => Ok(Ty::I64),
+            "f32" => Ok(Ty::F32),
+            "f64" | "float" => Ok(Ty::F64),
+            "bool" => Ok(Ty::Bool),
+            "void" => Ok(Ty::Void),
+            "csv" | "table" => Ok(Ty::Table),
+            "text" => Ok(Ty::Ptr(Box::new(Ty::I8))),
+            _ => Err(CompileError::new(*span, format!("unknown type '{name}'"))),
+        },
+        ast::AstTy::Ptr(inner) => Ok(Ty::Ptr(Box::new(resolve_type(inner)?))),
+    }
+}
+
+impl<'a> Checker<'a> {
+    fn push(&mut self) {
+        self.scopes.push(Scope {
+            vars: HashMap::new(),
+            immutable: HashSet::new(),
+        });
+    }
+
+    fn pop(&mut self) {
+        self.scopes.pop();
+    }
+
+    fn define(&mut self, name: &str, ty: Ty, span: Span) -> Result<()> {
+        if is_module(name) {
+            return Err(CompileError::new(span, format!("'{name}' is a module")));
+        }
+        let scope = self.scopes.last_mut().unwrap();
+        if scope.vars.contains_key(name) {
+            return Err(CompileError::new(
+                span,
+                format!("'{name}' is already defined in this block"),
+            ));
+        }
+        scope.vars.insert(name.to_string(), ty);
+        Ok(())
+    }
+
+    fn lookup(&self, name: &str) -> Option<Ty> {
+        for scope in self.scopes.iter().rev() {
+            if let Some(ty) = scope.vars.get(name) {
+                return Some(ty.clone());
+            }
+        }
+        None
+    }
+
+    fn is_immutable(&self, name: &str) -> bool {
+        for scope in self.scopes.iter().rev() {
+            if scope.immutable.contains(name) {
+                return true;
+            }
+            if scope.vars.contains_key(name) {
+                return false;
+            }
+        }
+        false
+    }
+
+    fn check_block(&mut self, stmts: &[ast::Stmt]) -> Result<Vec<ir::Stmt>> {
+        let mut out = Vec::new();
+        for stmt in stmts {
+            out.push(self.check_stmt(stmt)?);
+        }
+        Ok(out)
+    }
+
+    fn check_stmt(&mut self, stmt: &ast::Stmt) -> Result<ir::Stmt> {
+        let span = stmt.span;
+        let kind = match &stmt.kind {
+            ast::StmtKind::Let { name, ty, init } => {
+                if self.gpu && name == "gid" {
+                    return Err(CompileError::new(span, "cannot redeclare 'gid'"));
+                }
+                let (ty, init) = if let Some(ann) = ty {
+                    let ty = resolve_type(ann)?;
+                    if ty == Ty::Void {
+                        return Err(CompileError::new(span, "a variable cannot have type void"));
+                    }
+                    let init = match init {
+                        Some(expr) => Some(self.check_expr(expr, Some(&ty))?),
+                        None => None,
+                    };
+                    (ty, init)
+                } else {
+                    let expr = init.as_ref().unwrap();
+                    let checked = self.check_expr(expr, None)?;
+                    if checked.ty == Ty::Void {
+                        return Err(CompileError::new(span, "cannot store a void value"));
+                    }
+                    (checked.ty.clone(), Some(checked))
+                };
+                self.define(name, ty.clone(), span)?;
+                ir::StmtKind::Let {
+                    name: name.clone(),
+                    ty,
+                    init,
+                }
+            }
+            ast::StmtKind::Set { lhs, op, rhs } => {
+                if let ast::ExprKind::Index {
+                    base,
+                    index,
+                    index2: Some(col),
+                } = &lhs.kind
+                {
+                    if !matches!(op, AssignOp::Eq) {
+                        return Err(CompileError::new(span, "a table cell is assigned with ="));
+                    }
+                    let base = self.check_expr(base, None)?;
+                    if base.ty != Ty::Table {
+                        return Err(CompileError::new(span, "a table cell is written sheet[row, col]"));
+                    }
+                    let row = self.check_expr(index, Some(&Ty::I64))?;
+                    let col = self.check_expr(col, Some(&Ty::I64))?;
+                    let value = self.check_expr(rhs, None)?;
+                    let (call_name, value) = if value.ty == str_ty() {
+                        ("csv_set", value)
+                    } else if value.ty.is_numeric() {
+                        let value = if value.ty == Ty::F64 {
+                            value
+                        } else {
+                            ir::Expr {
+                                kind: ir::ExprKind::Cast { expr: Box::new(value) },
+                                ty: Ty::F64,
+                                span,
+                            }
+                        };
+                        ("csv_set_num", value)
+                    } else {
+                        return Err(CompileError::new(span, "a table cell is text or a number"));
+                    };
+                    ir::StmtKind::Expr(ir::Expr {
+                        kind: ir::ExprKind::Call {
+                            name: call_name.to_string(),
+                            args: vec![base, row, col, value],
+                            kind: CallKind::Builtin,
+                        },
+                        ty: Ty::Void,
+                        span,
+                    })
+                } else if matches!(op, AssignOp::Eq) && matches!(&lhs.kind, ast::ExprKind::Var(_)) {
+                    let ast::ExprKind::Var(name) = &lhs.kind else {
+                        unreachable!()
+                    };
+                    if self.lookup(name).is_none() {
+                        let checked = self.check_expr(rhs, None)?;
+                        if checked.ty == Ty::Void {
+                            return Err(CompileError::new(span, "cannot store a void value"));
+                        }
+                        let ty = checked.ty.clone();
+                        self.define(name, ty.clone(), span)?;
+                        ir::StmtKind::Let {
+                            name: name.clone(),
+                            ty,
+                            init: Some(checked),
+                        }
+                    } else {
+                        let lhs = self.as_lvalue(lhs)?;
+                        if let LValue::Var { name, .. } = &lhs {
+                            if self.is_immutable(name) {
+                                return Err(CompileError::new(
+                                    span,
+                                    format!("'{name}' cannot be assigned"),
+                                ));
+                            }
+                        }
+                        let rhs = self.check_expr(rhs, Some(lhs.ty()))?;
+                        ir::StmtKind::Set { lhs, op: *op, rhs }
+                    }
+                } else {
+                let lhs = self.as_lvalue(lhs)?;
+                if let LValue::Var { name, .. } = &lhs {
+                    if self.is_immutable(name) {
+                        return Err(CompileError::new(
+                            span,
+                            format!("'{name}' cannot be assigned"),
+                        ));
+                    }
+                }
+                let rhs = self.check_expr(rhs, Some(lhs.ty()))?;
+                if !matches!(op, AssignOp::Eq) && !lhs.ty().is_numeric() {
+                    return Err(CompileError::new(
+                        span,
+                        format!("cannot update a {}", lhs.ty().display()),
+                    ));
+                }
+                ir::StmtKind::Set {
+                    lhs,
+                    op: *op,
+                    rhs,
+                }
+                }
+            }
+            ast::StmtKind::Expr(expr) => ir::StmtKind::Expr(self.check_expr(expr, None)?),
+            ast::StmtKind::If {
+                cond,
+                then_body,
+                else_body,
+            } => {
+                let cond = self.check_expr(cond, Some(&Ty::Bool))?;
+                self.push();
+                let then_body = self.check_block(then_body)?;
+                self.pop();
+                self.push();
+                let else_body = self.check_block(else_body)?;
+                self.pop();
+                ir::StmtKind::If {
+                    cond,
+                    then_body,
+                    else_body,
+                }
+            }
+            ast::StmtKind::While { cond, body } => {
+                let cond = self.check_expr(cond, Some(&Ty::Bool))?;
+                self.push();
+                let body = self.check_block(body)?;
+                self.pop();
+                ir::StmtKind::While { cond, body }
+            }
+            ast::StmtKind::For {
+                parallel,
+                index,
+                start,
+                end,
+                reduce,
+                body,
+            } => {
+                if *parallel && self.gpu {
+                    return Err(CompileError::new(
+                        span,
+                        "parallel for is not allowed inside a gpu function",
+                    ));
+                }
+                let start = self.expect_int(start)?;
+                let end = self.expect_int(end)?;
+                let reduce = if let Some(name) = reduce {
+                    let ty = self.lookup(name).ok_or_else(|| {
+                        CompileError::new(span, format!("reduction variable '{name}' is not defined"))
+                    })?;
+                    if !ty.is_numeric() {
+                        return Err(CompileError::new(
+                            span,
+                            format!("reduction variable '{name}' must be numeric"),
+                        ));
+                    }
+                    if name == index {
+                        return Err(CompileError::new(
+                            span,
+                            "the loop index cannot be the reduction variable",
+                        ));
+                    }
+                    Some((name.clone(), ty))
+                } else {
+                    None
+                };
+                self.push();
+                self.define(index, Ty::I64, span)?;
+                self.scopes.last_mut().unwrap().immutable.insert(index.clone());
+                let body = self.check_block(body)?;
+                self.pop();
+                if *parallel {
+                    let reduce = match reduce {
+                        Some((var, ty)) => Some(infer_reduce(&body, &var, ty, span)?),
+                        None => None,
+                    };
+                    ir::StmtKind::Parallel {
+                        index: index.clone(),
+                        start,
+                        end,
+                        reduce,
+                        body,
+                    }
+                } else {
+                    if reduce.is_some() {
+                        return Err(CompileError::new(
+                            span,
+                            "reduce is only valid on parallel for",
+                        ));
+                    }
+                    ir::StmtKind::For {
+                        index: index.clone(),
+                        start,
+                        end,
+                        body,
+                    }
+                }
+            }
+            ast::StmtKind::Return(value) => {
+                let value = match value {
+                    None => {
+                        if self.ret != Ty::Void {
+                            return Err(CompileError::new(
+                                span,
+                                format!("return a {}", self.ret.display()),
+                            ));
+                        }
+                        None
+                    }
+                    Some(expr) => {
+                        if self.ret == Ty::Void {
+                            return Err(CompileError::new(span, "this function does not return a value"));
+                        }
+                        Some(self.check_expr(expr, Some(&self.ret.clone()))?)
+                    }
+                };
+                ir::StmtKind::Return(value)
+            }
+            ast::StmtKind::Overlap { cpu, gpu } => {
+                if self.gpu {
+                    return Err(CompileError::new(span, "overlap is not allowed inside a gpu function"));
+                }
+                self.push();
+                let cpu = self.check_block(cpu)?;
+                self.pop();
+                if gpu.len() != 1 {
+                    return Err(CompileError::new(
+                        span,
+                        "the gpu block must be a single gpu function call",
+                    ));
+                }
+                let ast::StmtKind::Expr(expr) = &gpu[0].kind else {
+                    return Err(CompileError::new(
+                        span,
+                        "the gpu block must be a single gpu function call",
+                    ));
+                };
+                let gpu = self.check_expr(expr, None)?;
+                match &gpu.kind {
+                    ir::ExprKind::Call { kind: CallKind::GpuLaunch, .. } => {}
+                    _ => {
+                        return Err(CompileError::new(
+                            span,
+                            "the gpu block must call a gpu function",
+                        ));
+                    }
+                }
+                ir::StmtKind::Overlap { cpu, gpu }
+            }
+            ast::StmtKind::AtomicAdd { lhs, rhs } => {
+                if self.gpu {
+                    return Err(CompileError::new(span, "atomics are not allowed inside a gpu function"));
+                }
+                let lhs = self.as_lvalue(lhs)?;
+                let elem = atomic_place_ty(lhs.ty()).ok_or_else(|| {
+                    CompileError::new(span, "atomic += supports i32, i64, *i32, and *i64")
+                })?;
+                let rhs = self.check_expr(rhs, Some(&elem))?;
+                ir::StmtKind::AtomicAdd { lhs, rhs }
+            }
+        };
+        Ok(ir::Stmt { kind, span })
+    }
+
+    fn expect_int(&mut self, expr: &ast::Expr) -> Result<ir::Expr> {
+        let checked = if is_num_lit(expr) {
+            self.check_expr(expr, Some(&Ty::I64))?
+        } else {
+            self.check_expr(expr, None)?
+        };
+        if !checked.ty.is_int() {
+            return Err(CompileError::new(
+                expr.span,
+                format!("expected an integer, found {}", checked.ty.display()),
+            ));
+        }
+        self.cast_int(checked, &Ty::I64)
+    }
+
+    fn cast_int(&self, expr: ir::Expr, want: &Ty) -> Result<ir::Expr> {
+        if expr.ty == *want {
+            return Ok(expr);
+        }
+        let span = expr.span;
+        Ok(ir::Expr {
+            kind: ir::ExprKind::Cast { expr: Box::new(expr) },
+            ty: want.clone(),
+            span,
+        })
+    }
+
+    fn check_expr(&mut self, expr: &ast::Expr, expect: Option<&Ty>) -> Result<ir::Expr> {
+        let span = expr.span;
+        let built = match &expr.kind {
+            ast::ExprKind::Int(text) => self.int_literal(text, span, expect)?,
+            ast::ExprKind::Float(text) => self.float_literal(text, span, expect)?,
+            ast::ExprKind::Bool(value) => ir::Expr {
+                kind: ir::ExprKind::Bool(*value),
+                ty: Ty::Bool,
+                span,
+            },
+            ast::ExprKind::Str(value) => ir::Expr {
+                kind: ir::ExprKind::Str(value.clone()),
+                ty: Ty::Ptr(Box::new(Ty::I8)),
+                span,
+            },
+            ast::ExprKind::Null => {
+                let ty = match expect {
+                    Some(Ty::Ptr(inner)) => Ty::Ptr(inner.clone()),
+                    Some(other) => {
+                        return Err(CompileError::new(
+                            span,
+                            format!("null is a pointer, not {}", other.display()),
+                        ));
+                    }
+                    None => Ty::Ptr(Box::new(Ty::Void)),
+                };
+                ir::Expr {
+                    kind: ir::ExprKind::Null,
+                    ty,
+                    span,
+                }
+            }
+            ast::ExprKind::Var(name) => {
+                let ty = self.lookup(name).ok_or_else(|| {
+                    CompileError::new(span, format!("'{name}' is not defined"))
+                })?;
+                ir::Expr {
+                    kind: ir::ExprKind::Var(name.clone()),
+                    ty,
+                    span,
+                }
+            }
+            ast::ExprKind::Unary { op, expr } => self.check_unary(*op, expr, span, expect)?,
+            ast::ExprKind::Binary { op, left, right } => {
+                self.check_binary(*op, left, right, span, expect)?
+            }
+            ast::ExprKind::Call { name, args } => self.check_call(name, args, span)?,
+            ast::ExprKind::Index { base, index, index2 } => {
+                if let Some(col) = index2 {
+                    if self.gpu {
+                        return Err(CompileError::new(span, "a gpu function cannot use a csv"));
+                    }
+                    let base = self.check_expr(base, None)?;
+                    if base.ty != Ty::Table {
+                        return Err(CompileError::new(span, "a csv cell is written sheet[row, col]"));
+                    }
+                    let row = self.check_expr(index, Some(&Ty::I64))?;
+                    let col = self.check_expr(col, Some(&Ty::I64))?;
+                    ir::Expr {
+                        kind: ir::ExprKind::Call {
+                            name: "csv_at".into(),
+                            args: vec![base, row, col],
+                            kind: CallKind::Builtin,
+                        },
+                        ty: Ty::Ptr(Box::new(Ty::I8)),
+                        span,
+                    }
+                } else {
+                let base = self.check_expr(base, None)?;
+                if base.ty == Ty::Table {
+                    return Err(CompileError::new(span, "a csv cell is written sheet[row, col]"));
+                }
+                let elem = match &base.ty {
+                    Ty::Ptr(inner) if **inner != Ty::Void => (**inner).clone(),
+                    _ => {
+                        return Err(CompileError::new(
+                            span,
+                            format!("cannot index a {}", base.ty.display()),
+                        ));
+                    }
+                };
+                let index = self.expect_int(index)?;
+                ir::Expr {
+                    kind: ir::ExprKind::Index {
+                        base: Box::new(base),
+                        index: Box::new(index),
+                    },
+                    ty: elem,
+                    span,
+                }
+                }
+            }
+            ast::ExprKind::Cast { expr, ty } => {
+                let ty = resolve_type(ty)?;
+                if ty == Ty::Void {
+                    return Err(CompileError::new(span, "cannot cast to void"));
+                }
+                let expr = self.check_expr(expr, None)?;
+                if !cast_allowed(&expr.ty, &ty) {
+                    return Err(CompileError::new(
+                        span,
+                        format!("cannot cast {} to {}", expr.ty.display(), ty.display()),
+                    ));
+                }
+                ir::Expr {
+                    kind: ir::ExprKind::Cast { expr: Box::new(expr) },
+                    ty,
+                    span,
+                }
+            }
+            ast::ExprKind::Sizeof(ty) => {
+                let ty = resolve_type(ty)?;
+                if ty == Ty::Void {
+                    return Err(CompileError::new(span, "sizeof(void) is not valid"));
+                }
+                ir::Expr {
+                    kind: ir::ExprKind::Sizeof(ty),
+                    ty: Ty::I64,
+                    span,
+                }
+            }
+            ast::ExprKind::Spawn { name, args } => self.check_spawn(name, args, span)?,
+        };
+        self.finish(built, expect)
+    }
+
+    fn finish(&self, expr: ir::Expr, expect: Option<&Ty>) -> Result<ir::Expr> {
+        let Some(want) = expect else {
+            return Ok(expr);
+        };
+        if expr.ty == *want {
+            return Ok(expr);
+        }
+        if can_coerce(&expr.ty, want) {
+            let span = expr.span;
+            return Ok(ir::Expr {
+                kind: ir::ExprKind::Cast { expr: Box::new(expr) },
+                ty: want.clone(),
+                span,
+            });
+        }
+        Err(CompileError::new(
+            expr.span,
+            format!("expected {}, found {}", want.display(), expr.ty.display()),
+        ))
+    }
+
+    fn int_literal(&self, text: &str, span: Span, expect: Option<&Ty>) -> Result<ir::Expr> {
+        let value = parse_int_token(text).map_err(|_| {
+            CompileError::new(span, format!("invalid integer literal '{text}'"))
+        })?;
+        if let Some(ty) = expect.filter(|ty| ty.is_float()) {
+            let f = int_to_f64(value).map_err(|_| {
+                CompileError::new(span, "integer literal is too large to convert to a float")
+            })?;
+            return Ok(ir::Expr {
+                kind: ir::ExprKind::Float(f),
+                ty: ty.clone(),
+                span,
+            });
+        }
+        let ty = match expect {
+            Some(ty) if ty.is_int() => ty.clone(),
+            Some(ty) => {
+                return Err(CompileError::new(
+                    span,
+                    format!("expected {}, found an integer", ty.display()),
+                ));
+            }
+            None => Ty::I64,
+        };
+        if !int_fits(value, &ty) {
+            return Err(CompileError::new(
+                span,
+                format!("integer literal does not fit in {}", ty.display()),
+            ));
+        }
+        Ok(ir::Expr {
+            kind: ir::ExprKind::Int(value as i64),
+            ty,
+            span,
+        })
+    }
+
+    fn float_literal(&self, text: &str, span: Span, expect: Option<&Ty>) -> Result<ir::Expr> {
+        let value: f64 = text.parse().map_err(|_| {
+            CompileError::new(span, format!("invalid float literal '{text}'"))
+        })?;
+        let ty = match expect {
+            Some(Ty::F32) => Ty::F32,
+            Some(Ty::F64) => Ty::F64,
+            Some(ty) => {
+                return Err(CompileError::new(
+                    span,
+                    format!("expected {}, found a float", ty.display()),
+                ));
+            }
+            None => Ty::F64,
+        };
+        Ok(ir::Expr {
+            kind: ir::ExprKind::Float(value),
+            ty,
+            span,
+        })
+    }
+
+    fn check_unary(
+        &mut self,
+        op: UnaryOp,
+        expr: &ast::Expr,
+        span: Span,
+        expect: Option<&Ty>,
+    ) -> Result<ir::Expr> {
+        match op {
+            UnaryOp::Not => {
+                let expr = self.check_expr(expr, Some(&Ty::Bool))?;
+                Ok(ir::Expr {
+                    kind: ir::ExprKind::Unary {
+                        op,
+                        expr: Box::new(expr),
+                    },
+                    ty: Ty::Bool,
+                    span,
+                })
+            }
+            UnaryOp::Neg => {
+                let hint = expect.filter(|ty| ty.is_numeric());
+                let expr = self.check_expr(expr, hint)?;
+                if !expr.ty.is_numeric() {
+                    return Err(CompileError::new(
+                        span,
+                        format!("cannot negate a {}", expr.ty.display()),
+                    ));
+                }
+                let ty = expr.ty.clone();
+                let kind = match &expr.kind {
+                    ir::ExprKind::Int(value) => ir::ExprKind::Int(value.wrapping_neg()),
+                    ir::ExprKind::Float(value) => ir::ExprKind::Float(-value),
+                    _ => ir::ExprKind::Unary {
+                        op,
+                        expr: Box::new(expr),
+                    },
+                };
+                Ok(ir::Expr { kind, ty, span })
+            }
+            UnaryOp::Deref => {
+                let expr = self.check_expr(expr, None)?;
+                let ty = match &expr.ty {
+                    Ty::Ptr(inner) if **inner != Ty::Void => (**inner).clone(),
+                    _ => {
+                        return Err(CompileError::new(
+                            span,
+                            format!("cannot dereference a {}", expr.ty.display()),
+                        ));
+                    }
+                };
+                Ok(ir::Expr {
+                    kind: ir::ExprKind::Unary {
+                        op,
+                        expr: Box::new(expr),
+                    },
+                    ty,
+                    span,
+                })
+            }
+            UnaryOp::Addr => {
+                let lvalue = self.as_lvalue(expr)?;
+                let ty = Ty::Ptr(Box::new(lvalue.ty().clone()));
+                Ok(ir::Expr {
+                    kind: ir::ExprKind::Addr(Box::new(lvalue)),
+                    ty,
+                    span,
+                })
+            }
+        }
+    }
+
+    fn check_binary(
+        &mut self,
+        op: BinOp,
+        left: &ast::Expr,
+        right: &ast::Expr,
+        span: Span,
+        expect: Option<&Ty>,
+    ) -> Result<ir::Expr> {
+        if matches!(op, BinOp::And | BinOp::Or) {
+            let left = self.check_expr(left, Some(&Ty::Bool))?;
+            let right = self.check_expr(right, Some(&Ty::Bool))?;
+            return Ok(ir::Expr {
+                kind: ir::ExprKind::Binary {
+                    op,
+                    left: Box::new(left),
+                    right: Box::new(right),
+                },
+                ty: Ty::Bool,
+                span,
+            });
+        }
+        let arith_expect = if matches!(
+            op,
+            BinOp::Add | BinOp::Sub | BinOp::Mul | BinOp::Div | BinOp::Mod
+        ) {
+            expect.filter(|ty| ty.is_numeric())
+        } else {
+            None
+        };
+        let (left, right) = self.check_pair(left, right, arith_expect)?;
+        let ty = match op {
+            BinOp::Add | BinOp::Sub => self.arith_or_ptr(op, &left, &right, span)?,
+            BinOp::Mul | BinOp::Div => {
+                self.same_numeric(&left, &right, span)?;
+                left.ty.clone()
+            }
+            BinOp::Mod => {
+                if !(left.ty.is_int() && left.ty == right.ty) {
+                    return Err(CompileError::new(span, "% requires two integers of the same type"));
+                }
+                left.ty.clone()
+            }
+            BinOp::Lt | BinOp::Gt | BinOp::Le | BinOp::Ge => {
+                self.same_numeric(&left, &right, span)?;
+                Ty::Bool
+            }
+            BinOp::Eq | BinOp::Ne => {
+                if left.ty == Ty::Table || right.ty == Ty::Table {
+                    let other_ok = if left.ty == Ty::Table {
+                        right.ty == Ty::Table || right.ty.is_ptr()
+                    } else {
+                        left.ty.is_ptr()
+                    };
+                    if !other_ok {
+                        return Err(CompileError::new(
+                            span,
+                            format!(
+                                "cannot compare {} and {}",
+                                left.ty.display(),
+                                right.ty.display()
+                            ),
+                        ));
+                    }
+                } else if left.ty.is_numeric() || left.ty == Ty::Bool {
+                    if left.ty != right.ty {
+                        return Err(CompileError::new(
+                            span,
+                            format!(
+                                "cannot compare {} and {}",
+                                left.ty.display(),
+                                right.ty.display()
+                            ),
+                        ));
+                    }
+                } else if left.ty.is_ptr() || right.ty.is_ptr() {
+                    return self.pointer_eq(op, left, right, span);
+                } else {
+                    return Err(CompileError::new(
+                        span,
+                        format!("cannot compare {}", left.ty.display()),
+                    ));
+                }
+                Ty::Bool
+            }
+            BinOp::And | BinOp::Or => unreachable!("handled above"),
+        };
+        Ok(ir::Expr {
+            kind: ir::ExprKind::Binary {
+                op,
+                left: Box::new(left),
+                right: Box::new(right),
+            },
+            ty,
+            span,
+        })
+    }
+
+    fn pointer_eq(
+        &self,
+        op: BinOp,
+        left: ir::Expr,
+        right: ir::Expr,
+        span: Span,
+    ) -> Result<ir::Expr> {
+        let (left, right) = if left.ty.is_ptr() && right.ty.is_ptr() {
+            if left.ty == right.ty {
+                (left, right)
+            } else if can_coerce(&left.ty, &right.ty) {
+                (self.finish(left, Some(&right.ty.clone()))?, right)
+            } else if can_coerce(&right.ty, &left.ty) {
+                (left.clone(), self.finish(right, Some(&left.ty))?)
+            } else {
+                return Err(CompileError::new(
+                    span,
+                    format!(
+                        "cannot compare {} and {}",
+                        left.ty.display(),
+                        right.ty.display()
+                    ),
+                ));
+            }
+        } else {
+            return Err(CompileError::new(span, "pointer comparison needs two pointers"));
+        };
+        Ok(ir::Expr {
+            kind: ir::ExprKind::Binary {
+                op,
+                left: Box::new(left),
+                right: Box::new(right),
+            },
+            ty: Ty::Bool,
+            span,
+        })
+    }
+
+    fn arith_or_ptr(&self, op: BinOp, left: &ir::Expr, right: &ir::Expr, span: Span) -> Result<Ty> {
+        if left.ty.is_ptr() && right.ty.is_int() {
+            return Ok(left.ty.clone());
+        }
+        if op == BinOp::Add && right.ty.is_ptr() && left.ty.is_int() {
+            return Ok(right.ty.clone());
+        }
+        if op == BinOp::Sub && left.ty.is_ptr() && left.ty == right.ty {
+            return Ok(Ty::I64);
+        }
+        if left.ty.is_numeric() && left.ty == right.ty {
+            return Ok(left.ty.clone());
+        }
+        Err(CompileError::new(
+            span,
+            format!(
+                "cannot {} {} and {}",
+                if op == BinOp::Add { "add" } else { "subtract" },
+                left.ty.display(),
+                right.ty.display()
+            ),
+        ))
+    }
+
+    fn same_numeric(&self, left: &ir::Expr, right: &ir::Expr, span: Span) -> Result<()> {
+        if left.ty.is_numeric() && left.ty == right.ty {
+            Ok(())
+        } else {
+            Err(CompileError::new(
+                span,
+                format!(
+                    "expected two numbers of the same type, found {} and {}",
+                    left.ty.display(),
+                    right.ty.display()
+                ),
+            ))
+        }
+    }
+
+    fn check_pair(
+        &mut self,
+        left: &ast::Expr,
+        right: &ast::Expr,
+        expect: Option<&Ty>,
+    ) -> Result<(ir::Expr, ir::Expr)> {
+        match (is_num_lit(left), is_num_lit(right)) {
+            (true, false) => {
+                let right = self.check_expr(right, None)?;
+                let hint = pair_hint(&right.ty);
+                let left = self.check_expr(left, hint.as_ref())?;
+                Ok((left, right))
+            }
+            (false, true) => {
+                let left = self.check_expr(left, None)?;
+                let hint = pair_hint(&left.ty);
+                let right = self.check_expr(right, hint.as_ref())?;
+                Ok((left, right))
+            }
+            (true, true) => {
+                let ty = match expect {
+                    Some(ty) if ty.is_numeric() => ty.clone(),
+                    _ if is_float_lit(left) || is_float_lit(right) => Ty::F64,
+                    _ => Ty::I64,
+                };
+                let left = self.check_expr(left, Some(&ty))?;
+                let right = self.check_expr(right, Some(&ty))?;
+                Ok((left, right))
+            }
+            (false, false) => {
+                let left = self.check_expr(left, None)?;
+                let right = self.check_expr(right, None)?;
+                Ok((left, right))
+            }
+        }
+    }
+
+    fn check_call(&mut self, name: &str, args: &[ast::Expr], span: Span) -> Result<ir::Expr> {
+        if is_builtin(name) {
+            return self.check_builtin(name, args, span);
+        }
+        let (params, ret, gpu, is_extern) = {
+            let sig = self.sigs.get(name).ok_or_else(|| {
+                CompileError::new(span, format!("'{name}' is not defined"))
+            })?;
+            (sig.params.clone(), sig.ret.clone(), sig.gpu, sig.is_extern)
+        };
+        if self.gpu && !gpu {
+            return Err(CompileError::new(
+                span,
+                format!("a gpu function cannot call '{name}'"),
+            ));
+        }
+        if is_extern && self.gpu {
+            return Err(CompileError::new(
+                span,
+                "a gpu function cannot call an extern function",
+            ));
+        }
+        let checked = self.check_args(&params, args, span)?;
+        let kind = if gpu && self.gpu {
+            CallKind::GpuDevice
+        } else if gpu {
+            CallKind::GpuLaunch
+        } else if is_extern {
+            CallKind::Extern
+        } else {
+            CallKind::User
+        };
+        Ok(ir::Expr {
+            kind: ir::ExprKind::Call {
+                name: name.to_string(),
+                args: checked,
+                kind,
+            },
+            ty: ret,
+            span,
+        })
+    }
+
+    fn check_args(
+        &mut self,
+        params: &[(String, Ty)],
+        args: &[ast::Expr],
+        span: Span,
+    ) -> Result<Vec<ir::Expr>> {
+        if params.len() != args.len() {
+            return Err(CompileError::new(
+                span,
+                format!("expected {} arguments, found {}", params.len(), args.len()),
+            ));
+        }
+        let mut out = Vec::new();
+        for ((_, ty), arg) in params.iter().zip(args) {
+            out.push(self.check_expr(arg, Some(ty))?);
+        }
+        Ok(out)
+    }
+
+    fn arg_str(&mut self, expr: &ast::Expr) -> Result<ir::Expr> {
+        self.check_expr(expr, Some(&str_ty()))
+    }
+
+    fn arg_i64(&mut self, expr: &ast::Expr) -> Result<ir::Expr> {
+        self.check_expr(expr, Some(&Ty::I64))
+    }
+
+    fn arg_f64(&mut self, expr: &ast::Expr) -> Result<ir::Expr> {
+        self.check_expr(expr, Some(&Ty::F64))
+    }
+
+    fn arg_table(&mut self, expr: &ast::Expr, span: Span, name: &str) -> Result<ir::Expr> {
+        let arg = self.check_expr(expr, None)?;
+        if arg.ty != Ty::Table {
+            return Err(CompileError::new(span, format!("{name} expects a table")));
+        }
+        Ok(arg)
+    }
+
+    fn arg_text_val(&mut self, expr: &ast::Expr, span: Span, name: &str) -> Result<ir::Expr> {
+        let arg = self.check_expr(expr, None)?;
+        if arg.ty != str_ty() {
+            return Err(CompileError::new(span, format!("{name} expects text")));
+        }
+        Ok(arg)
+    }
+
+    fn one_name(&self, args: &[ast::Expr], n: usize, span: Span, name: &str) -> Result<()> {
+        if args.len() != n {
+            return Err(CompileError::new(
+                span,
+                format!("{name} expects {n} arguments"),
+            ));
+        }
+        Ok(())
+    }
+
+    fn check_preset(
+        &mut self,
+        name: &str,
+        args: &[ast::Expr],
+        span: Span,
+    ) -> Result<Option<ir::Expr>> {
+        if is_open_kind(name) {
+            return self.open_kind_call(name, args, span);
+        }
+        if is_run_kind(name) {
+            return self.run_kind_call(name, args, span);
+        }
+        if is_query_kind(name) {
+            return self.query_kind_call(name, args, span);
+        }
+        if is_cloud_kind(name) {
+            return self.cloud_kind_call(name, args, span);
+        }
+        let built = self.preset_call(name, args, span)?;
+        let Some((checked, ty)) = built else {
+            return Ok(None);
+        };
+        Ok(Some(ir::Expr {
+            kind: ir::ExprKind::Call {
+                name: name.to_string(),
+                args: checked,
+                kind: CallKind::Builtin,
+            },
+            ty,
+            span,
+        }))
+    }
+
+    fn open_kind_call(
+        &mut self,
+        name: &str,
+        args: &[ast::Expr],
+        span: Span,
+    ) -> Result<Option<ir::Expr>> {
+        if args.len() != 1 && args.len() != 2 {
+            return Err(CompileError::new(span, format!("{name} expects a path")));
+        }
+        let path = self.arg_str(&args[0])?;
+        let extra = if args.len() == 2 {
+            self.arg_str(&args[1])?
+        } else {
+            ir::Expr {
+                kind: ir::ExprKind::Null,
+                ty: str_ty(),
+                span,
+            }
+        };
+        let named = name.strip_prefix("open_").unwrap();
+        let (kind, as_text) = if named == "file" {
+            if let ast::ExprKind::Str(text) = &args[0].kind {
+                (canon_open_kind(path_extension(text)), false)
+            } else {
+                (String::new(), true)
+            }
+        } else {
+            (canon_open_kind(named), false)
+        };
+        let ty = if !as_text && open_is_table(&kind) {
+            Ty::Table
+        } else {
+            str_ty()
+        };
+        let kind_expr = ir::Expr {
+            kind: ir::ExprKind::Str(kind),
+            ty: str_ty(),
+            span,
+        };
+        let flag = ir::Expr {
+            kind: ir::ExprKind::Int(if as_text { 1 } else { 0 }),
+            ty: Ty::I64,
+            span,
+        };
+        Ok(Some(ir::Expr {
+            kind: ir::ExprKind::Call {
+                name: "open_type".into(),
+                args: vec![kind_expr, path, extra, flag],
+                kind: CallKind::Builtin,
+            },
+            ty,
+            span,
+        }))
+    }
+
+    fn run_kind_call(
+        &mut self,
+        name: &str,
+        args: &[ast::Expr],
+        span: Span,
+    ) -> Result<Option<ir::Expr>> {
+        if args.len() != 1 && args.len() != 2 {
+            return Err(CompileError::new(span, format!("{name} expects a path")));
+        }
+        let path = self.arg_str(&args[0])?;
+        let extra = if args.len() == 2 {
+            self.arg_str(&args[1])?
+        } else {
+            ir::Expr {
+                kind: ir::ExprKind::Null,
+                ty: str_ty(),
+                span,
+            }
+        };
+        let named = name.strip_prefix("run_").unwrap();
+        let kind = if named == "file" {
+            if let ast::ExprKind::Str(text) = &args[0].kind {
+                canon_open_kind(path_extension(text))
+            } else {
+                String::new()
+            }
+        } else {
+            canon_open_kind(named)
+        };
+        let kind_expr = ir::Expr {
+            kind: ir::ExprKind::Str(kind),
+            ty: str_ty(),
+            span,
+        };
+        Ok(Some(ir::Expr {
+            kind: ir::ExprKind::Call {
+                name: "run_type".into(),
+                args: vec![kind_expr, path, extra],
+                kind: CallKind::Builtin,
+            },
+            ty: str_ty(),
+            span,
+        }))
+    }
+
+    fn query_kind_call(
+        &mut self,
+        name: &str,
+        args: &[ast::Expr],
+        span: Span,
+    ) -> Result<Option<ir::Expr>> {
+        if args.len() != 2 {
+            return Err(CompileError::new(
+                span,
+                format!("{name} expects a database and a statement"),
+            ));
+        }
+        let target = self.arg_str(&args[0])?;
+        let sql = self.arg_str(&args[1])?;
+        let kind = canon_open_kind(name.strip_prefix("query_").unwrap());
+        let kind_expr = ir::Expr {
+            kind: ir::ExprKind::Str(kind),
+            ty: str_ty(),
+            span,
+        };
+        Ok(Some(ir::Expr {
+            kind: ir::ExprKind::Call {
+                name: "query_type".into(),
+                args: vec![kind_expr, target, sql],
+                kind: CallKind::Builtin,
+            },
+            ty: Ty::Table,
+            span,
+        }))
+    }
+
+    fn cloud_kind_call(
+        &mut self,
+        name: &str,
+        args: &[ast::Expr],
+        span: Span,
+    ) -> Result<Option<ir::Expr>> {
+        if args.len() < 2 || args.len() > 4 {
+            return Err(CompileError::new(
+                span,
+                format!("{name} expects an action and a target"),
+            ));
+        }
+        let service = match name {
+            "cloud_s3" => "s3",
+            "cloud_gcs" => "gcs",
+            "cloud_azure" => "azure",
+            _ => {
+                return Err(CompileError::new(span, format!("'{name}' is not defined")));
+            }
+        };
+        let mut checked = vec![ir::Expr {
+            kind: ir::ExprKind::Str(service.into()),
+            ty: str_ty(),
+            span,
+        }];
+        for arg in args {
+            checked.push(self.arg_str(arg)?);
+        }
+        while checked.len() < 5 {
+            checked.push(ir::Expr {
+                kind: ir::ExprKind::Null,
+                ty: str_ty(),
+                span,
+            });
+        }
+        Ok(Some(ir::Expr {
+            kind: ir::ExprKind::Call {
+                name: "cloud".into(),
+                args: checked,
+                kind: CallKind::Builtin,
+            },
+            ty: str_ty(),
+            span,
+        }))
+    }
+
+    fn preset_call(
+        &mut self,
+        name: &str,
+        args: &[ast::Expr],
+        span: Span,
+    ) -> Result<Option<(Vec<ir::Expr>, Ty)>> {
+        let text = str_ty();
+        let table_one = matches!(
+            name,
+            "csv_min"
+                | "csv_max"
+                | "csv_mean"
+                | "csv_count"
+                | "csv_text"
+                | "tsv_text"
+                | "json_text"
+                | "ini_text"
+                | "csv_add_row"
+                | "csv_add_col"
+                | "csv_clear"
+        );
+        if table_one {
+            self.one_name(args, 1, span, name)?;
+            let arg = self.arg_table(&args[0], span, name)?;
+            let ty = match name {
+                "csv_min" | "csv_max" | "csv_mean" => Ty::F64,
+                "csv_count" => Ty::I64,
+                "csv_add_row" | "csv_add_col" | "csv_clear" => Ty::Void,
+                _ => text.clone(),
+            };
+            return Ok(Some((vec![arg], ty)));
+        }
+        match name {
+            "value_free" => {
+                self.one_name(args, 1, span, "free")?;
+                let arg = self.check_expr(&args[0], None)?;
+                if arg.ty != Ty::Table && !arg.ty.is_ptr() {
+                    return Err(CompileError::new(span, "free expects a table or text"));
+                }
+                Ok(Some((vec![arg], Ty::Void)))
+            }
+            "value_count" => {
+                if args.len() == 1 {
+                    let arg = self.arg_table(&args[0], span, "count")?;
+                    Ok(Some((vec![arg], Ty::I64)))
+                } else if args.len() == 2 {
+                    let text_arg = self.arg_text_val(&args[0], span, "count")?;
+                    let needle = self.arg_str(&args[1])?;
+                    Ok(Some((vec![text_arg, needle], Ty::I64)))
+                } else {
+                    Err(CompileError::new(span, "count expects text and a needle, or a table"))
+                }
+            }
+            "text_len" => {
+                self.one_name(args, 1, span, name)?;
+                Ok(Some((vec![self.arg_text_val(&args[0], span, name)?], Ty::I64)))
+            }
+            "text_lower" | "text_upper" | "text_trim" | "html_text" => {
+                self.one_name(args, 1, span, name)?;
+                Ok(Some((vec![self.arg_text_val(&args[0], span, name)?], text)))
+            }
+            "text_lines" => {
+                self.one_name(args, 1, span, name)?;
+                Ok(Some((vec![self.arg_text_val(&args[0], span, name)?], Ty::Table)))
+            }
+            "text_find" | "text_count" | "text_contains" | "text_starts" | "text_ends" | "text_split" => {
+                self.one_name(args, 2, span, name)?;
+                let left = self.arg_text_val(&args[0], span, name)?;
+                let right = self.arg_str(&args[1])?;
+                let ty = if name == "text_split" {
+                    Ty::Table
+                } else if name == "text_find" || name == "text_count" {
+                    Ty::I64
+                } else {
+                    Ty::Bool
+                };
+                Ok(Some((vec![left, right], ty)))
+            }
+            "text_slice" => {
+                self.one_name(args, 3, span, name)?;
+                Ok(Some((
+                    vec![
+                        self.arg_text_val(&args[0], span, name)?,
+                        self.arg_i64(&args[1])?,
+                        self.arg_i64(&args[2])?,
+                    ],
+                    text,
+                )))
+            }
+            "text_replace" | "text_replace_all" | "replace_file" | "add_zip" => {
+                self.one_name(args, 3, span, name)?;
+                let ty = if name == "replace_file" || name == "add_zip" {
+                    Ty::I64
+                } else {
+                    text
+                };
+                Ok(Some((
+                    vec![
+                        self.arg_str(&args[0])?,
+                        self.arg_str(&args[1])?,
+                        self.arg_str(&args[2])?,
+                    ],
+                    ty,
+                )))
+            }
+            "text_join" => {
+                self.one_name(args, 2, span, name)?;
+                Ok(Some((
+                    vec![self.arg_table(&args[0], span, name)?, self.arg_str(&args[1])?],
+                    text,
+                )))
+            }
+            "bytes_find" => {
+                self.one_name(args, 2, span, name)?;
+                Ok(Some((
+                    vec![self.arg_str(&args[0])?, self.arg_str(&args[1])?],
+                    Ty::I64,
+                )))
+            }
+            "bytes_slice" => {
+                self.one_name(args, 3, span, name)?;
+                Ok(Some((
+                    vec![
+                        self.arg_str(&args[0])?,
+                        self.arg_i64(&args[1])?,
+                        self.arg_i64(&args[2])?,
+                    ],
+                    text,
+                )))
+            }
+            "bytes_replace" => {
+                self.one_name(args, 3, span, name)?;
+                Ok(Some((
+                    vec![
+                        self.arg_str(&args[0])?,
+                        self.arg_str(&args[1])?,
+                        self.arg_str(&args[2])?,
+                    ],
+                    text,
+                )))
+            }
+            "csv_sort" | "csv_sort_num" | "csv_unique" | "csv_drop_row" | "csv_drop_col" | "csv_header" => {
+                self.one_name(args, 2, span, name)?;
+                let sheet = self.arg_table(&args[0], span, name)?;
+                let second = if name == "csv_header" {
+                    self.arg_str(&args[1])?
+                } else {
+                    self.arg_i64(&args[1])?
+                };
+                let ty = if name == "csv_drop_row" || name == "csv_drop_col" {
+                    Ty::Void
+                } else if name == "csv_header" {
+                    Ty::I64
+                } else {
+                    Ty::Table
+                };
+                Ok(Some((vec![sheet, second], ty)))
+            }
+            "csv_set" => {
+                self.one_name(args, 4, span, name)?;
+                Ok(Some((
+                    vec![
+                        self.arg_table(&args[0], span, name)?,
+                        self.arg_i64(&args[1])?,
+                        self.arg_i64(&args[2])?,
+                        self.arg_str(&args[3])?,
+                    ],
+                    Ty::Void,
+                )))
+            }
+            "csv_set_num" => {
+                self.one_name(args, 4, span, name)?;
+                Ok(Some((
+                    vec![
+                        self.arg_table(&args[0], span, name)?,
+                        self.arg_i64(&args[1])?,
+                        self.arg_i64(&args[2])?,
+                        self.arg_f64(&args[3])?,
+                    ],
+                    Ty::Void,
+                )))
+            }
+            "csv_select_eq" => {
+                self.one_name(args, 3, span, name)?;
+                Ok(Some((
+                    vec![
+                        self.arg_table(&args[0], span, name)?,
+                        self.arg_i64(&args[1])?,
+                        self.arg_str(&args[2])?,
+                    ],
+                    Ty::Table,
+                )))
+            }
+            "csv_select_num" => {
+                self.one_name(args, 4, span, name)?;
+                Ok(Some((
+                    vec![
+                        self.arg_table(&args[0], span, name)?,
+                        self.arg_i64(&args[1])?,
+                        self.arg_str(&args[2])?,
+                        self.arg_f64(&args[3])?,
+                    ],
+                    Ty::Table,
+                )))
+            }
+            "csv_scale_col" | "csv_add_col_num" => {
+                self.one_name(args, 3, span, name)?;
+                Ok(Some((
+                    vec![
+                        self.arg_table(&args[0], span, name)?,
+                        self.arg_i64(&args[1])?,
+                        self.arg_f64(&args[2])?,
+                    ],
+                    Ty::Void,
+                )))
+            }
+            "csv_group_sum" => {
+                self.one_name(args, 3, span, name)?;
+                Ok(Some((
+                    vec![
+                        self.arg_table(&args[0], span, name)?,
+                        self.arg_i64(&args[1])?,
+                        self.arg_i64(&args[2])?,
+                    ],
+                    Ty::Table,
+                )))
+            }
+            "csv_append" | "csv_hstack" => {
+                self.one_name(args, 2, span, name)?;
+                Ok(Some((
+                    vec![
+                        self.arg_table(&args[0], span, name)?,
+                        self.arg_table(&args[1], span, name)?,
+                    ],
+                    Ty::Table,
+                )))
+            }
+            "open_bytes" | "open_docx" | "open_pdf" | "list_zip" | "list_folder" | "list_files"
+            | "list_dirs" => {
+                self.one_name(args, 1, span, name)?;
+                let ty = if name == "open_bytes" || name == "open_docx" || name == "open_pdf" {
+                    text
+                } else {
+                    Ty::Table
+                };
+                Ok(Some((vec![self.arg_str(&args[0])?], ty)))
+            }
+            "open_tsv" | "open_ini" | "open_json" | "open_xlsx" => {
+                if args.len() != 1 && args.len() != 2 {
+                    return Err(CompileError::new(span, format!("{name} expects a path")));
+                }
+                let mut checked = vec![self.arg_str(&args[0])?];
+                if args.len() == 2 {
+                    checked.push(self.arg_str(&args[1])?);
+                }
+                Ok(Some((checked, Ty::Table)))
+            }
+            "write_csv" | "write_tsv" | "write_ini" | "write_json" => {
+                if args.len() == 1 {
+                    Ok(Some((vec![self.arg_table(&args[0], span, name)?], text)))
+                } else if args.len() == 2 || args.len() == 3 {
+                    let mut checked = vec![self.arg_str(&args[0])?, self.arg_table(&args[1], span, name)?];
+                    if args.len() == 3 {
+                        checked.push(self.arg_str(&args[2])?);
+                    }
+                    Ok(Some((checked, Ty::I64)))
+                } else {
+                    Err(CompileError::new(
+                        span,
+                        format!("{name} expects a table, or a path and a table"),
+                    ))
+                }
+            }
+            "write_xlsx" => {
+                self.one_name(args, 2, span, name)?;
+                Ok(Some((
+                    vec![self.arg_str(&args[0])?, self.arg_table(&args[1], span, name)?],
+                    Ty::I64,
+                )))
+            }
+            "write_docx" | "write_pdf" | "append_text" | "open_zip_text" | "extract_zip" | "find_files"
+            | "rename" | "copy_file" | "copy_tree" | "path_join" | "set_env" => {
+                self.one_name(args, 2, span, name)?;
+                let ty = if matches!(
+                    name,
+                    "write_docx" | "write_pdf" | "append_text" | "extract_zip" | "rename" | "copy_file" | "copy_tree" | "set_env"
+                ) {
+                    Ty::I64
+                } else if name == "open_zip_text" || name == "path_join" {
+                    text
+                } else {
+                    Ty::Table
+                };
+                Ok(Some((
+                    vec![self.arg_str(&args[0])?, self.arg_str(&args[1])?],
+                    ty,
+                )))
+            }
+            "write_bytes" | "append_bytes" => {
+                self.one_name(args, 3, span, name)?;
+                Ok(Some((
+                    vec![
+                        self.arg_str(&args[0])?,
+                        self.arg_str(&args[1])?,
+                        self.arg_i64(&args[2])?,
+                    ],
+                    Ty::I64,
+                )))
+            }
+            "file_exists" | "is_file" | "is_dir" => {
+                self.one_name(args, 1, span, name)?;
+                Ok(Some((vec![self.arg_str(&args[0])?], Ty::Bool)))
+            }
+            "file_size" | "file_modified" | "folder_size" | "make_folder" | "remove_file"
+            | "remove_folder" | "remove_tree" | "touch" | "set_folder" => {
+                self.one_name(args, 1, span, name)?;
+                Ok(Some((vec![self.arg_str(&args[0])?], Ty::I64)))
+            }
+            "path_name" | "path_parent" | "path_ext" | "env" => {
+                self.one_name(args, 1, span, name)?;
+                Ok(Some((vec![self.arg_str(&args[0])?], text)))
+            }
+            "current_folder" | "hostname" | "user_name" | "os_name" => {
+                self.one_name(args, 0, span, name)?;
+                Ok(Some((Vec::new(), text)))
+            }
+            "cpu_count" => {
+                self.one_name(args, 0, span, name)?;
+                Ok(Some((Vec::new(), Ty::I64)))
+            }
+            "list_env" => {
+                self.one_name(args, 0, span, name)?;
+                Ok(Some((Vec::new(), Ty::Table)))
+            }
+            "http_get" => {
+                self.one_name(args, 1, span, name)?;
+                Ok(Some((vec![self.arg_str(&args[0])?], text)))
+            }
+            "http_post" => {
+                self.one_name(args, 2, span, name)?;
+                Ok(Some((vec![self.arg_str(&args[0])?, self.arg_str(&args[1])?], text)))
+            }
+            "http_call" => {
+                self.one_name(args, 4, span, name)?;
+                Ok(Some((
+                    vec![
+                        self.arg_str(&args[0])?,
+                        self.arg_str(&args[1])?,
+                        self.arg_str(&args[2])?,
+                        self.arg_str(&args[3])?,
+                    ],
+                    text,
+                )))
+            }
+            "run" => {
+                if args.len() != 1 && args.len() != 2 {
+                    return Err(CompileError::new(span, "run expects a command"));
+                }
+                let mut checked = vec![self.arg_str(&args[0])?];
+                if args.len() == 2 {
+                    checked.push(self.arg_str(&args[1])?);
+                }
+                Ok(Some((checked, text)))
+            }
+            _ => Ok(None),
+        }
+    }
+
+    fn check_builtin(&mut self, name: &str, args: &[ast::Expr], span: Span) -> Result<ir::Expr> {
+        if self.gpu {
+            return Err(CompileError::new(
+                span,
+                format!("a gpu function cannot call '{name}'"),
+            ));
+        }
+        if let Some(expr) = self.check_preset(name, args, span)? {
+            return Ok(expr);
+        }
+        let (checked, ty) = match name {
+            "alloc" => {
+                let args = self.builtin_args(&[Ty::I64], args, span)?;
+                (args, Ty::Ptr(Box::new(Ty::Void)))
+            }
+            "free" => {
+                if args.len() != 1 {
+                    return Err(CompileError::new(span, "free expects 1 argument"));
+                }
+                let arg = self.check_expr(&args[0], None)?;
+                if !arg.ty.is_ptr() {
+                    return Err(CompileError::new(span, "free expects a pointer"));
+                }
+                let arg = self.finish(arg, Some(&Ty::Ptr(Box::new(Ty::Void))))?;
+                (vec![arg], Ty::Void)
+            }
+            "open" => {
+                if args.len() != 2 {
+                    return Err(CompileError::new(span, "open expects a path and a mode"));
+                }
+                let path = self.check_expr(&args[0], Some(&Ty::Ptr(Box::new(Ty::I8))))?;
+                let mode = self.check_expr(&args[1], None)?;
+                if mode.ty.is_int() {
+                    let mode = self.finish(mode, Some(&Ty::I64))?;
+                    (vec![path, mode], Ty::I64)
+                } else if mode.ty == Ty::Ptr(Box::new(Ty::I8)) {
+                    (vec![path, mode], Ty::I64)
+                } else {
+                    return Err(CompileError::new(
+                        args[1].span,
+                        "mode is \"r\", \"w\", \"a\", or the integer 0, 1, or 2",
+                    ));
+                }
+            }
+            "read" | "write" => {
+                if args.len() != 3 {
+                    return Err(CompileError::new(span, format!("{name} expects 3 arguments")));
+                }
+                let fd = self.check_expr(&args[0], Some(&Ty::I64))?;
+                let buf = self.check_expr(&args[1], None)?;
+                if !buf.ty.is_ptr() {
+                    return Err(CompileError::new(args[1].span, format!("{name} expects a pointer buffer")));
+                }
+                let buf = self.finish(buf, Some(&Ty::Ptr(Box::new(Ty::Void))))?;
+                let n = self.check_expr(&args[2], Some(&Ty::I64))?;
+                (vec![fd, buf, n], Ty::I64)
+            }
+            "close" | "join" => {
+                let args = self.builtin_args(&[Ty::I64], args, span)?;
+                (args, Ty::Void)
+            }
+            "clock_ns" => {
+                if !args.is_empty() {
+                    return Err(CompileError::new(span, "clock_ns takes no arguments"));
+                }
+                (Vec::new(), Ty::I64)
+            }
+            "print" => {
+                if args.len() != 1 {
+                    return Err(CompileError::new(span, "print expects 1 argument"));
+                }
+                let arg = self.check_expr(&args[0], None)?;
+                if !(arg.ty.is_numeric() || arg.ty == Ty::Bool || arg.ty.is_ptr() || arg.ty == Ty::Table) {
+                    return Err(CompileError::new(
+                        span,
+                        format!("cannot print a {}", arg.ty.display()),
+                    ));
+                }
+                (vec![arg], Ty::Void)
+            }
+            "atomic_load" => {
+                if args.len() != 1 {
+                    return Err(CompileError::new(span, "atomic_load expects 1 argument"));
+                }
+                let arg = self.check_expr(&args[0], None)?;
+                let ty = atomic_pointee(&arg.ty, span)?;
+                (vec![arg], ty)
+            }
+            "atomic_store" => {
+                if args.len() != 2 {
+                    return Err(CompileError::new(span, "atomic_store expects 2 arguments"));
+                }
+                let ptr = self.check_expr(&args[0], None)?;
+                let ty = atomic_pointee(&ptr.ty, span)?;
+                let value = self.check_expr(&args[1], Some(&ty))?;
+                (vec![ptr, value], Ty::Void)
+            }
+            "atomic_add" => {
+                if args.len() != 2 {
+                    return Err(CompileError::new(span, "atomic_add expects 2 arguments"));
+                }
+                let ptr = self.check_expr(&args[0], None)?;
+                let ty = atomic_pointee(&ptr.ty, span)?;
+                let value = self.check_expr(&args[1], Some(&ty))?;
+                (vec![ptr, value], ty)
+            }
+            "data_i64" => {
+                let args = self.builtin_args(&[Ty::I64], args, span)?;
+                (args, Ty::Ptr(Box::new(Ty::I64)))
+            }
+            "data_f64" => {
+                let args = self.builtin_args(&[Ty::I64], args, span)?;
+                (args, Ty::Ptr(Box::new(Ty::F64)))
+            }
+            "data_f32" => {
+                let args = self.builtin_args(&[Ty::I64], args, span)?;
+                (args, Ty::Ptr(Box::new(Ty::F32)))
+            }
+            "data_bytes" => {
+                let args = self.builtin_args(&[Ty::I64], args, span)?;
+                (args, Ty::Ptr(Box::new(Ty::I8)))
+            }
+            "data_len" => {
+                if args.len() != 1 {
+                    return Err(CompileError::new(span, "data.len expects 1 argument"));
+                }
+                let arg = self.check_expr(&args[0], None)?;
+                if !arg.ty.is_ptr() {
+                    return Err(CompileError::new(span, "data.len expects a data array"));
+                }
+                (vec![arg], Ty::I64)
+            }
+            "data_free" => {
+                if args.len() != 1 {
+                    return Err(CompileError::new(span, "data.free expects 1 argument"));
+                }
+                let arg = self.check_expr(&args[0], None)?;
+                if !arg.ty.is_ptr() {
+                    return Err(CompileError::new(span, "data.free expects a data array"));
+                }
+                (vec![arg], Ty::Void)
+            }
+            "data_sum" => {
+                if args.len() != 1 {
+                    return Err(CompileError::new(span, "data.sum expects 1 argument"));
+                }
+                let arg = self.check_expr(&args[0], None)?;
+                let ty = match &arg.ty {
+                    Ty::Ptr(inner) if **inner == Ty::I64 => Ty::I64,
+                    Ty::Ptr(inner) if **inner == Ty::F64 => Ty::F64,
+                    Ty::Ptr(inner) if **inner == Ty::F32 => Ty::F32,
+                    _ => {
+                        return Err(CompileError::new(
+                            span,
+                            "data.sum supports *i64, *f64, and *f32",
+                        ));
+                    }
+                };
+                (vec![arg], ty)
+            }
+            "open_text" | "open_html" => {
+                if args.len() != 1 && args.len() != 2 {
+                    return Err(CompileError::new(span, format!("{name} expects a path")));
+                }
+                let mut checked = vec![self.check_expr(&args[0], Some(&str_ty()))?];
+                if args.len() == 2 {
+                    checked.push(self.check_expr(&args[1], Some(&str_ty()))?);
+                }
+                (checked, str_ty())
+            }
+            "write_text" | "write_html" => {
+                if args.len() != 2 && args.len() != 3 {
+                    return Err(CompileError::new(span, format!("{name} expects a path and text")));
+                }
+                let mut checked = vec![
+                    self.check_expr(&args[0], Some(&str_ty()))?,
+                    self.check_expr(&args[1], Some(&str_ty()))?,
+                ];
+                if args.len() == 3 {
+                    checked.push(self.check_expr(&args[2], Some(&str_ty()))?);
+                }
+                (checked, Ty::I64)
+            }
+            "open_csv" => {
+                if args.len() != 1 && args.len() != 2 {
+                    return Err(CompileError::new(span, "open_csv expects a path"));
+                }
+                let mut checked = vec![self.check_expr(&args[0], Some(&str_ty()))?];
+                if args.len() == 2 {
+                    checked.push(self.check_expr(&args[1], Some(&str_ty()))?);
+                }
+                (checked, Ty::Table)
+            }
+            "csv_rows" | "csv_cols" => {
+                let arg = self.expect_csv(args, span, name)?;
+                (vec![arg], Ty::I64)
+            }
+            "csv_sum" => {
+                let arg = self.expect_csv(args, span, name)?;
+                (vec![arg], Ty::F64)
+            }
+            "csv_free" => {
+                let arg = self.expect_csv(args, span, name)?;
+                (vec![arg], Ty::Void)
+            }
+            "csv_at" => {
+                let args = self.expect_csv_cell(args, span, name)?;
+                (args, Ty::Ptr(Box::new(Ty::I8)))
+            }
+            "csv_num" => {
+                let args = self.expect_csv_cell(args, span, name)?;
+                (args, Ty::F64)
+            }
+            _ => {
+                return Err(CompileError::new(span, format!("unknown prelude function '{name}'")));
+            }
+        };
+        let call = if name == "open"
+            && checked.len() == 2
+            && checked[1].ty == Ty::Ptr(Box::new(Ty::I8))
+        {
+            "open_mode"
+        } else {
+            name
+        };
+        Ok(ir::Expr {
+            kind: ir::ExprKind::Call {
+                name: call.to_string(),
+                args: checked,
+                kind: CallKind::Builtin,
+            },
+            ty,
+            span,
+        })
+    }
+
+    fn builtin_args(&mut self, types: &[Ty], args: &[ast::Expr], span: Span) -> Result<Vec<ir::Expr>> {
+        if types.len() != args.len() {
+            return Err(CompileError::new(
+                span,
+                format!("expected {} arguments, found {}", types.len(), args.len()),
+            ));
+        }
+        let mut out = Vec::new();
+        for (ty, arg) in types.iter().zip(args) {
+            out.push(self.check_expr(arg, Some(ty))?);
+        }
+        Ok(out)
+    }
+
+    fn expect_csv(&mut self, args: &[ast::Expr], span: Span, name: &str) -> Result<ir::Expr> {
+        if args.len() != 1 {
+            return Err(CompileError::new(span, format!("{name} expects a csv")));
+        }
+        let arg = self.check_expr(&args[0], None)?;
+        if arg.ty != Ty::Table {
+            return Err(CompileError::new(span, format!("{name} expects a csv")));
+        }
+        Ok(arg)
+    }
+
+    fn expect_csv_cell(&mut self, args: &[ast::Expr], span: Span, name: &str) -> Result<Vec<ir::Expr>> {
+        if args.len() != 3 {
+            return Err(CompileError::new(span, format!("{name} expects a csv, a row, and a column")));
+        }
+        let sheet = self.check_expr(&args[0], None)?;
+        if sheet.ty != Ty::Table {
+            return Err(CompileError::new(span, format!("{name} expects a csv")));
+        }
+        let row = self.check_expr(&args[1], Some(&Ty::I64))?;
+        let col = self.check_expr(&args[2], Some(&Ty::I64))?;
+        Ok(vec![sheet, row, col])
+    }
+
+    fn check_spawn(&mut self, name: &str, args: &[ast::Expr], span: Span) -> Result<ir::Expr> {
+        if self.gpu {
+            return Err(CompileError::new(span, "spawn is not allowed inside a gpu function"));
+        }
+        let params = {
+            let sig = self.sigs.get(name).ok_or_else(|| {
+                CompileError::new(span, format!("'{name}' is not defined"))
+            })?;
+            if sig.gpu || sig.is_extern {
+                return Err(CompileError::new(span, "spawn needs an ordinary Strand function"));
+            }
+            sig.params.clone()
+        };
+        let checked = self.check_args(&params, args, span)?;
+        Ok(ir::Expr {
+            kind: ir::ExprKind::Spawn {
+                name: name.to_string(),
+                args: checked,
+            },
+            ty: Ty::I64,
+            span,
+        })
+    }
+
+    fn as_lvalue(&mut self, expr: &ast::Expr) -> Result<LValue> {
+        match &expr.kind {
+            ast::ExprKind::Var(name) => {
+                let ty = self.lookup(name).ok_or_else(|| {
+                    CompileError::new(expr.span, format!("'{name}' is not defined"))
+                })?;
+                if ty == Ty::Void {
+                    return Err(CompileError::new(expr.span, "cannot assign void"));
+                }
+                Ok(LValue::Var {
+                    name: name.clone(),
+                    ty,
+                })
+            }
+            ast::ExprKind::Index {
+                index2: Some(_), ..
+            } => {
+                return Err(CompileError::new(expr.span, "a csv cell cannot be assigned"));
+            }
+            ast::ExprKind::Index { base, index, .. } => {
+                let base = self.check_expr(base, None)?;
+                let elem = match &base.ty {
+                    Ty::Ptr(inner) if **inner != Ty::Void => (**inner).clone(),
+                    _ => {
+                        return Err(CompileError::new(
+                            expr.span,
+                            format!("cannot index a {}", base.ty.display()),
+                        ));
+                    }
+                };
+                let index = self.expect_int(index)?;
+                Ok(LValue::Index { base, index, elem })
+            }
+            ast::ExprKind::Unary {
+                op: UnaryOp::Deref,
+                expr,
+            } => {
+                let ptr = self.check_expr(expr, None)?;
+                let elem = match &ptr.ty {
+                    Ty::Ptr(inner) if **inner != Ty::Void => (**inner).clone(),
+                    _ => {
+                        return Err(CompileError::new(
+                            expr.span,
+                            format!("cannot dereference a {}", ptr.ty.display()),
+                        ));
+                    }
+                };
+                Ok(LValue::Deref { ptr, elem })
+            }
+            _ => Err(CompileError::new(expr.span, "not an assignable place")),
+        }
+    }
+}
+
+fn pair_hint(ty: &Ty) -> Option<Ty> {
+    if ty.is_numeric() {
+        Some(ty.clone())
+    } else if ty.is_ptr() {
+        Some(Ty::I64)
+    } else {
+        None
+    }
+}
+
+fn str_ty() -> Ty {
+    Ty::Ptr(Box::new(Ty::I8))
+}
+
+fn is_builtin(name: &str) -> bool {
+    RESERVED.contains(&name) || is_open_kind(name) || is_run_kind(name) || is_query_kind(name) || is_cloud_kind(name)
+}
+
+fn is_run_kind(name: &str) -> bool {
+    if RESERVED.contains(&name) {
+        return false;
+    }
+    let Some(rest) = name.strip_prefix("run_") else {
+        return false;
+    };
+    !rest.is_empty() && rest.bytes().all(|c| c.is_ascii_alphanumeric() || c == b'_')
+}
+
+fn is_query_kind(name: &str) -> bool {
+    if RESERVED.contains(&name) {
+        return false;
+    }
+    let Some(rest) = name.strip_prefix("query_") else {
+        return false;
+    };
+    !rest.is_empty() && rest.bytes().all(|c| c.is_ascii_alphanumeric() || c == b'_')
+}
+
+fn is_cloud_kind(name: &str) -> bool {
+    matches!(name, "cloud_s3" | "cloud_gcs" | "cloud_azure")
+}
+
+fn is_open_kind(name: &str) -> bool {
+    if RESERVED.contains(&name) {
+        return false;
+    }
+    let Some(rest) = name.strip_prefix("open_") else {
+        return false;
+    };
+    !rest.is_empty() && rest.bytes().all(|c| c.is_ascii_alphanumeric() || c == b'_')
+}
+
+fn canon_open_kind(kind: &str) -> String {
+    match kind.to_ascii_lowercase().as_str() {
+        "txt" | "text" => "text".into(),
+        "htm" | "xhtml" => "html".into(),
+        "yml" => "yaml".into(),
+        "tab" => "tsv".into(),
+        "xlsm" => "xlsx".into(),
+        "jpg" => "jpeg".into(),
+        "markdown" => "md".into(),
+        other => other.to_string(),
+    }
+}
+
+fn path_extension(path: &str) -> &str {
+    let base = path.rsplit(['/', '\\']).next().unwrap_or(path);
+    match base.rsplit_once('.') {
+        Some((name, ext)) if !name.is_empty() && !ext.is_empty() => ext,
+        _ => "",
+    }
+}
+
+fn open_is_table(kind: &str) -> bool {
+    matches!(
+        kind,
+        "csv" | "tsv" | "ini" | "json" | "xlsx" | "zip" | "jar" | "war" | "ear" | "apk" | "cbz"
+    )
+}
+
+fn is_module(name: &str) -> bool {
+    matches!(name, "file" | "thread" | "data" | "csv" | "table")
+}
+
+fn atomic_place_ty(ty: &Ty) -> Option<Ty> {
+    match ty {
+        Ty::I32 | Ty::I64 => Some(ty.clone()),
+        Ty::Ptr(inner) if matches!(inner.as_ref(), Ty::I32 | Ty::I64) => Some((**inner).clone()),
+        _ => None,
+    }
+}
+
+fn atomic_pointee(ty: &Ty, span: Span) -> Result<Ty> {
+    match ty {
+        Ty::Ptr(inner) if matches!(inner.as_ref(), Ty::I32 | Ty::I64) => Ok((**inner).clone()),
+        _ => Err(CompileError::new(
+            span,
+            "atomics support *i32 and *i64 only",
+        )),
+    }
+}
+
+fn can_coerce(from: &Ty, to: &Ty) -> bool {
+    if from == to {
+        return true;
+    }
+    match (from, to) {
+        (Ty::Ptr(_), Ty::Ptr(inner)) if **inner == Ty::Void => true,
+        (Ty::Ptr(inner), Ty::Ptr(_)) if **inner == Ty::Void => true,
+        _ => false,
+    }
+}
+
+fn cast_allowed(from: &Ty, to: &Ty) -> bool {
+    if from == to || can_coerce(from, to) {
+        return true;
+    }
+    match (from, to) {
+        _ if from.is_numeric() && to.is_numeric() => true,
+        (Ty::Bool, ty) if ty.is_int() => true,
+        (ty, Ty::Bool) if ty.is_int() => true,
+        (Ty::Ptr(_), Ty::Ptr(_)) => true,
+        (Ty::Ptr(_), Ty::I64) | (Ty::I64, Ty::Ptr(_)) => true,
+        _ => false,
+    }
+}
+
+fn int_fits(value: u128, ty: &Ty) -> bool {
+    match ty {
+        Ty::I8 => value <= i8::MAX as u128,
+        Ty::I32 => value <= i32::MAX as u128,
+        Ty::I64 => value <= i64::MAX as u128,
+        _ => false,
+    }
+}
+
+fn int_to_f64(value: u128) -> std::result::Result<f64, ()> {
+    if value > (1u128 << 53) {
+        return Err(());
+    }
+    Ok(value as f64)
+}
+
+fn parse_int_token(text: &str) -> std::result::Result<u128, ()> {
+    let (radix, digits) = if let Some(rest) = text.strip_prefix("0x").or_else(|| text.strip_prefix("0X")) {
+        (16, rest)
+    } else if let Some(rest) = text.strip_prefix("0b").or_else(|| text.strip_prefix("0B")) {
+        (2, rest)
+    } else {
+        (10, text)
+    };
+    if digits.is_empty() {
+        return Err(());
+    }
+    u128::from_str_radix(digits, radix).map_err(|_| ())
+}
+
+fn is_num_lit(expr: &ast::Expr) -> bool {
+    match &expr.kind {
+        ast::ExprKind::Int(_) | ast::ExprKind::Float(_) => true,
+        ast::ExprKind::Unary {
+            op: UnaryOp::Neg,
+            expr,
+        } => is_num_lit(expr),
+        _ => false,
+    }
+}
+
+fn is_float_lit(expr: &ast::Expr) -> bool {
+    match &expr.kind {
+        ast::ExprKind::Float(_) => true,
+        ast::ExprKind::Unary {
+            op: UnaryOp::Neg,
+            expr,
+        } => is_float_lit(expr),
+        _ => false,
+    }
+}
+
+fn always_returns(stmts: &[ir::Stmt]) -> bool {
+    for stmt in stmts {
+        match &stmt.kind {
+            ir::StmtKind::Return(_) => return true,
+            ir::StmtKind::If {
+                then_body,
+                else_body,
+                ..
+            } => {
+                if !else_body.is_empty() && always_returns(then_body) && always_returns(else_body) {
+                    return true;
+                }
+            }
+            _ => {}
+        }
+    }
+    false
+}
+
+fn infer_reduce(body: &[ir::Stmt], var: &str, ty: Ty, span: Span) -> Result<ir::Reduce> {
+    let mut class: Option<ReduceOp> = None;
+    fn walk(stmts: &[ir::Stmt], var: &str, class: &mut Option<ReduceOp>, span: Span) -> Result<()> {
+        for stmt in stmts {
+            match &stmt.kind {
+                ir::StmtKind::Set { lhs, op, .. } => {
+                    if let LValue::Var { name, .. } = lhs {
+                        if name == var {
+                            let next = match op {
+                                AssignOp::Add | AssignOp::Sub => ReduceOp::Add,
+                                AssignOp::Mul => ReduceOp::Mul,
+                                AssignOp::Eq => {
+                                    return Err(CompileError::new(
+                                        stmt.span,
+                                        format!("write the reduction '{var}' with +=, -=, or *="),
+                                    ));
+                                }
+                                AssignOp::Div => {
+                                    return Err(CompileError::new(
+                                        stmt.span,
+                                        "/= is not a parallel reduction",
+                                    ));
+                                }
+                            };
+                            if let Some(prev) = *class {
+                                if prev != next {
+                                    return Err(CompileError::new(
+                                        stmt.span,
+                                        format!("reduction '{var}' mixes different operators"),
+                                    ));
+                                }
+                            } else {
+                                *class = Some(next);
+                            }
+                        }
+                    }
+                }
+                ir::StmtKind::If {
+                    then_body,
+                    else_body,
+                    ..
+                } => {
+                    walk(then_body, var, class, span)?;
+                    walk(else_body, var, class, span)?;
+                }
+                ir::StmtKind::While { body, .. } | ir::StmtKind::For { body, .. } => {
+                    walk(body, var, class, span)?;
+                }
+                _ => {}
+            }
+        }
+        Ok(())
+    }
+    walk(body, var, &mut class, span)?;
+    Ok(ir::Reduce {
+        var: var.to_string(),
+        op: class.unwrap_or(ReduceOp::Add),
+        ty,
+    })
+}
+
+struct DirectEffect {
+    ok: bool,
+    callees: Vec<String>,
+    pointer_param: bool,
+}
+
+fn parallel_safe_set(functions: &[ir::Function]) -> HashSet<String> {
+    let mut direct = HashMap::new();
+    for function in functions {
+        direct.insert(function.name.clone(), direct_effect(function));
+    }
+    let mut safe: HashSet<String> = direct
+        .iter()
+        .filter(|(_, effect)| effect.ok && !effect.pointer_param)
+        .map(|(name, _)| name.clone())
+        .collect();
+    loop {
+        let mut next = HashSet::new();
+        for (name, effect) in &direct {
+            if effect.ok
+                && !effect.pointer_param
+                && effect.callees.iter().all(|callee| safe.contains(callee))
+            {
+                next.insert(name.clone());
+            }
+        }
+        if next == safe {
+            break;
+        }
+        safe = next;
+    }
+    safe
+}
+
+fn direct_effect(function: &ir::Function) -> DirectEffect {
+    let mut effect = DirectEffect {
+        ok: true,
+        callees: Vec::new(),
+        pointer_param: function.params.iter().any(|(_, ty)| ty.is_ptr()),
+    };
+    walk_effect(&function.body, &mut effect);
+    effect
+}
+
+fn walk_effect(stmts: &[ir::Stmt], effect: &mut DirectEffect) {
+    for stmt in stmts {
+        match &stmt.kind {
+            ir::StmtKind::Let { init, .. } => {
+                if let Some(expr) = init {
+                    walk_effect_expr(expr, effect);
+                }
+            }
+            ir::StmtKind::Set { lhs, rhs, .. } => {
+                if matches!(lhs, LValue::Index { .. } | LValue::Deref { .. }) {
+                    effect.ok = false;
+                }
+                walk_effect_lvalue(lhs, effect);
+                walk_effect_expr(rhs, effect);
+            }
+            ir::StmtKind::Expr(expr) => walk_effect_expr(expr, effect),
+            ir::StmtKind::If {
+                cond,
+                then_body,
+                else_body,
+            } => {
+                walk_effect_expr(cond, effect);
+                walk_effect(then_body, effect);
+                walk_effect(else_body, effect);
+            }
+            ir::StmtKind::While { cond, body } => {
+                walk_effect_expr(cond, effect);
+                walk_effect(body, effect);
+            }
+            ir::StmtKind::For {
+                start, end, body, ..
+            } => {
+                walk_effect_expr(start, effect);
+                walk_effect_expr(end, effect);
+                walk_effect(body, effect);
+            }
+            ir::StmtKind::Parallel { .. } | ir::StmtKind::Overlap { .. } | ir::StmtKind::AtomicAdd { .. } => {
+                effect.ok = false;
+            }
+            ir::StmtKind::Return(value) => {
+                if let Some(expr) = value {
+                    walk_effect_expr(expr, effect);
+                }
+            }
+        }
+    }
+}
+
+fn walk_effect_lvalue(lvalue: &LValue, effect: &mut DirectEffect) {
+    match lvalue {
+        LValue::Var { .. } => {}
+        LValue::Index { base, index, .. } => {
+            walk_effect_expr(base, effect);
+            walk_effect_expr(index, effect);
+        }
+        LValue::Deref { ptr, .. } => walk_effect_expr(ptr, effect),
+    }
+}
+
+fn walk_effect_expr(expr: &ir::Expr, effect: &mut DirectEffect) {
+    match &expr.kind {
+        ir::ExprKind::Unary { expr, .. } | ir::ExprKind::Cast { expr } => walk_effect_expr(expr, effect),
+        ir::ExprKind::Binary { left, right, .. } => {
+            walk_effect_expr(left, effect);
+            walk_effect_expr(right, effect);
+        }
+        ir::ExprKind::Index { base, index } => {
+            walk_effect_expr(base, effect);
+            walk_effect_expr(index, effect);
+        }
+        ir::ExprKind::Call { name, args, kind } => {
+            for arg in args {
+                walk_effect_expr(arg, effect);
+            }
+            match kind {
+                CallKind::User => effect.callees.push(name.clone()),
+                _ => effect.ok = false,
+            }
+        }
+        ir::ExprKind::Addr(lvalue) => walk_effect_lvalue(lvalue, effect),
+        ir::ExprKind::Spawn { .. } => effect.ok = false,
+        _ => {}
+    }
+}
+
+#[derive(Clone, Copy, PartialEq, Eq)]
+enum ParMode {
+    Normal,
+    AtomicArg,
+}
+
+pub(crate) struct Affine {
+    pub scale: i64,
+    pub add: i64,
+}
+
+impl PartialEq for Affine {
+    fn eq(&self, other: &Self) -> bool {
+        self.scale == other.scale && self.add == other.add
+    }
+}
+
+struct ParWalk<'a> {
+    index: String,
+    reduce: Option<String>,
+    safe: &'a HashSet<String>,
+    locals: Vec<HashSet<String>>,
+    accesses: HashMap<String, Affine>,
+}
+
+fn validate_parallel(function: &ir::Function, safe: &HashSet<String>) -> Result<()> {
+    fn walk(stmts: &[ir::Stmt], safe: &HashSet<String>) -> Result<()> {
+        for stmt in stmts {
+            match &stmt.kind {
+                ir::StmtKind::Parallel {
+                    index,
+                    reduce,
+                    body,
+                    ..
+                } => {
+                    let mut par = ParWalk {
+                        index: index.clone(),
+                        reduce: reduce.as_ref().map(|r| r.var.clone()),
+                        safe,
+                        locals: vec![HashSet::new()],
+                        accesses: HashMap::new(),
+                    };
+                    par.stmts(body)?;
+                    walk(body, safe)?;
+                }
+                ir::StmtKind::If {
+                    then_body,
+                    else_body,
+                    ..
+                } => {
+                    walk(then_body, safe)?;
+                    walk(else_body, safe)?;
+                }
+                ir::StmtKind::While { body, .. }
+                | ir::StmtKind::For { body, .. }
+                | ir::StmtKind::Overlap { cpu: body, .. } => walk(body, safe)?,
+                _ => {}
+            }
+        }
+        Ok(())
+    }
+    walk(&function.body, safe)
+}
+
+impl<'a> ParWalk<'a> {
+    fn is_local(&self, name: &str) -> bool {
+        self.locals.iter().any(|scope| scope.contains(name))
+    }
+
+    fn stmts(&mut self, stmts: &[ir::Stmt]) -> Result<()> {
+        for stmt in stmts {
+            self.stmt(stmt)?;
+        }
+        Ok(())
+    }
+
+    fn stmt(&mut self, stmt: &ir::Stmt) -> Result<()> {
+        match &stmt.kind {
+            ir::StmtKind::Let { name, init, .. } => {
+                if let Some(expr) = init {
+                    self.expr(expr, ParMode::Normal)?;
+                }
+                if name == &self.index {
+                    return Err(CompileError::new(
+                        stmt.span,
+                        format!("'{name}' hides the parallel index"),
+                    ));
+                }
+                self.locals.last_mut().unwrap().insert(name.clone());
+            }
+            ir::StmtKind::Set { lhs, op, rhs } => {
+                self.set(lhs, *op, rhs, stmt.span)?;
+            }
+            ir::StmtKind::Expr(expr) => self.expr(expr, ParMode::Normal)?,
+            ir::StmtKind::If {
+                cond,
+                then_body,
+                else_body,
+            } => {
+                self.expr(cond, ParMode::Normal)?;
+                self.locals.push(HashSet::new());
+                self.stmts(then_body)?;
+                self.locals.pop();
+                self.locals.push(HashSet::new());
+                self.stmts(else_body)?;
+                self.locals.pop();
+            }
+            ir::StmtKind::While { cond, body } => {
+                self.expr(cond, ParMode::Normal)?;
+                self.locals.push(HashSet::new());
+                self.stmts(body)?;
+                self.locals.pop();
+            }
+            ir::StmtKind::For {
+                index,
+                start,
+                end,
+                body,
+            } => {
+                self.expr(start, ParMode::Normal)?;
+                self.expr(end, ParMode::Normal)?;
+                if index == &self.index {
+                    return Err(CompileError::new(
+                        stmt.span,
+                        format!("'{index}' hides the parallel index"),
+                    ));
+                }
+                self.locals.push(HashSet::new());
+                self.locals.last_mut().unwrap().insert(index.clone());
+                self.stmts(body)?;
+                self.locals.pop();
+            }
+            ir::StmtKind::Parallel { .. } => {
+                return Err(CompileError::new(stmt.span, "nested parallel for is not allowed"));
+            }
+            ir::StmtKind::Return(_) => {
+                return Err(CompileError::new(stmt.span, "return is not allowed inside parallel for"));
+            }
+            ir::StmtKind::Overlap { .. } => {
+                return Err(CompileError::new(stmt.span, "overlap is not allowed inside parallel for"));
+            }
+            ir::StmtKind::AtomicAdd { lhs, rhs } => {
+                self.lvalue_atomic(lhs)?;
+                self.expr(rhs, ParMode::Normal)?;
+            }
+        }
+        Ok(())
+    }
+
+    fn set(&mut self, lhs: &LValue, op: AssignOp, rhs: &ir::Expr, span: Span) -> Result<()> {
+        match lhs {
+            LValue::Var { name, .. } => {
+                if self.is_local(name) {
+                    self.expr(rhs, ParMode::Normal)?;
+                    return Ok(());
+                }
+                if self.reduce.as_deref() == Some(name) {
+                    if !matches!(op, AssignOp::Add | AssignOp::Sub | AssignOp::Mul) {
+                        return Err(CompileError::new(
+                            span,
+                            format!("write the reduction '{name}' with +=, -=, or *="),
+                        ));
+                    }
+                    self.expr_without(rhs, name, span)?;
+                    return Ok(());
+                }
+                Err(CompileError::new(
+                    span,
+                    format!("assignment to '{name}' races; list it in reduce or use atomic"),
+                ))
+            }
+            LValue::Index { base, index, .. } => {
+                self.note_index(base, index, true, span)?;
+                self.expr(rhs, ParMode::Normal)?;
+                Ok(())
+            }
+            LValue::Deref { .. } => Err(CompileError::new(
+                span,
+                "a parallel loop cannot write through an unindexed pointer",
+            )),
+        }
+    }
+
+    fn expr_without(&mut self, expr: &ir::Expr, banned: &str, span: Span) -> Result<()> {
+        if uses_var(expr, banned) {
+            return Err(CompileError::new(
+                span,
+                format!("the reduction '{banned}' cannot be read on the right-hand side"),
+            ));
+        }
+        self.expr(expr, ParMode::Normal)
+    }
+
+    fn expr(&mut self, expr: &ir::Expr, mode: ParMode) -> Result<()> {
+        match &expr.kind {
+            ir::ExprKind::Var(name) => {
+                if self.reduce.as_deref() == Some(name) && !self.is_local(name) {
+                    return Err(CompileError::new(
+                        expr.span,
+                        format!("the reduction '{name}' can only be updated, not read"),
+                    ));
+                }
+                Ok(())
+            }
+            ir::ExprKind::Index { base, index } => self.note_index(base, index, false, expr.span),
+            ir::ExprKind::Unary {
+                op: UnaryOp::Deref,
+                ..
+            } => Err(CompileError::new(
+                expr.span,
+                "a parallel loop cannot read through an unindexed pointer",
+            )),
+            ir::ExprKind::Unary { expr, .. } | ir::ExprKind::Cast { expr } => self.expr(expr, mode),
+            ir::ExprKind::Binary { left, right, .. } => {
+                self.expr(left, mode)?;
+                self.expr(right, mode)
+            }
+            ir::ExprKind::Call { name, args, kind } => {
+                match kind {
+                    CallKind::Builtin if is_atomic_builtin(name) => {
+                        for arg in args {
+                            self.expr(arg, ParMode::AtomicArg)?;
+                        }
+                        Ok(())
+                    }
+                    CallKind::Builtin => Err(CompileError::new(
+                        expr.span,
+                        format!("'{name}' is not allowed inside parallel for"),
+                    )),
+                    CallKind::User if self.safe.contains(name) => {
+                        for arg in args {
+                            self.expr(arg, mode)?;
+                        }
+                        Ok(())
+                    }
+                    CallKind::User => Err(CompileError::new(
+                        expr.span,
+                        format!("call to '{name}' may race inside parallel for"),
+                    )),
+                    CallKind::Extern | CallKind::GpuLaunch | CallKind::GpuDevice => Err(CompileError::new(
+                        expr.span,
+                        format!("call to '{name}' is not allowed inside parallel for"),
+                    )),
+                }
+            }
+            ir::ExprKind::Addr(lvalue) => {
+                if mode == ParMode::AtomicArg {
+                    return self.lvalue_atomic(lvalue);
+                }
+                match lvalue.as_ref() {
+                    LValue::Var { name, .. } if self.is_local(name) => Ok(()),
+                    _ => Err(CompileError::new(
+                        expr.span,
+                        "cannot take that address inside parallel for",
+                    )),
+                }
+            }
+            ir::ExprKind::Spawn { .. } => Err(CompileError::new(
+                expr.span,
+                "spawn is not allowed inside parallel for",
+            )),
+            ir::ExprKind::Sizeof(_)
+            | ir::ExprKind::Int(_)
+            | ir::ExprKind::Float(_)
+            | ir::ExprKind::Bool(_)
+            | ir::ExprKind::Str(_)
+            | ir::ExprKind::Null => Ok(()),
+        }
+    }
+
+    fn lvalue_atomic(&mut self, lvalue: &LValue) -> Result<()> {
+        match lvalue {
+            LValue::Var { .. } => Ok(()),
+            LValue::Index { base, index, .. } => {
+                self.expr(base, ParMode::Normal)?;
+                self.expr(index, ParMode::Normal)
+            }
+            LValue::Deref { ptr, .. } => self.expr(ptr, ParMode::Normal),
+        }
+    }
+
+    fn note_index(&mut self, base: &ir::Expr, index: &ir::Expr, write: bool, span: Span) -> Result<()> {
+        self.expr(index, ParMode::Normal)?;
+        let name = match &base.kind {
+            ir::ExprKind::Var(name) => name.clone(),
+            _ => {
+                return Err(CompileError::new(
+                    span,
+                    "a parallel index must start from a pointer variable",
+                ));
+            }
+        };
+        if self.is_local(&name) {
+            return Err(CompileError::new(
+                span,
+                format!("'{name}' is created inside the parallel loop, so its memory cannot be proved independent"),
+            ));
+        }
+        let aff = affine(index, &self.index).ok_or_else(|| {
+            CompileError::new(
+                span,
+                format!("index is not a linear function of '{}'", self.index),
+            )
+        })?;
+        if write && aff.scale == 0 {
+            return Err(CompileError::new(
+                span,
+                format!("every iteration writes the same element of '{name}'"),
+            ));
+        }
+        if let Some(prev) = self.accesses.get(&name) {
+            if prev.scale != aff.scale || prev.add != aff.add {
+                return Err(CompileError::new(
+                    span,
+                    format!("accesses to '{name}' do not all use the same index"),
+                ));
+            }
+        } else {
+            self.accesses.insert(name, aff);
+        }
+        let _ = base;
+        Ok(())
+    }
+}
+
+fn is_atomic_builtin(name: &str) -> bool {
+    matches!(name, "atomic_load" | "atomic_store" | "atomic_add")
+}
+
+fn uses_var(expr: &ir::Expr, name: &str) -> bool {
+    match &expr.kind {
+        ir::ExprKind::Var(found) => found == name,
+        ir::ExprKind::Unary { expr, .. } | ir::ExprKind::Cast { expr } => uses_var(expr, name),
+        ir::ExprKind::Binary { left, right, .. } => uses_var(left, name) || uses_var(right, name),
+        ir::ExprKind::Index { base, index } => uses_var(base, name) || uses_var(index, name),
+        ir::ExprKind::Call { args, .. } | ir::ExprKind::Spawn { args, .. } => {
+            args.iter().any(|arg| uses_var(arg, name))
+        }
+        ir::ExprKind::Addr(lvalue) => match lvalue.as_ref() {
+            LValue::Var { name: found, .. } => found == name,
+            LValue::Index { base, index, .. } => uses_var(base, name) || uses_var(index, name),
+            LValue::Deref { ptr, .. } => uses_var(ptr, name),
+        },
+        _ => false,
+    }
+}
+
+pub(crate) fn affine(expr: &ir::Expr, index: &str) -> Option<Affine> {
+    match &expr.kind {
+        ir::ExprKind::Var(name) if name == index => Some(Affine { scale: 1, add: 0 }),
+        ir::ExprKind::Int(value) => Some(Affine {
+            scale: 0,
+            add: *value,
+        }),
+        ir::ExprKind::Cast { expr } if expr.ty.is_int() => affine(expr, index),
+        ir::ExprKind::Unary {
+            op: UnaryOp::Neg,
+            expr,
+        } => {
+            let inner = affine(expr, index)?;
+            Some(Affine {
+                scale: inner.scale.wrapping_neg(),
+                add: inner.add.wrapping_neg(),
+            })
+        }
+        ir::ExprKind::Binary { op, left, right } => {
+            let l = affine(left, index)?;
+            let r = affine(right, index)?;
+            match op {
+                BinOp::Add => Some(Affine {
+                    scale: l.scale.wrapping_add(r.scale),
+                    add: l.add.wrapping_add(r.add),
+                }),
+                BinOp::Sub => Some(Affine {
+                    scale: l.scale.wrapping_sub(r.scale),
+                    add: l.add.wrapping_sub(r.add),
+                }),
+                BinOp::Mul => {
+                    if l.scale != 0 && r.scale != 0 {
+                        return None;
+                    }
+                    if l.scale == 0 {
+                        Some(Affine {
+                            scale: l.add.wrapping_mul(r.scale),
+                            add: l.add.wrapping_mul(r.add),
+                        })
+                    } else {
+                        Some(Affine {
+                            scale: r.add.wrapping_mul(l.scale),
+                            add: r.add.wrapping_mul(l.add),
+                        })
+                    }
+                }
+                _ => None,
+            }
+        }
+        _ => None,
+    }
+}
+
+pub(crate) fn device_parallel(
+    body: &[ir::Stmt],
+    index: &str,
+    reduce: Option<&ir::Reduce>,
+) -> Option<Vec<(String, i64, i64)>> {
+    if let Some(red) = reduce {
+        if red.op != ReduceOp::Add {
+            return None;
+        }
+        if !matches!(red.ty, Ty::I32 | Ty::I64 | Ty::F32 | Ty::F64) {
+            return None;
+        }
+    }
+    let mut ptrs = HashMap::new();
+    if !device_stmts(body, index, &mut ptrs) {
+        return None;
+    }
+    Some(
+        ptrs.into_iter()
+            .map(|(name, aff)| (name, aff.scale, aff.add))
+            .collect(),
+    )
+}
+
+fn device_stmts(stmts: &[ir::Stmt], index: &str, ptrs: &mut HashMap<String, Affine>) -> bool {
+    stmts.iter().all(|stmt| device_stmt(stmt, index, ptrs))
+}
+
+fn device_stmt(stmt: &ir::Stmt, index: &str, ptrs: &mut HashMap<String, Affine>) -> bool {
+    match &stmt.kind {
+        ir::StmtKind::Let { init, .. } => init.as_ref().map(|expr| device_expr(expr, index, ptrs)).unwrap_or(true),
+        ir::StmtKind::Set { lhs, rhs, .. } => device_lvalue(lhs, index, ptrs) && device_expr(rhs, index, ptrs),
+        ir::StmtKind::Expr(expr) => device_expr(expr, index, ptrs),
+        ir::StmtKind::If {
+            cond,
+            then_body,
+            else_body,
+        } => device_expr(cond, index, ptrs) && device_stmts(then_body, index, ptrs) && device_stmts(else_body, index, ptrs),
+        ir::StmtKind::While { cond, body } => device_expr(cond, index, ptrs) && device_stmts(body, index, ptrs),
+        ir::StmtKind::For {
+            start, end, body, ..
+        } => device_expr(start, index, ptrs) && device_expr(end, index, ptrs) && device_stmts(body, index, ptrs),
+        ir::StmtKind::Parallel { .. }
+        | ir::StmtKind::Return(_)
+        | ir::StmtKind::Overlap { .. }
+        | ir::StmtKind::AtomicAdd { .. } => false,
+    }
+}
+
+fn device_lvalue(lvalue: &LValue, index: &str, ptrs: &mut HashMap<String, Affine>) -> bool {
+    match lvalue {
+        LValue::Var { .. } => true,
+        LValue::Index { base, index: at, .. } => device_index(base, at, index, ptrs),
+        LValue::Deref { .. } => false,
+    }
+}
+
+fn device_index(base: &ir::Expr, at: &ir::Expr, index: &str, ptrs: &mut HashMap<String, Affine>) -> bool {
+    let ir::ExprKind::Var(name) = &base.kind else {
+        return false;
+    };
+    let Some(aff) = affine(at, index) else {
+        return false;
+    };
+    if aff.scale <= 0 {
+        return false;
+    }
+    if let Some(prev) = ptrs.get(name) {
+        if prev.scale != aff.scale || prev.add != aff.add {
+            return false;
+        }
+    } else {
+        ptrs.insert(name.clone(), aff);
+    }
+    device_expr(at, index, ptrs)
+}
+
+fn device_expr(expr: &ir::Expr, index: &str, ptrs: &mut HashMap<String, Affine>) -> bool {
+    match &expr.kind {
+        ir::ExprKind::Index { base, index: at } => device_index(base, at, index, ptrs),
+        ir::ExprKind::Var(_) => !expr.ty.is_ptr(),
+        ir::ExprKind::Call { .. } | ir::ExprKind::Spawn { .. } | ir::ExprKind::Addr(_) => false,
+        ir::ExprKind::Unary {
+            op: UnaryOp::Deref, ..
+        } => false,
+        ir::ExprKind::Unary { expr, .. } | ir::ExprKind::Cast { expr } => device_expr(expr, index, ptrs),
+        ir::ExprKind::Binary { left, right, .. } => {
+            device_expr(left, index, ptrs) && device_expr(right, index, ptrs)
+        }
+        _ => true,
+    }
+}
+
+fn validate_gpu(function: &ir::Function) -> Result<()> {
+    fn walk(stmts: &[ir::Stmt]) -> Result<()> {
+        for stmt in stmts {
+            match &stmt.kind {
+                ir::StmtKind::Parallel { .. } => {
+                    return Err(CompileError::new(
+                        stmt.span,
+                        "parallel for is not allowed inside a gpu function",
+                    ));
+                }
+                ir::StmtKind::Overlap { .. } => {
+                    return Err(CompileError::new(
+                        stmt.span,
+                        "overlap is not allowed inside a gpu function",
+                    ));
+                }
+                ir::StmtKind::AtomicAdd { .. } => {
+                    return Err(CompileError::new(
+                        stmt.span,
+                        "atomics are not allowed inside a gpu function",
+                    ));
+                }
+                ir::StmtKind::If {
+                    then_body,
+                    else_body,
+                    ..
+                } => {
+                    walk(then_body)?;
+                    walk(else_body)?;
+                }
+                ir::StmtKind::While { body, .. } | ir::StmtKind::For { body, .. } => walk(body)?,
+                _ => {}
+            }
+        }
+        Ok(())
+    }
+    walk(&function.body)
+}

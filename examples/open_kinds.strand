@@ -1,0 +1,108 @@
+write_text('note.md', 'hello')
+note = open_md('note.md')
+print(note)
+data.free(note)
+
+write_text('hi.py', 'print(1)\n')
+code = open_py('hi.py')
+print(code)
+data.free(code)
+
+write_text('note.ipynb', '{"nbformat":4,"nbformat_minor":5,"cells":[{"cell_type":"code","metadata":{},"outputs":[],"source":["print(8)\\n"]},{"cell_type":"markdown","metadata":{},"source":["skip"]}]}')
+cells = open_ipynb('note.ipynb')
+print(cells)
+data.free(cells)
+
+write_text('hi.zig', 'pub fn main() void {}\n')
+prog = open_file('hi.zig')
+print(prog)
+data.free(prog)
+
+write_text('scores.csv', 'name,n\nada,2\n')
+sheet = open_file('scores.csv')
+print(sheet)
+print(sheet.sum())
+sheet.free()
+
+write_text('rows.tsv', 'a\tb\n')
+tsv = open_tsv('rows.tsv')
+print(tsv)
+tsv.free()
+
+write_text('app.ini', '[pet]\nname=ada\n')
+ini = open_ini('app.ini')
+print(ini)
+ini.free()
+
+write_text('rows.json', '[{"name":"ada"}]')
+rows = open_json('rows.json')
+print(rows)
+rows.free()
+
+grid = open_csv('scores.csv')
+write_xlsx('book.xlsx', grid)
+got = open_xlsx('book.xlsx', 'Sheet1')
+print(got)
+other = open_xlsx('book.xlsx', 'Nope')
+print(other)
+grid.free()
+got.free()
+other.free()
+
+add_zip('pack.zip', 'note.txt', 'inside')
+pack = open_zip('pack.zip')
+print(pack)
+inner = open_zip_text('pack.zip', 'note.txt')
+print(inner)
+pack.free()
+data.free(inner)
+
+write_text('page.html', '<p>Hello Ada</p>')
+page = open_html('page.html')
+plain = html_text(page)
+print(plain)
+data.free(page)
+data.free(plain)
+
+write_docx('page.docx', 'Hello Ada')
+back = open_docx('page.docx')
+print(back)
+data.free(back)
+
+write_pdf('page.pdf', 'Hello Ada')
+pdf = open_pdf('page.pdf')
+print(pdf)
+data.free(pdf)
+
+buf = data.bytes(3)
+buf[0] = 65
+buf[1] = 0
+buf[2] = 66
+write_bytes('photo.png', buf, 3)
+pic = open_png('photo.png')
+print(data.len(pic))
+data.free(pic)
+write_bytes('data.blob', buf, 3)
+blob = open_blob('data.blob')
+print(data.len(blob))
+data.free(blob)
+data.free(buf)
+
+write_text('note.zzq', 'custom')
+custom = open_zzq('note.zzq')
+print(custom)
+data.free(custom)
+
+write_text('wide.txt', 'Ada', 'utf-16le')
+wide = open_txt('wide.txt')
+print(wide)
+data.free(wide)
+
+gone = open_txt('missing.txt')
+if gone == null: print(0)
+else: print(gone)
+
+path = 'scores.csv'
+exported = open_file(path)
+print(exported)
+data.free(exported)

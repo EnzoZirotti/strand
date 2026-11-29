@@ -1,0 +1,6 @@
+wrote = write_text('note.txt', 'hello')
+if wrote < 0: return 1
+note = open_txt('note.txt')
+if note == null: return 1
+print(note)
+data.free(note)

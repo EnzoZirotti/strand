@@ -1,0 +1,13 @@
+write_text('scores.csv', 'name,score\nada,10\nbea,20\n')
+sheet = open_file('scores.csv')
+sheet[1, 1] = '11'
+print(sheet)
+print(sheet.sum())
+info = write_csv(sheet)
+print(info)
+write_csv('out.csv', sheet)
+nums = open_file('out.csv')
+print(nums.rows())
+data.free(info)
+sheet.free()
+nums.free()

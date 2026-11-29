@@ -1,0 +1,7 @@
+made = query_sqlite('shop.db', 'create table item(name text, n int)')
+made.free()
+added = query_sqlite('shop.db', 'insert into item values (\'ada\', 2)')
+added.free()
+sheet = query_sqlite('shop.db', 'select name, n from item order by name')
+print(sheet)
+sheet.free()

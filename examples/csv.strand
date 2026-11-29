@@ -1,0 +1,9 @@
+wrote = write_text('scores.csv', 'name,score\nada,10\nbea,20\n')
+if wrote < 0: return 1
+sheet = open_file('scores.csv')
+if sheet == null: return 1
+print(sheet)
+print(sheet.sum())
+print(sheet[1, 0])
+print(sheet.num(2, 1))
+sheet.free()

@@ -1,0 +1,23 @@
+def fill(a: *f32, n: int, v: f32):
+  for i in range(n): a[i] = v
+
+gpu def scale(b: *f32, n: int, s: f32):
+  if gid < n: b[gid] = b[gid] * s
+
+def dot(a: *f32, b: *f32, n: int) -> f32:
+  sum: f32 = 0.0
+  parallel for i in range(n) reduce sum: sum += a[i] * b[i]
+  return sum
+end
+
+n = 10000
+a: *f32 = alloc(n * sizeof(f32))
+b: *f32 = alloc(n * sizeof(f32))
+for i in range(n): b[i] = 1.0
+overlap:
+  cpu: fill(a, n, 1.0)
+  gpu: scale(b, n, 2.0)
+end
+print(dot(a, b, n))
+free(a)
+free(b)

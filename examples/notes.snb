@@ -1,0 +1,10 @@
+%%
+x = 1
+print(x)
+
+%% md
+Adds one.
+
+%%
+x = x + 1
+print(x)

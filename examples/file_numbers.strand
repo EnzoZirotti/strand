@@ -1,0 +1,23 @@
+n = 1000
+xs = data.int(n)
+parallel for i in range(n): xs[i] = i + 1
+fd = file.open('samples.bin', 'w')
+if fd < 0: return 1
+file.write(fd, xs, n * sizeof(int))
+file.close(fd)
+data.free(xs)
+
+xs = data.int(n)
+fd = file.open('samples.bin', 'r')
+got = file.read(fd, xs, n * sizeof(int))
+file.close(fd)
+if got != n * sizeof(int): return 1
+parallel for i in range(n): xs[i] = xs[i] * 2
+fd = file.open('doubled.bin', 'w')
+file.write(fd, xs, n * sizeof(int))
+file.close(fd)
+
+sum = 0
+parallel for i in range(n) reduce sum: sum += xs[i]
+print(sum)
+data.free(xs)

@@ -1,0 +1,28 @@
+write_text('hi.py', 'import sys\nif len(sys.argv) > 1:\n    print(sys.argv[1])\nelse:\n    print("Hi")\n')
+got = run_py('hi.py', 'Ada')
+print(got)
+data.free(got)
+
+write_text('add.c', '#include <stdio.h>\nint main(void) { printf("7\\n"); return 0; }\n')
+got = run_c('add.c')
+print(got)
+data.free(got)
+
+write_text('hi.rs', 'fn main() { println!("9"); }\n')
+got = run_rs('hi.rs')
+print(got)
+data.free(got)
+
+write_text('note.ipynb', '{"nbformat":4,"nbformat_minor":5,"cells":[{"cell_type":"code","metadata":{},"outputs":[],"source":["print(8)\\n"]},{"cell_type":"markdown","metadata":{},"source":["skip"]}]}')
+got = run_ipynb('note.ipynb')
+print(got)
+data.free(got)
+
+got = run_file('hi.py', 'Ada')
+print(got)
+data.free(got)
+
+write_text('pic.png', 'nope')
+got = run_file('pic.png')
+print(got)
+data.free(got)

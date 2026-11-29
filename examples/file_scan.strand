@@ -1,0 +1,25 @@
+def count_lines(buf: text, n: int) -> int:
+  lines = 0
+  parallel for i in range(n) reduce lines: if buf[i] == 10: lines += 1
+  return lines
+end
+
+def sum_digits(buf: text, n: int) -> int:
+  total = 0
+  parallel for i in range(n) reduce total: if buf[i] >= 48 and buf[i] <= 57: total += buf[i] as int - 48
+  return total
+end
+
+fd = file.open('readings.txt', 'w')
+if fd < 0: return 1
+file.write(fd, '10\n20\n30\n', 9)
+file.close(fd)
+
+fd = file.open('readings.txt', 'r')
+buf = data.bytes(64)
+n = file.read(fd, buf, 64)
+file.close(fd)
+
+print(count_lines(buf, n))
+print(sum_digits(buf, n))
+data.free(buf)

@@ -1,0 +1,15 @@
+n = 4000000
+a: *int = alloc(n * sizeof(int))
+b: *int = alloc(n * sizeof(int))
+for i in range(n):
+  a[i] = 1
+  b[i] = 2
+end
+t0 = clock_ns()
+sum = 0
+for i in range(n): sum += a[i] * b[i]
+t1 = clock_ns()
+print(sum)
+print(t1 - t0)
+free(a)
+free(b)

@@ -1,0 +1,1681 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Strand Navigator</title>
+<style>
+  :root {
+    --ink: #10211a;
+    --sidebar: #10211a;
+    --paper: #f3f6f4;
+    --card: #ffffff;
+    --line: #d5e0da;
+    --text: #1a2b23;
+    --muted: #5d7268;
+    --green: #2c8f57;
+    --green-dark: #1f6d42;
+    --amber: #a56b12;
+    --danger: #9d2c2c;
+    --editor: #14221c;
+  }
+  * { box-sizing: border-box; }
+  [hidden] { display: none !important; }
+  html, body { height: 100%; margin: 0; }
+  body {
+    display: grid;
+    grid-template-columns: 228px minmax(0, 1fr);
+    color: var(--text);
+    background: var(--paper);
+    font: 15px/1.45 "Segoe UI", sans-serif;
+  }
+  button, input, select { font: inherit; color: inherit; }
+  button { cursor: pointer; }
+  button:focus-visible, input:focus-visible, select:focus-visible, textarea:focus-visible {
+    outline: 2px solid var(--green);
+    outline-offset: 2px;
+  }
+  aside {
+    background: var(--sidebar);
+    color: #d7eee2;
+    display: flex;
+    flex-direction: column;
+    min-height: 0;
+  }
+  .brand { display: flex; gap: 10px; align-items: center; padding: 18px 16px 12px; }
+  .brand h1 { font-size: 16px; margin: 0; letter-spacing: 0.08em; }
+  .brand p { margin: 2px 0 0; color: #8eaa9b; font-size: 12px; }
+  aside nav { display: flex; flex-direction: column; gap: 4px; padding: 8px; }
+  aside nav button {
+    text-align: left;
+    background: transparent;
+    color: #d7eee2;
+    border: 0;
+    border-radius: 8px;
+    padding: 9px 12px;
+  }
+  aside nav button.active, aside nav button:hover { background: #1b3328; }
+  .aside-foot { margin-top: auto; padding: 14px 16px 18px; color: #8eaa9b; font-size: 12px; }
+  .dot { display: inline-block; width: 8px; height: 8px; border-radius: 50%; margin-right: 6px; }
+  .dot.ok { background: #3dbe78; }
+  .dot.bad { background: #e06c6c; }
+  main { min-width: 0; min-height: 0; height: 100%; overflow: auto; }
+  .wrap { max-width: 1040px; padding: 28px 32px 64px; }
+  h1 { font-size: 28px; font-weight: 650; margin: 0 0 6px; }
+  .lede { color: var(--muted); margin: 0 0 22px; max-width: 62ch; }
+  .cards { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 14px; }
+  .card, .env, .tool {
+    background: var(--card);
+    border: 1px solid var(--line);
+    border-radius: 12px;
+    padding: 16px 16px 14px;
+  }
+  .card { border-top: 4px solid var(--green); display: flex; flex-direction: column; gap: 8px; min-height: 168px; }
+  .card.amber { border-top-color: var(--amber); }
+  .card.slate { border-top-color: #4d6b8a; }
+  .card h2, .tool h3, .env h3 { margin: 0; font-size: 17px; }
+  .card p, .tool p, .env p { margin: 0; color: var(--muted); }
+  .card button, .primary, .ghost, .danger {
+    border-radius: 8px;
+    padding: 7px 12px;
+    border: 1px solid transparent;
+  }
+  .card button, .primary { margin-top: auto; align-self: flex-start; background: var(--green); color: white; }
+  .card button:hover, .primary:hover { background: var(--green-dark); }
+  .ghost { background: white; border-color: var(--line); }
+  .danger { background: white; color: var(--danger); border-color: #e4c1c1; }
+  h2.section { margin: 28px 0 10px; font-size: 18px; }
+  .chips { display: flex; flex-wrap: wrap; gap: 8px; }
+  .chip, .file {
+    background: white;
+    border: 1px solid var(--line);
+    border-radius: 999px;
+    padding: 6px 12px;
+  }
+  .file { border-radius: 8px; }
+  form.create { display: flex; flex-wrap: wrap; gap: 10px; align-items: end; margin-top: 12px; }
+  label { display: flex; flex-direction: column; gap: 4px; font-size: 13px; color: var(--muted); }
+  input, select {
+    background: white;
+    border: 1px solid var(--line);
+    border-radius: 8px;
+    padding: 8px 10px;
+    min-width: 180px;
+  }
+  .error { color: var(--danger); min-height: 1.2em; margin: 8px 0 0; }
+  table { width: 100%; border-collapse: collapse; background: white; border-radius: 12px; overflow: hidden; }
+  th, td { text-align: left; padding: 8px 10px; border-bottom: 1px solid var(--line); vertical-align: top; }
+  th { font-size: 12px; color: var(--muted); font-weight: 650; }
+  code, .mono { font-family: "Cascadia Code", Consolas, monospace; font-size: 13px; }
+  p code, td code, li code { background: #e7f2eb; border-radius: 4px; padding: 0 4px; }
+  .envs { display: flex; flex-direction: column; gap: 10px; }
+  .env { display: flex; justify-content: space-between; gap: 12px; align-items: center; }
+  .env .row, .toolbar .row { display: flex; gap: 8px; }
+  .tools { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 14px; }
+  .tool .state.ready { color: var(--green-dark); }
+  .tool .state.missing { color: var(--danger); }
+  .tool .path, .tool .ver { word-break: break-all; }
+  pre.cli, .doc pre, .view {
+    font-family: "Cascadia Code", Consolas, monospace;
+    font-size: 13px;
+    line-height: 1.5;
+    background: var(--editor);
+    color: #d7eee2;
+    border-radius: 10px;
+    padding: 12px 14px;
+    overflow: auto;
+  }
+  .learn { display: grid; grid-template-columns: minmax(0, 760px) 200px; gap: 24px; padding: 28px 32px 64px; align-items: start; }
+  .doc h1 { font-size: 32px; }
+  .doc h2 { margin-top: 1.6em; font-size: 22px; }
+  .doc h3 { margin-top: 1.2em; }
+  #doc-toc { position: sticky; top: 16px; display: flex; flex-direction: column; gap: 6px; }
+  #doc-toc a { color: var(--muted); text-decoration: none; font-size: 13px; }
+  #doc-toc a:hover { color: var(--text); }
+  #page-ide { height: 100%; display: flex; flex-direction: column; background: #101814; color: #d7eee2; }
+  #ide-welcome { margin: auto; max-width: 460px; text-align: center; padding: 32px; }
+  #ide-welcome h2 { margin-bottom: 8px; }
+  #ide-welcome p { color: #8eaa9b; }
+  #ide-app { flex: 1; min-height: 0; display: grid; grid-template-rows: auto minmax(0, 1fr) minmax(260px, 40vh) auto; }
+  .toolbar {
+    display: flex; gap: 8px; align-items: center; padding: 8px 12px;
+    background: #0c1612; border-bottom: 1px solid #24362c;
+  }
+  .toolbar .name { font-weight: 650; }
+  .toolbar .file-label { color: #8eaa9b; }
+  .spacer { flex: 1; }
+  .seg { display: flex; border: 1px solid #345444; border-radius: 8px; overflow: hidden; }
+  .seg button { background: transparent; color: #d7eee2; border: 0; padding: 6px 10px; }
+  .seg button.on { background: var(--green); color: white; }
+  .act { background: #1c3328; color: #e7f5ec; border: 1px solid #345444; border-radius: 8px; padding: 6px 12px; }
+  .act:disabled { opacity: 0.55; cursor: default; }
+  .act.primary { background: var(--green); border-color: var(--green); color: white; }
+  .unsaved { color: #e3b341; font-size: 12px; }
+  .workspace { display: grid; grid-template-columns: 210px minmax(0, 1fr); min-height: 0; }
+  .tree { background: #0c1612; border-right: 1px solid #24362c; padding: 8px; overflow: auto; display: flex; flex-direction: column; gap: 4px; }
+  .tree button.file { display: block; width: 100%; text-align: left; background: transparent; color: #d7eee2; border: 0; border-radius: 6px; padding: 6px 8px; }
+  .tree button.file.on { background: #1c3328; }
+  .tree form { display: flex; gap: 4px; margin-top: auto; }
+  .tree input { min-width: 0; flex: 1; background: #14221c; color: #d7eee2; border-color: #345444; }
+  .stage { min-width: 0; min-height: 0; display: grid; }
+  .spin {
+    width: 14px; height: 14px; flex: 0 0 auto; border: 2px solid #345444; border-top-color: #3dbe78;
+    border-radius: 50%; animation: spin 0.7s linear infinite;
+  }
+  .cell-spin { display: block; }
+  .cell-spin[hidden] { display: block; visibility: hidden; }
+  @keyframes spin { to { transform: rotate(360deg); } }
+  @media (prefers-reduced-motion: reduce) { .spin { animation: none; border-top-color: #3dbe78; } }
+  .editor { display: grid; grid-template-columns: 56px minmax(0, 1fr); min-height: 0; min-width: 0; background: var(--editor); }
+  .editor[hidden] { display: none; }
+  .notebook { overflow: auto; padding: 16px 18px 28px; background: #101814; display: flex; flex-direction: column; gap: 12px; }
+  .notebook[hidden] { display: none; }
+  .cell { border: 1px solid #345444; border-radius: 10px; background: #14221c; }
+  .cell-bar { display: flex; gap: 8px; align-items: center; padding: 6px 8px; color: #8eaa9b; font-size: 12px; }
+  .cell textarea { display: block; width: 100%; min-height: 72px; border: 0; border-top: 1px solid #24362c; background: #101c16; color: #f4fff8; font: 15px/22px "Cascadia Code", Consolas, monospace; padding: 8px 10px; resize: vertical; }
+  .cell textarea:focus { outline: none; }
+  .cell-out { margin: 0; padding: 8px 10px; white-space: pre-wrap; color: #d7eee2; background: #0c1612; border-top: 1px solid #24362c; }
+  .cell-out:empty { display: none; }
+  .cell-tools { display: flex; gap: 8px; }
+  .gutter {
+    overflow: hidden; padding: 8px 8px 8px 0; text-align: right; color: #6d8478;
+    background: #101c16; user-select: none;
+    font: 15px/22px "Cascadia Code", Consolas, monospace;
+  }
+  .gutter div { height: 22px; line-height: 22px; }
+  .gutter div.bad { color: #ffb4b4; background: rgba(224, 108, 108, 0.18); }
+  .codewrap { position: relative; min-width: 0; min-height: 0; }
+  #hl, #src {
+    position: absolute; inset: 0; box-sizing: border-box; margin: 0; border: 0; padding: 8px 12px;
+    font: 15px/22px "Cascadia Code", Consolas, monospace; tab-size: 2; white-space: pre; overflow: auto;
+  }
+  #hl { color: #d7eee2; pointer-events: none; overflow: hidden; }
+  #src { color: transparent; background: transparent; caret-color: #f4fff8; resize: none; }
+  #src::selection { background: rgba(61, 190, 120, 0.35); }
+  #src:focus { outline: none; }
+  .kw { color: #7dcea0; }
+  .ty { color: #e3b341; }
+  .st { color: #f0c48a; }
+  .cm { color: #6d8478; }
+  .nu { color: #e0a36a; }
+  .panel { background: #0c1612; border-top: 1px solid #24362c; display: grid; grid-template-rows: auto minmax(0, 1fr); min-height: 0; }
+  .tabs { display: flex; gap: 4px; padding: 4px 8px 0; }
+  .tabs button { background: transparent; color: #8aa394; border: 0; border-bottom: 2px solid transparent; padding: 6px 10px; }
+  .tabs button.on { color: white; border-bottom-color: var(--green); }
+  .view { margin: 0; border-radius: 0; white-space: pre-wrap; min-height: 0; }
+  #output {
+    display: flex;
+    flex-direction: column;
+    overflow: auto;
+    padding: 0;
+    white-space: normal;
+    background: #0c1612;
+  }
+  #output .out-text {
+    flex: 0 0 auto;
+    margin: 0;
+    padding: 8px 12px;
+    overflow: visible;
+    white-space: pre-wrap;
+    color: #d7eee2;
+    background: transparent;
+    font: 13px/1.5 "Cascadia Code", Consolas, monospace;
+  }
+  #output.only-text .out-text { flex: 0 0 auto; }
+  .sheet-block {
+    flex: 0 0 auto;
+    height: 360px;
+    min-height: 220px;
+    min-width: 0;
+    display: flex;
+    flex-direction: column;
+    background: #f7faf8;
+    color: #1a2b23;
+    border-top: 1px solid #24362c;
+  }
+  .sheet-bar {
+    flex: 0 0 auto;
+    display: flex;
+    gap: 8px;
+    align-items: center;
+    padding: 4px 8px;
+    background: #e7f2eb;
+    border-bottom: 1px solid #c5d6cc;
+    font: 13px/1.3 "Segoe UI", sans-serif;
+  }
+  .sheet-bar .addr {
+    min-width: 52px;
+    text-align: center;
+    font-weight: 650;
+    background: white;
+    border: 1px solid #c5d6cc;
+    border-radius: 4px;
+    padding: 2px 6px;
+  }
+  .sheet-bar .val {
+    flex: 1;
+    min-width: 0;
+    overflow: hidden;
+    text-overflow: ellipsis;
+    white-space: nowrap;
+    background: white;
+    border: 1px solid #c5d6cc;
+    border-radius: 4px;
+    padding: 3px 8px;
+  }
+  .sheet-bar .meta { color: #5d7268; white-space: nowrap; }
+  .sheet-grid {
+    flex: 1;
+    min-height: 0;
+    min-width: 0;
+    display: grid;
+    grid-template-columns: 52px minmax(0, 1fr);
+    grid-template-rows: auto minmax(0, 1fr);
+    background: white;
+    font: 13px/28px "Segoe UI", sans-serif;
+  }
+  .sheet-corner { background: #eef3f0; border-right: 1px solid #d7e3dc; }
+  .sheet-h, .sheet-n, .sheet-line, .sheet-line > span, table.sheet tr, table.sheet td {
+    box-sizing: border-box;
+    height: 28px;
+    max-height: 28px;
+    line-height: 20px;
+    overflow: hidden;
+  }
+  .sheet-n {
+    padding: 0 8px;
+    text-align: right;
+    color: #5d7268;
+    background: #eef3f0;
+    border-bottom: 1px solid #d7e3dc;
+    font-variant-numeric: tabular-nums;
+  }
+  .sheet-cols, .sheet-rows { overflow: hidden; }
+  .sheet-cols { border-bottom: 1px solid #c5d6cc; }
+  .sheet-rows { border-right: 1px solid #d7e3dc; background: #eef3f0; }
+  .sheet-line { display: flex; height: 28px; width: max-content; }
+  .sheet-line > span, table.sheet td {
+    flex: 0 0 auto;
+    padding: 0 8px;
+    border-right: 1px solid #d7e3dc;
+    border-bottom: 1px solid #d7e3dc;
+    overflow: hidden;
+    text-overflow: ellipsis;
+    white-space: nowrap;
+    background: white;
+  }
+  .sheet-line.letters > span {
+    text-align: center;
+    background: #e7f2eb;
+    color: #3d5348;
+    font-size: 12px;
+    font-weight: 650;
+  }
+  .sheet-line.head > span { background: #f3faf6; font-weight: 650; }
+  .sheet-body { min-width: 0; min-height: 0; overflow: auto; outline: none; }
+  .sheet-body:focus-visible { outline: 2px solid var(--green); outline-offset: -2px; }
+  table.sheet {
+    width: max-content;
+    border-collapse: collapse;
+    border-spacing: 0;
+    background: white;
+    font: inherit;
+    border-radius: 0;
+  }
+  table.sheet td.num, .sheet-line > span.num { text-align: right; font-variant-numeric: tabular-nums; }
+  table.sheet tr.band td { background: #f7faf8; }
+  .sheet-line > span.sel, table.sheet td.sel { box-shadow: inset 0 0 0 2px #1f6d42; background: #e5f6eb !important; }
+  #problems { padding: 8px 12px; overflow: auto; }
+  #problems button { display: block; width: 100%; text-align: left; background: transparent; color: #ffb4b4; border: 0; padding: 4px 0; font-family: Consolas, monospace; font-size: 13px; }
+  #problems .ok { color: #8eaa9b; margin: 0; }
+  .statusbar {
+    display: flex; gap: 16px; align-items: center; padding: 4px 12px;
+    background: #0c1612; color: #8eaa9b; font-size: 12px; border-top: 1px solid #24362c;
+  }
+  .mode-note { color: #8eaa9b; font-size: 12px; }
+  @media (max-width: 980px) {
+    .cards, .tools, .learn { grid-template-columns: 1fr; }
+    #doc-toc { position: static; }
+  }
+  @media (max-width: 800px) {
+    body { grid-template-columns: 1fr; grid-template-rows: auto minmax(0, 1fr); }
+    aside { flex-direction: row; align-items: center; }
+    aside nav { flex-direction: row; }
+    .brand p, .aside-foot { display: none; }
+    .workspace { grid-template-columns: 1fr; }
+    .tree { max-height: 140px; }
+  }
+</style>
+</head>
+<body>
+<aside>
+  <div class="brand">
+    <svg viewBox="0 0 32 32" width="28" height="28" aria-hidden="true">
+      <path d="M10 3 C22 9 10 15 22 21 C16 25 22 29 22 29" fill="none" stroke="#8fd0a8" stroke-width="2.2" stroke-linecap="round"/>
+      <path d="M22 3 C10 9 22 15 10 21 C16 25 10 29 10 29" fill="none" stroke="#e3b341" stroke-width="2.2" stroke-linecap="round"/>
+    </svg>
+    <div>
+      <h1>STRAND</h1>
+      <p>Navigator</p>
+    </div>
+  </div>
+  <nav>
+    <button type="button" data-page="home" class="active">Home</button>
+    <button type="button" data-page="ide">IDE</button>
+    <button type="button" data-page="projects">Projects</button>
+    <button type="button" data-page="learn">Learning</button>
+    <button type="button" data-page="toolchain">Toolchain</button>
+  </nav>
+  <div class="aside-foot" id="aside-status">Looking for a C compiler…</div>
+</aside>
+<main>
+  <section id="page-home">
+    <div class="wrap">
+      <h1>Strand Navigator</h1>
+      <p class="lede">Create a project, edit a program, and compile it to a native binary. This is the home for the language: the IDE, the guide, and the toolchain.</p>
+      <div class="cards">
+        <article class="card">
+          <h2>Strand IDE</h2>
+          <p>Edit, check, build, and run the open project.</p>
+          <button type="button" id="launch-ide">Launch</button>
+        </article>
+        <article class="card amber">
+          <h2>Learning</h2>
+          <p>Types, files, databases, other languages, threads, and the GPU.</p>
+          <button type="button" data-page="learn">Open</button>
+        </article>
+        <article class="card slate">
+          <h2>Toolchain</h2>
+          <p>The C compiler and CUDA toolkit this machine will use, plus every command.</p>
+          <button type="button" data-page="toolchain">Open</button>
+        </article>
+      </div>
+      <h2 class="section">Open an example</h2>
+      <div class="chips" id="example-chips"></div>
+      <h2 class="section">Projects</h2>
+      <div class="chips" id="home-projects"></div>
+      <form class="create" id="create-form">
+        <label>Name <input id="new-name" name="name" autocomplete="off" required pattern="[A-Za-z][A-Za-z0-9_-]{0,40}" title="A letter, then letters, digits, _ or -"></label>
+        <label>Start from
+          <select id="new-example"><option value="">Empty program</option></select>
+        </label>
+        <button class="primary" type="submit">Create and open</button>
+      </form>
+      <p class="error" id="create-error"></p>
+      <h2 class="section">Ways to handle a program</h2>
+      <table>
+        <thead><tr><th>Way</th><th>In the IDE</th><th>Command</th></tr></thead>
+        <tbody>
+          <tr><td>Edit</td><td>IDE</td><td class="mono">.strand compiles; other source opens as code</td></tr>
+          <tr><td>Typecheck</td><td>Check</td><td class="mono">strandc file.strand --check</td></tr>
+          <tr><td>Compile</td><td>Build</td><td class="mono">strandc file.strand -o file.exe</td></tr>
+          <tr><td>Run</td><td>Run</td><td class="mono">a .strand program, or the open source file</td></tr>
+          <tr><td>Read generated C</td><td>Emit C, or the C tab</td><td class="mono">strandc file.strand --emit-c file.c</td></tr>
+          <tr><td>Read generated CUDA</td><td>CUDA tab</td><td class="mono">the .cu file beside the C</td></tr>
+          <tr><td>CPU and GPU together</td><td><code>parallel for</code></td><td class="mono">the loop uses both when nvcc is installed</td></tr>
+          <tr><td>Call C</td><td><code>extern fn</code></td><td class="mono">the system C compiler links it</td></tr>
+          <tr><td>Open a file</td><td><code>open_csv</code>, <code>open_xlsx</code>, <code>open_py</code></td><td class="mono">the extension is the call</td></tr>
+          <tr><td>Run another language</td><td>open the file, then Run</td><td class="mono"><code>run_py</code>, <code>run_c</code>, <code>run_rs</code>, <code>run_ipynb</code></td></tr>
+          <tr><td>Query a database</td><td><code>query_sqlite</code> and the other <code>query_</code> calls</td><td class="mono">the rows are a spreadsheet</td></tr>
+          <tr><td>Cloud and HTTP</td><td><code>cloud_s3</code>, <code>http_get</code>, <code>http_call</code></td><td class="mono">the body comes back as text</td></tr>
+          <tr><td>OS thread</td><td><code>spawn</code> and <code>join</code></td><td class="mono">shared integers use atomic</td></tr>
+          <tr><td>Many cores</td><td><code>parallel for</code></td><td class="mono">rejected unless it is race-free or a reduce</td></tr>
+          <tr><td>Other host work beside a kernel</td><td><code>overlap</code></td><td class="mono">cpu block beside one gpu call</td></tr>
+        </tbody>
+      </table>
+    </div>
+  </section>
+
+  <section id="page-projects" hidden>
+    <div class="wrap">
+      <h1>Projects</h1>
+      <p class="lede">A parallel for uses the CPU and the GPU together when nvcc is installed. Programs do not import each other yet. Files live in <span id="project-root" class="mono"></span></p>
+      <button type="button" class="primary" id="projects-new">New project</button>
+      <div class="envs" id="project-list" style="margin-top:16px"></div>
+    </div>
+  </section>
+
+  <section id="page-learn" hidden>
+    <div class="learn">
+      <article class="doc" id="doc-body"></article>
+      <nav id="doc-toc" aria-label="Guide sections"></nav>
+    </div>
+  </section>
+
+  <section id="page-toolchain" hidden>
+    <div class="wrap">
+      <h1>Toolchain</h1>
+      <p class="lede">Strand compiles ahead of time. The speed comes from the C compiler at -O3. When nvcc is installed, parallel for runs on the CPU cores and the GPU at the same time.</p>
+      <div class="tools" id="tool-cards"></div>
+      <h2 class="section">Command line</h2>
+      <pre class="cli">strandc file.strand -o file.exe
+strandc file.strand --check
+strandc file.strand --emit-c file.c
+strandc file.strand --cpu
+strand-nav</pre>
+      <h2 class="section">What each choice does</h2>
+      <table>
+        <thead><tr><th>Choice</th><th>Result</th></tr></thead>
+        <tbody>
+          <tr><td>Check</td><td>Parse and typecheck. Nothing is linked. A racy parallel for is an error.</td></tr>
+          <tr><td>Emit C</td><td>Write the C file, and a .cu file when the program has a gpu function. Do not link.</td></tr>
+          <tr><td>Build</td><td>Write those files and link them with the runtime into a native executable.</td></tr>
+          <tr><td>Run</td><td>Build, then run the executable in the project folder. Output stops after 20 seconds.</td></tr>
+          <tr><td>CPU and GPU</td><td>parallel for splits its iterations. The GPU runs the larger share and the CPU cores run the rest, at the same time. With no nvcc, the whole range stays on the thread pool.</td></tr>
+          <tr><td>extern</td><td>Declare a C function. The same C compiler that links Strand links that function too.</td></tr>
+        </tbody>
+      </table>
+    </div>
+  </section>
+
+  <section id="page-ide" hidden>
+    <div id="ide-welcome">
+      <h2>No project is open</h2>
+      <p>Choose a project to edit.</p>
+      <div class="chips" id="welcome-projects"></div>
+      <p><button type="button" class="primary" id="welcome-create">Create a project</button></p>
+    </div>
+    <div id="ide-app" hidden>
+      <div class="toolbar">
+        <span class="name" id="ide-project"></span>
+        <span class="file-label" id="ide-file">main.strand</span>
+        <span class="unsaved" id="dirty" hidden>Unsaved</span>
+        <span class="spacer"></span>
+        <span class="mode-note" id="mode-note"></span>
+        <button type="button" class="act" id="check">Check</button>
+        <button type="button" class="act" id="emit">Emit C</button>
+        <button type="button" class="act" id="build">Build</button>
+        <button type="button" class="act primary" id="run">Run</button>
+        <button type="button" class="act" data-page="learn">Guide</button>
+      </div>
+      <div class="workspace">
+        <div class="tree">
+          <div id="file-tree"></div>
+          <form id="new-file-form">
+            <input id="new-file-name" placeholder="notes.snb or other.strand" autocomplete="off">
+            <button type="submit" class="act">Add</button>
+          </form>
+          <button type="button" class="act" id="remove-file">Remove file</button>
+          <p class="error" id="tree-error"></p>
+        </div>
+        <div class="stage">
+        <div class="editor" id="editor-pane">
+          <div class="gutter" id="gutter"></div>
+          <div class="codewrap">
+            <pre id="hl" aria-hidden="true"></pre>
+            <textarea id="src" wrap="off" spellcheck="false" autocapitalize="off" autocomplete="off" aria-label="Strand source"></textarea>
+          </div>
+        </div>
+        <div id="notebook" class="notebook" hidden></div>
+        </div>
+      </div>
+      <div class="panel">
+        <div class="tabs">
+          <button type="button" id="tab-problems" data-tab="problems">Problems</button>
+          <button type="button" id="tab-output" data-tab="output" class="on">Output</button>
+          <button type="button" id="tab-c" data-tab="c">C</button>
+          <button type="button" id="tab-cuda" data-tab="cuda">CUDA</button>
+        </div>
+        <div id="problems" class="view" hidden><p class="ok">No problems.</p></div>
+        <div id="output" class="view" role="region" aria-label="Program output"></div>
+        <pre id="c-view" class="view" hidden></pre>
+        <pre id="cuda-view" class="view" hidden></pre>
+      </div>
+      <div class="statusbar">
+        <span id="cursor">Ln 1, Col 1</span>
+        <span id="activity"></span>
+        <span class="spacer"></span>
+        <span>Ctrl+S save · Ctrl+Enter run</span>
+      </div>
+    </div>
+  </section>
+</main>
+<script>
+const KEYWORDS = new Set("fn def gpu var if else elif end while for parallel in reduce return overlap cpu atomic extern spawn true false null True False None and or not is as sizeof file thread data csv table".split(" "));
+const TYPES = new Set("i8 i32 i64 f32 f64 bool void csv int byte float text table".split(" "));
+const state = { page: "home", status: null, projects: [], examples: [], project: null, file: "main.strand", dirty: false, problems: [], busy: false, docs: "" };
+const input = document.getElementById("src");
+const hl = document.getElementById("hl");
+const gutter = document.getElementById("gutter");
+
+function esc(text) {
+  return text.replace(/&/g, "&amp;").replace(/</g, "&lt;").replace(/>/g, "&gt;");
+}
+
+async function api(path, opts) {
+  try {
+    const res = await fetch(path, opts);
+    const text = await res.text();
+    try { return JSON.parse(text); }
+    catch { return { ok: false, message: text || res.statusText }; }
+  } catch (err) {
+    return { ok: false, message: String(err) };
+  }
+}
+
+function highlight(src) {
+  let out = "";
+  let i = 0;
+  while (i < src.length) {
+    if (src.startsWith("//", i)) {
+      let j = src.indexOf("\n", i);
+      if (j < 0) j = src.length;
+      out += `<span class="cm">${esc(src.slice(i, j))}</span>`;
+      i = j;
+      continue;
+    }
+    if (src.startsWith("/*", i)) {
+      let j = src.indexOf("*/", i + 2);
+      j = j < 0 ? src.length : j + 2;
+      out += `<span class="cm">${esc(src.slice(i, j))}</span>`;
+      i = j;
+      continue;
+    }
+    const ch = src[i];
+    if (ch === '"' || ch === "'") {
+      let j = i + 1;
+      while (j < src.length && src[j] !== ch && src[j] !== "\n") j += src[j] === "\\" ? 2 : 1;
+      if (j < src.length && src[j] === ch) j++;
+      out += `<span class="st">${esc(src.slice(i, j))}</span>`;
+      i = j;
+      continue;
+    }
+    if (/[0-9]/.test(ch)) {
+      let j = i;
+      while (j < src.length && /[0-9a-fA-FxX_.]/.test(src[j])) j++;
+      out += `<span class="nu">${esc(src.slice(i, j))}</span>`;
+      i = j;
+      continue;
+    }
+    if (/[A-Za-z_]/.test(ch)) {
+      let j = i;
+      while (j < src.length && /[A-Za-z0-9_]/.test(src[j])) j++;
+      const word = src.slice(i, j);
+      const cls = KEYWORDS.has(word) ? "kw" : TYPES.has(word) ? "ty" : word === "gid" ? "kw" : "";
+      out += cls ? `<span class="${cls}">${esc(word)}</span>` : esc(word);
+      i = j;
+      continue;
+    }
+    out += esc(ch);
+    i++;
+  }
+  return out;
+}
+
+function paint() {
+  hl.innerHTML = highlight(input.value);
+  const lines = input.value.split("\n");
+  const bad = new Set(state.problems.map(p => p.line));
+  gutter.innerHTML = lines.map((_, n) => `<div data-line="${n + 1}" class="${bad.has(n + 1) ? "bad" : ""}">${n + 1}</div>`).join("");
+  document.getElementById("dirty").hidden = !state.dirty;
+  syncScroll();
+}
+
+function syncScroll() {
+  hl.scrollTop = input.scrollTop;
+  hl.scrollLeft = input.scrollLeft;
+  gutter.scrollTop = input.scrollTop;
+}
+
+function updateCursor() {
+  const text = input.value.slice(0, input.selectionStart);
+  const line = text.split("\n").length;
+  const col = text.length - text.lastIndexOf("\n");
+  document.getElementById("cursor").textContent = `Ln ${line}, Col ${col}`;
+}
+
+function jump(line, col) {
+  let i = 0;
+  let current = 1;
+  const text = input.value;
+  while (i < text.length && current < line) {
+    if (text[i] === "\n") current++;
+    i++;
+  }
+  const pos = i + Math.max(0, col - 1);
+  input.focus();
+  input.setSelectionRange(pos, pos);
+  input.scrollTop = Math.max(0, (line - 3) * 22);
+  syncScroll();
+  updateCursor();
+}
+
+function selectTab(name) {
+  const panes = { problems: "problems", output: "output", c: "c-view", cuda: "cuda-view" };
+  for (const [tab, id] of Object.entries(panes)) {
+    document.getElementById("tab-" + tab).classList.toggle("on", tab === name);
+    document.getElementById(id).hidden = tab !== name;
+  }
+}
+
+function showProblems(list) {
+  state.problems = list || [];
+  paint();
+  const box = document.getElementById("problems");
+  if (!state.problems.length) {
+    box.innerHTML = `<p class="ok">No problems.</p>`;
+    return;
+  }
+  box.innerHTML = state.problems.map(p => `<button type="button" data-line="${p.line}" data-col="${p.col}"></button>`).join("");
+  const buttons = box.querySelectorAll("button");
+  state.problems.forEach((p, i) => {
+    buttons[i].textContent = `${state.file}:${p.line}:${p.col}: ${p.message}`;
+  });
+}
+
+function colLetter(index) {
+  let n = index + 1;
+  let name = "";
+  while (n > 0) {
+    n--;
+    name = String.fromCharCode(65 + (n % 26)) + name;
+    n = Math.floor(n / 26);
+  }
+  return name;
+}
+
+function parseBracketRow(line) {
+  if (!line.startsWith("[") || !line.endsWith("]")) return null;
+  const body = line.slice(1, -1).trim();
+  if (!body) return [];
+  const cells = [];
+  let i = 0;
+  while (i < body.length) {
+    if (body[i] !== '"') return null;
+    i++;
+    let cell = "";
+    while (i < body.length) {
+      if (body[i] === "\\") {
+        const next = body[i + 1];
+        if (next === "n") cell += "\n";
+        else if (next === "r") cell += "\r";
+        else if (next === '"' || next === "\\") cell += next;
+        else return null;
+        i += 2;
+        continue;
+      }
+      if (body[i] === '"') { i++; break; }
+      cell += body[i++];
+    }
+    cells.push(cell);
+    if (i >= body.length) break;
+    if (body[i] !== ",") return null;
+    i++;
+    if (body[i] === " ") i++;
+  }
+  return cells;
+}
+
+function splitCsv(line) {
+  const cells = [];
+  let cur = "";
+  let quoted = false;
+  for (let i = 0; i < line.length; i++) {
+    const ch = line[i];
+    if (quoted) {
+      if (ch === '"') {
+        if (line[i + 1] === '"') { cur += '"'; i++; }
+        else quoted = false;
+      } else cur += ch;
+    } else if (ch === '"') quoted = true;
+    else if (ch === ",") { cells.push(cur); cur = ""; }
+    else cur += ch;
+  }
+  cells.push(cur);
+  return cells;
+}
+
+function plainRow(line) {
+  if (!line || line.startsWith("[")) return null;
+  if (line.includes("\t")) {
+    const cells = line.split("\t");
+    return cells.length >= 2 ? cells : null;
+  }
+  if (line.includes(",")) {
+    const cells = splitCsv(line);
+    return cells.length >= 2 ? cells : null;
+  }
+  return null;
+}
+
+function sameWidth(a, b) {
+  return a && b && a.length === b.length && a.length >= 2;
+}
+
+function outputBlocks(text) {
+  const lines = text.replace(/\r\n/g, "\n").replace(/\r/g, "\n").split("\n");
+  const blocks = [];
+  let textStart = 0;
+  function flushText(end) {
+    if (end <= textStart) return;
+    blocks.push({ kind: "text", text: lines.slice(textStart, end).join("\n") });
+  }
+  let i = 0;
+  while (i < lines.length) {
+    const bracket = parseBracketRow(lines[i]);
+    if (bracket && bracket.length > 0) {
+      const rows = [];
+      let j = i;
+      while (j < lines.length) {
+        const row = parseBracketRow(lines[j]);
+        if (!row || row.length === 0) break;
+        if (rows.length && row.length !== rows[0].length) break;
+        rows.push(row);
+        j++;
+      }
+      if (rows.length) {
+        const width = Math.max(...rows.map(row => row.length));
+        flushText(i);
+        blocks.push({
+          kind: "sheet",
+          rows: rows.map(row => {
+            const copy = row.slice();
+            while (copy.length < width) copy.push("");
+            return copy;
+          })
+        });
+        i = j;
+        textStart = i;
+        continue;
+      }
+    }
+    const row = plainRow(lines[i]);
+    const next = i + 1 < lines.length ? plainRow(lines[i + 1]) : null;
+    if (sameWidth(row, next)) {
+      const rows = [row];
+      let j = i + 1;
+      while (j < lines.length) {
+        const more = plainRow(lines[j]);
+        if (!sameWidth(row, more)) break;
+        rows.push(more);
+        j++;
+      }
+      flushText(i);
+      blocks.push({ kind: "sheet", rows });
+      i = j;
+      textStart = i;
+      continue;
+    }
+    i++;
+  }
+  flushText(lines.length);
+  return blocks;
+}
+
+function isNumberCell(text) {
+  return /^-?\d+(\.\d+)?$/.test(text);
+}
+
+function mountSheet(rows) {
+  const cols = rows[0].length;
+  const block = document.createElement("div");
+  block.className = "sheet-block";
+  const bar = document.createElement("div");
+  bar.className = "sheet-bar";
+  const addr = document.createElement("span");
+  addr.className = "addr";
+  const val = document.createElement("span");
+  val.className = "val";
+  const meta = document.createElement("span");
+  meta.className = "meta";
+  meta.textContent = `${rows.length} × ${cols}`;
+  bar.append(addr, val, meta);
+  const widths = [];
+  for (let c = 0; c < cols; c++) {
+    let n = colLetter(c).length;
+    const sample = Math.min(rows.length, 80);
+    for (let r = 0; r < sample; r++) n = Math.max(n, (rows[r][c] || "").length);
+    widths.push(Math.min(Math.max(n, 8), 28) * 8 + 16);
+  }
+  const grid = document.createElement("div");
+  grid.className = "sheet-grid";
+  const corner = document.createElement("div");
+  corner.className = "sheet-corner";
+  corner.innerHTML = `<div class="sheet-h"></div><div class="sheet-n">1</div>`;
+  const colsPane = document.createElement("div");
+  colsPane.className = "sheet-cols";
+  const letters = [`<div class="sheet-line letters">`];
+  const head = [`<div class="sheet-line head">`];
+  for (let c = 0; c < cols; c++) {
+    const style = `style="width:${widths[c]}px"`;
+    letters.push(`<span ${style}>${colLetter(c)}</span>`);
+    const text = rows[0][c] ?? "";
+    const cls = isNumberCell(text) ? "num" : "";
+    head.push(`<span class="${cls}" ${style} data-r="0" data-c="${c}" title="${esc(text)}">${esc(text)}</span>`);
+  }
+  letters.push("</div>");
+  head.push("</div>");
+  colsPane.innerHTML = letters.join("") + head.join("");
+  const rowPane = document.createElement("div");
+  rowPane.className = "sheet-rows";
+  const numbers = [];
+  for (let r = 1; r < rows.length; r++) numbers.push(`<div class="sheet-n">${r + 1}</div>`);
+  rowPane.innerHTML = numbers.join("");
+  const body = document.createElement("div");
+  body.className = "sheet-body";
+  body.tabIndex = 0;
+  body.setAttribute("aria-label", `${rows.length} by ${cols} spreadsheet`);
+  const bodyRows = [];
+  for (let r = 1; r < rows.length; r++) {
+    bodyRows.push(`<tr class="${r % 2 === 0 ? "band" : ""}">`);
+    for (let c = 0; c < cols; c++) {
+      const text = rows[r][c] ?? "";
+      const cls = isNumberCell(text) ? "num" : "";
+      bodyRows.push(`<td class="${cls}" style="width:${widths[c]}px" data-r="${r}" data-c="${c}" title="${esc(text)}">${esc(text)}</td>`);
+    }
+    bodyRows.push("</tr>");
+  }
+  body.innerHTML = `<table class="sheet"><tbody>${bodyRows.join("")}</tbody></table>`;
+  grid.append(corner, colsPane, rowPane, body);
+  block.append(bar, grid);
+  let selected = null;
+  function sync() {
+    colsPane.style.width = `${body.clientWidth}px`;
+    colsPane.scrollLeft = body.scrollLeft;
+    rowPane.scrollTop = body.scrollTop;
+    const barHeight = body.offsetHeight - body.clientHeight;
+    rowPane.style.paddingBottom = `${Math.max(0, barHeight)}px`;
+  }
+  function selectCell(r, c, focus) {
+    if (r < 0 || c < 0 || r >= rows.length || c >= cols) return;
+    if (selected) selected.classList.remove("sel");
+    const cell = grid.querySelector(`[data-r="${r}"][data-c="${c}"]`);
+    if (!cell) return;
+    cell.classList.add("sel");
+    selected = cell;
+    const text = rows[r][c] ?? "";
+    addr.textContent = `${colLetter(c)}${r + 1}`;
+    val.textContent = text;
+    val.title = text;
+    const box = body.getBoundingClientRect();
+    const rect = cell.getBoundingClientRect();
+    if (body.contains(cell)) {
+      if (rect.top < box.top) body.scrollTop -= box.top - rect.top;
+      else if (rect.bottom > box.bottom) body.scrollTop += rect.bottom - box.bottom;
+    }
+    if (rect.left < box.left) body.scrollLeft -= box.left - rect.left;
+    else if (rect.right > box.right) body.scrollLeft += rect.right - box.right;
+    sync();
+    if (focus) body.focus();
+  }
+  grid.addEventListener("click", (event) => {
+    const cell = event.target.closest("[data-r]");
+    if (!cell) return;
+    selectCell(Number(cell.dataset.r), Number(cell.dataset.c), true);
+  });
+  body.addEventListener("scroll", sync);
+  body.addEventListener("keydown", (event) => {
+    if (!selected) return;
+    const moves = { ArrowUp: [-1, 0], ArrowDown: [1, 0], ArrowLeft: [0, -1], ArrowRight: [0, 1] };
+    const move = moves[event.key];
+    if (!move) return;
+    event.preventDefault();
+    selectCell(Number(selected.dataset.r) + move[0], Number(selected.dataset.c) + move[1], false);
+  });
+  selectCell(0, 0, false);
+  requestAnimationFrame(() => {
+    const sample = body.querySelector("td");
+    if (sample) {
+      const h = sample.getBoundingClientRect().height + "px";
+      rowPane.querySelectorAll(".sheet-n").forEach(el => { el.style.height = h; });
+    }
+    sync();
+  });
+  return block;
+}
+
+function showOutput(text) {
+  const box = document.getElementById("output");
+  const blocks = outputBlocks(text);
+  const sheets = blocks.filter(block => block.kind === "sheet");
+  box.classList.toggle("only-text", sheets.length === 0);
+  box.replaceChildren();
+  for (const block of blocks) {
+    if (block.kind === "text") {
+      if (!block.text.trim() && sheets.length) continue;
+      const pre = document.createElement("pre");
+      pre.className = "out-text";
+      pre.textContent = block.text;
+      box.append(pre);
+    } else {
+      box.append(mountSheet(block.rows));
+    }
+  }
+  selectTab("output");
+}
+
+function setBusy(busy, label) {
+  state.busy = busy;
+  for (const id of ["check", "emit", "build", "run"]) document.getElementById(id).disabled = busy;
+  if (busy) document.getElementById("activity").textContent = (label || "Running") + "…";
+}
+
+function cellSpinner(index, on) {
+  const spin = document.querySelector(`.cell-spin[data-spin="${index}"]`);
+  if (spin) spin.hidden = !on;
+}
+
+function showDeviceNote() {
+  const note = document.getElementById("mode-note");
+  if (!note) return;
+  const missing = !state.status || !state.status.nvcc;
+  note.textContent = missing
+    ? "No NVIDIA compiler. parallel for uses the CPU thread pool."
+    : "parallel for uses the CPU and the GPU at the same time.";
+}
+
+async function show(page) {
+  if (page === "ide" && !state.project) {
+    const saved = localStorage.getItem("strand-nav-project");
+    if (saved && state.projects.some(p => p.name === saved)) {
+      await openProject(saved);
+      return;
+    }
+  }
+  state.page = page;
+  for (const id of ["home", "projects", "learn", "toolchain", "ide"]) {
+    document.getElementById("page-" + id).hidden = id !== page;
+    document.querySelector(`aside [data-page="${id}"]`).classList.toggle("active", id === page);
+  }
+  document.querySelector("main").style.overflow = page === "ide" ? "hidden" : "auto";
+  if (page === "projects") { await refreshProjects(); renderProjects(); }
+  if (page === "home") renderHomeLists();
+  if (page === "toolchain") renderToolchain();
+  if (page === "learn") await loadDocs();
+  if (page === "ide" && !state.project) renderWelcome();
+  if (page === "ide" && state.project) input.focus();
+}
+
+async function refreshProjects() {
+  const data = await api("/api/projects");
+  state.projects = Array.isArray(data) ? data : [];
+}
+
+function renderHomeLists() {
+  const host = document.getElementById("home-projects");
+  host.innerHTML = "";
+  if (!state.projects.length) {
+    host.innerHTML = `<p class="lede">No projects yet.</p>`;
+    return;
+  }
+  for (const project of state.projects) {
+    const button = document.createElement("button");
+    button.type = "button";
+    button.className = "chip";
+    button.textContent = project.name;
+    button.addEventListener("click", () => openProject(project.name));
+    host.appendChild(button);
+  }
+}
+
+function renderWelcome() {
+  const host = document.getElementById("welcome-projects");
+  host.innerHTML = "";
+  for (const project of state.projects) {
+    const button = document.createElement("button");
+    button.type = "button";
+    button.className = "chip";
+    button.textContent = project.name;
+    button.addEventListener("click", () => openProject(project.name));
+    host.appendChild(button);
+  }
+}
+
+function renderProjects() {
+  document.getElementById("project-root").textContent = state.status ? state.status.projects : "";
+  const host = document.getElementById("project-list");
+  host.innerHTML = "";
+  if (!state.projects.length) {
+    host.innerHTML = `<p class="lede">No projects yet.</p>`;
+    return;
+  }
+  for (const project of state.projects) {
+    const card = document.createElement("article");
+    card.className = "env";
+    const info = document.createElement("div");
+    const title = document.createElement("h3");
+    title.textContent = project.name;
+    const meta = document.createElement("p");
+    const count = project.files.length;
+    meta.textContent = `${count} program${count === 1 ? "" : "s"}${project.from ? " · from " + project.from : ""}`;
+    info.append(title, meta);
+    const row = document.createElement("div");
+    row.className = "row";
+    const open = document.createElement("button");
+    open.type = "button";
+    open.className = "primary";
+    open.textContent = "Open";
+    open.addEventListener("click", () => openProject(project.name));
+    const del = document.createElement("button");
+    del.type = "button";
+    del.className = "danger";
+    del.textContent = "Delete";
+    del.addEventListener("click", async () => {
+      if (del.dataset.arm !== "1") { del.dataset.arm = "1"; del.textContent = "Confirm delete"; return; }
+      const data = await api("/api/projects/" + encodeURIComponent(project.name), { method: "DELETE" });
+      if (!data.ok) { del.textContent = data.message || "Could not delete"; return; }
+      if (state.project && state.project.name === project.name) {
+        state.project = null;
+        localStorage.removeItem("strand-nav-project");
+        document.getElementById("ide-app").hidden = true;
+        document.getElementById("ide-welcome").hidden = false;
+      }
+      await refreshProjects();
+      renderProjects();
+      renderHomeLists();
+    });
+    row.append(open, del);
+    card.append(info, row);
+    host.appendChild(card);
+  }
+}
+
+function renderToolchain() {
+  const host = document.getElementById("tool-cards");
+  host.innerHTML = "";
+  const s = state.status || {};
+  host.appendChild(toolCard("C compiler", s.c_compiler, s.c_version, Boolean(s.c_compiler)));
+  host.appendChild(toolCard("nvcc", s.nvcc, s.nvcc_version, Boolean(s.nvcc)));
+  host.appendChild(toolCard("Strand", s.version || "0.1.0", "Compiles to C, then -O3", true));
+}
+
+function toolCard(title, path, version, ready) {
+  const card = document.createElement("article");
+  card.className = "tool";
+  const h = document.createElement("h3");
+  h.textContent = title;
+  const stateEl = document.createElement("p");
+  stateEl.className = ready ? "state ready" : "state missing";
+  stateEl.textContent = ready ? "Ready" : "Not found";
+  const pathEl = document.createElement("p");
+  pathEl.className = "path mono";
+  pathEl.textContent = path || "Not installed";
+  const ver = document.createElement("p");
+  ver.className = "ver";
+  ver.textContent = version || "";
+  card.append(h, stateEl, pathEl, ver);
+  return card;
+}
+
+function fillExamples(list) {
+  const select = document.getElementById("new-example");
+  select.innerHTML = `<option value="">Empty program</option>`;
+  const chips = document.getElementById("example-chips");
+  chips.innerHTML = "";
+  for (const example of list) {
+    const option = document.createElement("option");
+    option.value = example.name;
+    option.textContent = `${example.name} — ${example.blurb}`;
+    select.appendChild(option);
+    const button = document.createElement("button");
+    button.type = "button";
+    button.className = "chip";
+    button.textContent = example.name.replace(/\.strand$/, "");
+    button.title = example.blurb;
+    button.addEventListener("click", () => quickExample(example.name));
+    chips.appendChild(button);
+  }
+}
+
+function renderAside() {
+  const el = document.getElementById("aside-status");
+  const ready = state.status && state.status.c_compiler;
+  el.innerHTML = ready
+    ? `<span class="dot ok"></span> C compiler ready`
+    : `<span class="dot bad"></span> No C compiler`;
+}
+
+function renderTree() {
+  const host = document.getElementById("file-tree");
+  host.innerHTML = "";
+  for (const file of state.project.files) {
+    const button = document.createElement("button");
+    button.type = "button";
+    button.className = file === state.file ? "file on" : "file";
+    button.textContent = file;
+    button.addEventListener("click", () => switchFile(file));
+    host.appendChild(button);
+  }
+  document.getElementById("ide-file").textContent = state.file;
+  document.getElementById("ide-project").textContent = state.project.name;
+}
+
+async function openProject(name, file) {
+  const same = state.project && state.project.name === name;
+  if (state.dirty) await save();
+  if (same && !file) {
+    document.getElementById("ide-welcome").hidden = true;
+    document.getElementById("ide-app").hidden = false;
+    await show("ide");
+    return;
+  }
+  const data = await api("/api/projects/" + encodeURIComponent(name));
+  if (!data.ok) { document.getElementById("create-error").textContent = data.message || "Could not open the project"; return; }
+  state.project = data;
+  const preferred = data.files.includes("main.strand") ? "main.strand" : (data.files[0] || "main.strand");
+  state.file = file && data.files.includes(file) ? file : preferred;
+  localStorage.setItem("strand-nav-project", name);
+  const fileData = await api(`/api/projects/${encodeURIComponent(name)}/files/${encodeURIComponent(state.file)}`);
+  input.value = fileData.source || "";
+  state.dirty = false;
+  state.problems = [];
+  showDeviceNote();
+  document.getElementById("ide-welcome").hidden = true;
+  document.getElementById("ide-app").hidden = false;
+  document.getElementById("output").textContent = "";
+  document.getElementById("c-view").textContent = "";
+  document.getElementById("cuda-view").textContent = "";
+  document.getElementById("activity").textContent = data.path || "";
+  renderTree();
+  paint();
+  showEditorMode();
+  await show("ide");
+}
+
+async function save() {
+  if (!state.project) return;
+  const data = await api(`/api/projects/${encodeURIComponent(state.project.name)}/files/${encodeURIComponent(state.file)}`, {
+    method: "PUT",
+    headers: { "Content-Type": "text/plain; charset=utf-8" },
+    body: input.value
+  });
+  if (!data.ok) { document.getElementById("tree-error").textContent = data.message || "Could not save"; return; }
+  state.dirty = false;
+  paint();
+}
+
+async function switchFile(file) {
+  if (!state.project || file === state.file) return;
+  if (state.dirty) await save();
+  const data = await api(`/api/projects/${encodeURIComponent(state.project.name)}/files/${encodeURIComponent(file)}`);
+  if (!data.ok) { document.getElementById("tree-error").textContent = data.message || "Could not open the file"; return; }
+  state.file = file;
+  input.value = data.source || "";
+  state.dirty = false;
+  state.problems = [];
+  renderTree();
+  paint();
+  updateCursor();
+  showEditorMode();
+}
+
+function notebookFile() {
+  return state.file && state.file.endsWith(".snb");
+}
+
+function sourceFile() {
+  return state.file && !state.file.endsWith(".strand") && !notebookFile();
+}
+
+function notebookMarker(line) {
+  return line.trim() === "%%" || line.trim() === "%% md";
+}
+
+function parseNotebook(text) {
+  const lines = text.replace(/\r\n/g, "\n").replace(/\r/g, "\n").split("\n");
+  if (!lines.some(notebookMarker)) return [{ md: false, text: text.replace(/\n+$/, "") }];
+  const cells = [];
+  let current = null;
+  for (const line of lines) {
+    if (notebookMarker(line)) {
+      if (current) cells.push(current);
+      current = { md: line.trim() === "%% md", text: "" };
+    } else if (current) {
+      current.text += (current.text ? "\n" : "") + line;
+    } else if (line.trim()) {
+      current = { md: false, text: line };
+    }
+  }
+  if (current) cells.push(current);
+  return cells.length ? cells : [{ md: false, text: "" }];
+}
+
+function serializeNotebook(cells) {
+  return cells.map(cell => (cell.md ? "%% md\n" : "%%\n") + cell.text.replace(/\n+$/, "")).join("\n\n") + "\n";
+}
+
+function showEditorMode() {
+  const notebook = notebookFile();
+  document.getElementById("editor-pane").hidden = notebook;
+  document.getElementById("notebook").hidden = !notebook;
+  if (notebook) renderNotebook();
+}
+
+function renderNotebook() {
+  const host = document.getElementById("notebook");
+  const cells = parseNotebook(input.value);
+  state.cells = cells;
+  host.innerHTML = "";
+  let codeNumber = 0;
+  cells.forEach((cell, index) => {
+    if (!cell.md) codeNumber += 1;
+    const block = document.createElement("article");
+    block.className = "cell";
+    const bar = document.createElement("div");
+    bar.className = "cell-bar";
+    if (!cell.md) {
+      const spin = document.createElement("span");
+      spin.className = "spin cell-spin";
+      spin.dataset.spin = String(index);
+      spin.hidden = true;
+      bar.appendChild(spin);
+    }
+    const label = document.createElement("span");
+    label.textContent = cell.md ? "Note" : "Cell " + codeNumber;
+    bar.appendChild(label);
+    if (!cell.md) {
+      const run = document.createElement("button");
+      run.type = "button";
+      run.className = "act";
+      run.textContent = "Run";
+      run.addEventListener("click", () => runNotebook(index));
+      bar.appendChild(run);
+    }
+    const area = document.createElement("textarea");
+    area.value = cell.text;
+    area.spellcheck = false;
+    area.setAttribute("aria-label", label.textContent);
+    area.addEventListener("input", () => {
+      state.cells[index].text = area.value.replace(/\n+$/, "");
+      input.value = serializeNotebook(state.cells);
+      state.dirty = true;
+      document.getElementById("dirty").hidden = false;
+    });
+    area.addEventListener("keydown", (event) => {
+      if ((event.ctrlKey || event.metaKey) && event.key === "Enter" && !cell.md) {
+        event.preventDefault();
+        runNotebook(index);
+      } else if ((event.ctrlKey || event.metaKey) && event.key === "s") {
+        event.preventDefault();
+        state.cells[index].text = area.value.replace(/\n+$/, "");
+        input.value = serializeNotebook(state.cells);
+        save();
+      }
+    });
+    const out = document.createElement("pre");
+    out.className = "cell-out";
+    out.dataset.out = String(index);
+    block.append(bar, area, out);
+    host.appendChild(block);
+  });
+  const tools = document.createElement("div");
+  tools.className = "cell-tools";
+  const addCode = document.createElement("button");
+  addCode.type = "button";
+  addCode.className = "act";
+  addCode.textContent = "Add cell";
+  addCode.addEventListener("click", () => addNotebookCell(false));
+  const addNote = document.createElement("button");
+  addNote.type = "button";
+  addNote.className = "act";
+  addNote.textContent = "Add note";
+  addNote.addEventListener("click", () => addNotebookCell(true));
+  tools.append(addCode, addNote);
+  host.appendChild(tools);
+}
+
+function addNotebookCell(md) {
+  const cells = state.cells || parseNotebook(input.value);
+  cells.push({ md, text: "" });
+  input.value = serializeNotebook(cells);
+  state.dirty = true;
+  renderNotebook();
+}
+
+async function runNotebook(through) {
+  if (!state.project || state.busy) return;
+  input.value = serializeNotebook(state.cells || parseNotebook(input.value));
+  const spinning = (state.cells || []).flatMap((cell, index) => !cell.md && (through == null || index === through) ? [index] : []);
+  spinning.forEach(index => cellSpinner(index, true));
+  setBusy(true);
+  let data;
+  try {
+    data = await api(`/api/projects/${encodeURIComponent(state.project.name)}/run`, {
+      method: "POST",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({ file: state.file, source: input.value, cell: through == null ? "all" : String(through) })
+    });
+  } finally {
+    setBusy(false);
+    document.querySelectorAll(".cell-spin").forEach(spin => { spin.hidden = true; });
+  }
+  state.dirty = false;
+  document.getElementById("dirty").hidden = true;
+  const start = through == null ? 0 : through;
+  document.querySelectorAll(".cell-out").forEach(el => {
+    if (Number(el.dataset.out) >= start) el.textContent = "";
+  });
+  for (const cell of data.cells || []) {
+    const el = document.querySelector(`.cell-out[data-out="${cell.index}"]`);
+    if (!el) continue;
+    let text = cell.error || "";
+    if (cell.output) text += (text && !text.endsWith("\n") ? "\n" : "") + cell.output;
+    el.textContent = text;
+  }
+  if (data.stderr) {
+    const outs = [...document.querySelectorAll(".cell-out")].filter(el => el.textContent);
+    const last = outs[outs.length - 1];
+    if (last) last.textContent += (last.textContent.endsWith("\n") ? "" : "\n") + data.stderr;
+  }
+  document.getElementById("activity").textContent = data.timed_out ? "Timed out" : data.ok ? "Ran" : "Failed";
+}
+
+async function check() {
+  if (notebookFile()) {
+    const cells = parseNotebook(input.value);
+    const program = cells.filter(cell => !cell.md).map(cell => cell.text).filter(Boolean).join("\n");
+    setBusy(true, "Checking");
+    const data = await api("/api/check", { method: "POST", headers: { "Content-Type": "text/plain; charset=utf-8" }, body: program });
+    setBusy(false);
+    showProblems([]);
+    showOutput(data.ok ? "Typecheck passed." : (data.message || "Typecheck failed."));
+    document.getElementById("activity").textContent = data.ok ? "Typecheck passed" : "Typecheck failed";
+    return;
+  }
+  if (sourceFile()) {
+    showProblems([]);
+    showOutput("This file is source. Run executes it.");
+    document.getElementById("activity").textContent = state.file;
+    return;
+  }
+  setBusy(true, "Checking");
+  const data = await api("/api/check", { method: "POST", headers: { "Content-Type": "text/plain; charset=utf-8" }, body: input.value });
+  setBusy(false);
+  if (data.ok) {
+    showProblems([]);
+    showOutput("Typecheck passed.");
+    document.getElementById("activity").textContent = "Typecheck passed";
+  } else {
+    showProblems(data.problems || []);
+    showOutput(data.message || "Typecheck failed.");
+    selectTab("problems");
+    document.getElementById("activity").textContent = "Typecheck failed";
+  }
+}
+
+async function build(link) {
+  if (!state.project) return { ok: false, message: "Open a project first." };
+  if (notebookFile()) {
+    showOutput("Run executes this notebook.");
+    document.getElementById("activity").textContent = state.file;
+    return { ok: false };
+  }
+  if (sourceFile()) {
+    showOutput("This file is source. Run executes it.");
+    document.getElementById("activity").textContent = state.file;
+    return { ok: false };
+  }
+  setBusy(true, link ? "Building" : "Emitting");
+  const data = await api(`/api/projects/${encodeURIComponent(state.project.name)}/build`, {
+    method: "POST",
+    headers: { "Content-Type": "application/json" },
+    body: JSON.stringify({ file: state.file, link, source: input.value })
+  });
+  setBusy(false);
+  state.dirty = false;
+  document.getElementById("c-view").textContent = data.c || "";
+  document.getElementById("cuda-view").textContent = data.cuda || (data.ok ? "This program has no gpu function." : "");
+  if (data.problems && data.problems.length) {
+    showProblems(data.problems);
+    showOutput(data.message || "Build failed.");
+    selectTab("problems");
+    document.getElementById("activity").textContent = "Build failed";
+    return data;
+  }
+  showProblems([]);
+  const note = data.message || (data.ok ? "Done." : "Build failed.");
+  showOutput(note);
+  document.getElementById("activity").textContent = data.ok ? note : "Build failed";
+  if (data.ok && !link) selectTab(data.cuda ? "cuda" : "c");
+  return data;
+}
+
+async function run() {
+  if (notebookFile()) {
+    await runNotebook(null);
+    return;
+  }
+  if (sourceFile()) {
+    if (!state.project) return;
+    setBusy(true);
+    const data = await api(`/api/projects/${encodeURIComponent(state.project.name)}/run`, {
+      method: "POST",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({ file: state.file, source: input.value })
+    });
+    setBusy(false);
+    state.dirty = false;
+    let text = "";
+    if (data.timed_out) text += "Stopped after 20 seconds.\n";
+    text += data.stdout || "";
+    if (data.stderr) text += (text.endsWith("\n") || !text ? "" : "\n") + data.stderr;
+    if (!data.stdout && !data.stderr) text += data.message || "(no output)\n";
+    if (typeof data.code === "number") text += `\nexited ${data.code}`;
+    showOutput(text);
+    selectTab("output");
+    document.getElementById("activity").textContent = data.timed_out ? "Timed out" : `Exited ${data.code}`;
+    return;
+  }
+  const built = await build(true);
+  if (!built || !built.ok) return;
+  setBusy(true);
+  const data = await api(`/api/projects/${encodeURIComponent(state.project.name)}/run`, {
+    method: "POST",
+    headers: { "Content-Type": "application/json" },
+    body: JSON.stringify({ file: state.file })
+  });
+  setBusy(false);
+  let text = (built.message || "Built.") + "\n\n";
+  if (data.timed_out) text += "Stopped after 20 seconds.\n";
+  text += data.stdout || "";
+  if (data.stderr) text += (text.endsWith("\n") ? "" : "\n") + data.stderr;
+  if (!data.stdout && !data.stderr) text += "(no output)\n";
+  text += `\nexited ${data.code}`;
+  showOutput(text);
+  document.getElementById("activity").textContent = data.timed_out ? "Timed out" : `Exited ${data.code}`;
+}
+
+async function quickExample(example) {
+  const base = example.replace(/\.strand$/, "").replace(/[^A-Za-z0-9_-]/g, "") || "example";
+  const taken = new Set(state.projects.map(p => p.name));
+  let name = base;
+  let n = 2;
+  while (taken.has(name)) { name = base + "-" + n; n++; }
+  const data = await api("/api/projects", {
+    method: "POST",
+    headers: { "Content-Type": "application/json" },
+    body: JSON.stringify({ name, example })
+  });
+  if (!data.ok) { document.getElementById("create-error").textContent = data.message || "Could not create the project"; show("home"); return; }
+  await refreshProjects();
+  await openProject(name);
+}
+
+function renderMarkdown(md) {
+  const lines = md.replace(/\r\n/g, "\n").split("\n");
+  let html = "";
+  let i = 0;
+  const blocks = (line) => line.startsWith("#") || line.startsWith("```") || line.startsWith("|") || line.startsWith("- ");
+  while (i < lines.length) {
+    const line = lines[i];
+    if (line.startsWith("```")) {
+      const buf = [];
+      i++;
+      while (i < lines.length && !lines[i].startsWith("```")) buf.push(lines[i++]);
+      if (i < lines.length) i++;
+      html += `<pre><code>${esc(buf.join("\n"))}</code></pre>`;
+      continue;
+    }
+    if (line.startsWith("|")) {
+      const rows = [];
+      while (i < lines.length && lines[i].startsWith("|")) rows.push(lines[i++]);
+      html += markdownTable(rows);
+      continue;
+    }
+    if (line.startsWith("### ")) { html += `<h3>${inline(line.slice(4))}</h3>`; i++; continue; }
+    if (line.startsWith("## ")) { html += `<h2 id="${slug(line.slice(3))}">${inline(line.slice(3))}</h2>`; i++; continue; }
+    if (line.startsWith("# ")) { html += `<h1>${inline(line.slice(2))}</h1>`; i++; continue; }
+    if (line.startsWith("- ")) {
+      html += "<ul>";
+      while (i < lines.length && lines[i].startsWith("- ")) html += `<li>${inline(lines[i++].slice(2))}</li>`;
+      html += "</ul>";
+      continue;
+    }
+    if (line.trim() === "") { i++; continue; }
+    const buf = [];
+    while (i < lines.length && lines[i].trim() !== "" && !blocks(lines[i])) buf.push(lines[i++]);
+    html += `<p>${inline(buf.join(" "))}</p>`;
+  }
+  return html;
+}
+
+function markdownTable(rows) {
+  const cells = (row) => row.split("|").slice(1, -1).map(cell => cell.trim());
+  const body = rows.filter(row => !/^\|\s*:?-{3,}/.test(row));
+  if (!body.length) return "";
+  let html = "<table><thead><tr>";
+  for (const cell of cells(body[0])) html += `<th>${inline(cell)}</th>`;
+  html += "</tr></thead><tbody>";
+  for (const row of body.slice(1)) {
+    html += "<tr>";
+    for (const cell of cells(row)) html += `<td>${inline(cell)}</td>`;
+    html += "</tr>";
+  }
+  return html + "</tbody></table>";
+}
+
+function inline(text) {
+  return esc(text).replace(/`([^`]+)`/g, "<code>$1</code>");
+}
+
+function slug(text) {
+  return text.toLowerCase().replace(/[^a-z0-9]+/g, "-").replace(/^-|-$/g, "");
+}
+
+async function loadDocs() {
+  if (state.docs) return;
+  const data = await api("/api/docs");
+  state.docs = data.markdown || data.message || "";
+  document.getElementById("doc-body").innerHTML = renderMarkdown(state.docs);
+  const toc = document.getElementById("doc-toc");
+  toc.innerHTML = "";
+  document.querySelectorAll("#doc-body h2").forEach(head => {
+    const link = document.createElement("a");
+    link.href = "#" + head.id;
+    link.textContent = head.textContent;
+    toc.appendChild(link);
+  });
+}
+
+document.body.addEventListener("click", (event) => {
+  const page = event.target.closest("aside [data-page], .card [data-page], #page-ide [data-page]");
+  if (page && page.dataset.page) show(page.dataset.page);
+  const tab = event.target.closest("[data-tab]");
+  if (tab) selectTab(tab.dataset.tab);
+});
+
+document.getElementById("launch-ide").addEventListener("click", () => show("ide"));
+document.getElementById("welcome-create").addEventListener("click", () => { show("home"); document.getElementById("new-name").focus(); });
+document.getElementById("projects-new").addEventListener("click", () => { show("home"); document.getElementById("new-name").focus(); });
+document.getElementById("create-form").addEventListener("submit", async (event) => {
+  event.preventDefault();
+  const name = document.getElementById("new-name").value.trim();
+  const example = document.getElementById("new-example").value;
+  const data = await api("/api/projects", {
+    method: "POST",
+    headers: { "Content-Type": "application/json" },
+    body: JSON.stringify({ name, example })
+  });
+  if (!data.ok) { document.getElementById("create-error").textContent = data.message || "Could not create the project"; return; }
+  document.getElementById("create-error").textContent = "";
+  document.getElementById("new-name").value = "";
+  await refreshProjects();
+  await openProject(name);
+});
+document.getElementById("check").addEventListener("click", check);
+document.getElementById("emit").addEventListener("click", () => build(false));
+document.getElementById("build").addEventListener("click", () => build(true));
+document.getElementById("run").addEventListener("click", run);
+document.getElementById("problems").addEventListener("click", (event) => {
+  const button = event.target.closest("button");
+  if (!button) return;
+  jump(Number(button.dataset.line), Number(button.dataset.col));
+});
+document.getElementById("new-file-form").addEventListener("submit", async (event) => {
+  event.preventDefault();
+  if (!state.project) return;
+  let name = document.getElementById("new-file-name").value.trim();
+  if (!name.includes(".")) name += ".strand";
+  const source = name.endsWith(".snb") ? "%%\nprint(1)\n\n%%\nprint(2)\n" : name.endsWith(".strand") ? "return 0\n" : "";
+  const data = await api(`/api/projects/${encodeURIComponent(state.project.name)}/files/${encodeURIComponent(name)}`, {
+    method: "PUT",
+    headers: { "Content-Type": "text/plain; charset=utf-8" },
+    body: source
+  });
+  if (!data.ok) { document.getElementById("tree-error").textContent = data.message || "Could not add the file"; return; }
+  document.getElementById("new-file-name").value = "";
+  document.getElementById("tree-error").textContent = "";
+  if (!state.project.files.includes(name)) state.project.files.push(name);
+  state.project.files.sort((a, b) => (a.endsWith(".strand") ? 0 : 1) - (b.endsWith(".strand") ? 0 : 1) || a.localeCompare(b));
+  await switchFile(name);
+});
+document.getElementById("remove-file").addEventListener("click", async () => {
+  if (!state.project) return;
+  if (state.project.files.length <= 1) {
+    document.getElementById("tree-error").textContent = "A project keeps at least one program.";
+    return;
+  }
+  const data = await api(`/api/projects/${encodeURIComponent(state.project.name)}/files/${encodeURIComponent(state.file)}`, { method: "DELETE" });
+  if (!data.ok) { document.getElementById("tree-error").textContent = data.message || "Could not remove the file"; return; }
+  const next = state.project.files.find(file => file !== state.file);
+  await openProject(state.project.name, next);
+});
+input.addEventListener("input", () => { state.dirty = true; paint(); updateCursor(); });
+input.addEventListener("scroll", syncScroll);
+input.addEventListener("keyup", updateCursor);
+input.addEventListener("click", updateCursor);
+input.addEventListener("keydown", (event) => {
+  if (event.key === "Tab") {
+    event.preventDefault();
+    const start = input.selectionStart;
+    const end = input.selectionEnd;
+    input.value = input.value.slice(0, start) + "  " + input.value.slice(end);
+    input.selectionStart = input.selectionEnd = start + 2;
+    state.dirty = true;
+    paint();
+    updateCursor();
+  } else if ((event.ctrlKey || event.metaKey) && event.key === "s") {
+    event.preventDefault();
+    save();
+  } else if ((event.ctrlKey || event.metaKey) && event.key === "Enter") {
+    event.preventDefault();
+    run();
+  } else if (event.key === "F5") {
+    event.preventDefault();
+    run();
+  }
+});
+gutter.addEventListener("click", (event) => {
+  const line = Number(event.target.dataset.line);
+  if (line) jump(line, 1);
+});
+window.addEventListener("beforeunload", (event) => {
+  if (state.dirty) { event.preventDefault(); event.returnValue = ""; }
+});
+
+async function boot() {
+  state.status = await api("/api/status");
+  showDeviceNote();
+  const examples = await api("/api/examples");
+  state.examples = Array.isArray(examples) ? examples : [];
+  await refreshProjects();
+  renderAside();
+  fillExamples(state.examples);
+  renderHomeLists();
+  renderToolchain();
+  paint();
+}
+boot();
+</script>
+</body>
+</html>

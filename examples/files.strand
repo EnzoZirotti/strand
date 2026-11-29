@@ -1,0 +1,11 @@
+fd = file.open('note.txt', 'w')
+if fd < 0: return 1
+file.write(fd, 'hi', 2)
+file.close(fd)
+fd = file.open('note.txt', 'r')
+buf: text = alloc(8)
+n = file.read(fd, buf, 7)
+buf[n] = 0
+print(buf)
+file.close(fd)
+free(buf)

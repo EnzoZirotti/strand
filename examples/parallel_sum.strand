@@ -1,0 +1,7 @@
+n = 100000
+a: *int = alloc(n * sizeof(int))
+for i in range(n): a[i] = 1
+sum = 0
+parallel for i in range(n) reduce sum: sum += a[i]
+print(sum)
+free(a)

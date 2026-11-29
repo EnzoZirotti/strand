@@ -1,0 +1,10 @@
+def twice(x: int) -> int:
+  return x + x
+
+n = 100
+a: *int = alloc(n * sizeof(int))
+parallel for i in range(n): a[i] = twice(i)
+sum = 0
+parallel for i in range(n) reduce sum: sum += a[i]
+print(sum)
+free(a)
