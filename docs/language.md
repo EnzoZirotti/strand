@@ -48,7 +48,7 @@ Function names are blue, keywords are green, and types are gold. Ctrl+Space comp
 
 Clicking a file loads its text and does not run it. Check typechecks a `.strand` buffer. Emit C writes the generated C and CUDA without linking. Build links a native binary. Run builds and executes a `.strand` program, or executes the other source file that is open, with no extra arguments. When the program does not call `print`, Run shows the value named on the last line, so `df = open_file(r'C:\Users\ada\book.xlsx')` opens as a spreadsheet. Check, Emit C, and Build leave that other file alone. A generated `.c` or `.cu` beside a `.strand` program stays out of the file list, and so do CSV, xlsx, and images. A new name with no dot becomes `.strand`. Stdout is the output panel. `print` is what writes a value there. The same five actions exist on the command line through `strandc`.
 
-A `.snb` file is a Strand notebook, not a `.strand` program. A line that is `%%` starts a code cell, and `%% md` starts a note. Running a cell compiles every code cell from the top through that cell, so later cells see the earlier ones. An assignment stores a value and shows nothing under the cell. The last expression is what the cell shows: a cell that is `df` shows the table stored above, and a cell that is `df['name']` shows that column. `print` in the same cell still writes, and the expression on the last line is shown as well. A table is a scrollable sheet there: letters across the top, row numbers down the side, and the cells scroll inside the grid. The Output tab shows the same sheet. While that cell runs, a spinner sits to the left of its cell number, and a green check replaces it when the run succeeds. The toolbar Run button runs every code cell. `examples/notes.snb` stores a small table, then shows it by naming the table.
+A `.snb` file is a Strand notebook, not a `.strand` program. A line that is `%%` starts a code cell, and `%% md` starts a note. Running a cell runs that cell together with the cells that already have a check. A cell you have not run is left out, so a later cell can be a test that does not execute the cells in between. Restart clears every check and every cell display, and the next run uses only the cells you run after that. Hide removes the display under a cell and leaves its check. Show puts that same display back without running the cell. An assignment stores a value and shows nothing under the cell. The last expression is what the cell shows: a cell that is `df` shows the table stored by a cell that has already run, and a cell that is `df['name']` shows that column. `print` in the same cell still writes, and the expression on the last line is shown as well. A table is a scrollable sheet there: letters across the top, row numbers down the side, and the cells scroll inside the grid. The Output tab shows the same sheet. While that cell runs, a spinner sits to the left of its cell number, and a green check replaces it when the run succeeds. The toolbar Run button runs every code cell. `examples/notes.snb` stores a small table, then shows it by naming the table.
 
 ## Program shape
 
@@ -237,7 +237,7 @@ print(sheet.sum('score'))
 
 Row 0 holds the column names. Every later row is a record. A column name and a column number are the same argument: `sheet.select_eq('name', 'ada')` uses the name, and `sheet.select_eq(0, 'ada')` uses the number. `sheet.header('name')` is that number, or `-1` when row 0 has no cell with that exact text.
 
-`sheet['employee_id']` is a new table with that one column, header included. `sheet.pick('name', 'score')` keeps those columns, in the order you name them, up to 16 names. `print` of either one is a spreadsheet. A missing name returns `null`.
+`sheet['employee_id']` is a new table with that one column, header included. `sheet.pick('name', 'score')` keeps those columns, in the order you name them, up to 16 names. A missing name returns `null`. There is no class to declare. A table is a value. `sheet.name(args)` is a method, and `table.name(sheet, args)` is the same call. `csv` is the same module as `table`. `table.parse` is only the module form.
 
 ```strand
 sheet = open_file('bad_employee_data.xlsx')
@@ -246,69 +246,162 @@ print(ids)
 print(sheet.sum('employee_id'))
 ```
 
-`bad_employee_data.xlsx` names its sheets `Bad Employee Data` and `Known Data Issues`. `open_file(path)` opens the first sheet. `open_file(path, 'Bad Employee Data')` selects that name, and letter case does not matter. A name that is not in the workbook still opens the first sheet. `open_xlsx` is that same opener when the type is already known. The first id in that sheet is `10001`. `sheet[row, col]` is still one cell, and both indexes are numbers. `sheet.num(row, col)` is the number in that cell, or `nan` when the cell is not a number.
+`bad_employee_data.xlsx` names its sheets `Bad Employee Data` and `Known Data Issues`. `open_file(path)` opens the first sheet. `open_file(path, 'Bad Employee Data')` selects that name, and letter case does not matter. A name that is not in the workbook still opens the first sheet. `open_xlsx` is that same opener when the type is already known. The first id in that sheet is `10001`. `sheet[row, col]` is one cell, and both indexes are numbers. `sheet.num(row, col)` is the number in that cell, or `nan` when the cell is not a number.
 
-## A data pass
+In the IDE and in a notebook, a table is a sheet: letters across the top, row numbers down the side, and the cells scroll inside the grid. The horizontal scrollbar is at the top of the grid, above the letters. The vertical scrollbar is on the right. The bar above the sheet shows the address and the full value of the selected cell. Click a cell, or use the arrow keys. An empty cell is blank there. On the command line the same table is one `["cell", "cell"]` row per line, and an empty cell is `""`.
 
-`examples/frame.strand` is the full pass: choose columns, filter, sort, group, join, rank, and describe. This is the shape.
+An assignment stores a table and shows nothing in a notebook. The last expression of that cell is what appears, so a cell that is `ids` or `sheet['employee_id']` shows the sheet. In a `.strand` file, Run shows the value named on the last line when the program does not call `print`. `print` shows a value in either place. `examples/notes.snb` stores a small table and then names it. `examples/frame.strand` and `examples/science.strand` run the column calls below.
 
-```strand
-sheet = open_file('scores.csv')
-print(sheet['name'])
-print(sheet.sum('score'))
-print(sheet.median('score'))
-high = sheet.select_num('score', '>=', 10)
-print(high.sort_num('score'))
-print(sheet.group_sum('name', 'score'))
-wide = sheet.join(cities, 'name')
-print(wide)
-```
+## Cells
 
-`select_eq`, `select_ne`, `select_num`, and `between` return a new table. The header row stays. `select_num` and `between` keep a data row when its number matches. The operators for `select_num` are `=`, `<`, `>`, `<=`, and `>=`. `between` is inclusive. `sort` and `sort_num` return a new table and leave row 0 in place. `sort_num` puts the smaller numbers first. `unique` keeps the first data row for each value in that column.
+`rows`, `cols`, `header`, `names`, and `num` only read. `free` releases the value. The other calls in this list change the table you already have.
 
-`group_sum`, `group_mean`, `group_min`, `group_max`, and `group_count` skip the header and return one row per key. A group with no numbers sums to `0`. Its min, max, and mean are blank. `counts` is a two-column table, the value and `n`.
-
-`join` keeps a left row for each matching right row and adds the other columns. `left_join` also keeps left rows that have no match, with those columns blank. `right_join` keeps unmatched right rows instead. `outer_join` keeps both. `anti_join` keeps left rows that have no match. The key is the column name on both tables.
-
-`drop_na` drops data rows with an empty cell. With no column, any empty cell drops the row. `fill` writes a text into the empty data cells of one column. `rename` changes a name in row 0. `head` and `tail` keep that many data rows. `top` and `bottom` keep the largest or smallest numbers in a column.
-
-`sum`, `min`, `max`, `mean`, `median`, `stdev`, `var`, and `count` take a column name or a column number. With no column, `sum`, `min`, `max`, `mean`, and `count` scan the whole table, and `median`, `stdev`, and `var` scan every number under the header. `stdev` divides by the count minus one. `quantile` takes a probability from 0 to 1. `corr` is the correlation of two columns, using rows where both are numbers. `describe` is count, min, max, mean, median, and stdev.
-
-`calc` writes `left op right` into a column. The operator is `+`, `-`, `*`, or `/`. `cumsum` writes the running sum. `rank` writes 1 for the largest number. `scale_col` multiplies a column, `add_col_num` adds to it, `clip` clamps it, `round_col` rounds it, and `abs_col` takes the absolute value. Those five change the table you already have. A text cell, including the header, stays as it is.
-
-`append` stacks rows. `hstack` places two tables side by side and returns `null` when the row counts differ. `examples/table_edit.strand` edits one cell and writes the sheet. `examples/csv.strand` prints a small grid.
-
-The rest of the data-engineering and data-science calls are in `examples/science.strand`. Each name is a column name or a column number. A call that names an `into` column adds that column. A call with no `into` changes the column you named.
-
-| Call | What it does |
+| Call | Result |
 | --- | --- |
-| `pivot(row, col, value)` | One row per key, one column per second key, values summed |
-| `melt(id)` | Tall table of `id`, `variable`, and `value` |
-| `transpose()` | Rows become columns |
-| `dummies(col)` | A 0 or 1 column for each value |
-| `bin(col, n, into)` | Equal-width bin numbers, starting at 0 |
-| `qcut(col, n, into)` | Equal-count bin numbers, starting at 0 |
-| `replace(col, find, repl)` | Exact text replacement in data rows |
-| `lower_col`, `upper_col`, `trim_col` | ASCII case and surrounding spaces |
-| `select_has`, `select_starts`, `select_ends` | Data rows whose text contains, starts with, or ends with a needle |
-| `select_in(col, v1, v2, ...)` | Data rows whose text is one of the values |
-| `shift(col, by, into)` | A lag when `by` is positive, a lead when it is negative |
-| `diff`, `pct` | Change from the previous number, and that change divided by it |
-| `fill_down`, `fill_up` | Copy the nearest text into empty data cells |
-| `coalesce(a, b, into)` | The first of the two cells that is not empty |
-| `rolling_mean`, `rolling_sum` | A window ending on the current row |
-| `cumprod`, `cummin`, `cummax` | Running product, minimum, and maximum |
-| `zscore`, `minmax` | Distance from the mean, and a scale from 0 to 1 |
-| `log_col`, `log10_col`, `exp_col`, `sqrt_col`, `pow_col` | The column, updated in place |
-| `percent_rank`, `dense_rank`, `row_number`, `ntile` | Rank of each number. `row_number` starts at 1 for the smallest |
-| `nunique`, `names`, `mode` | How many distinct values, the column names, and the most common text |
-| `prod`, `sem`, `mad`, `skew`, `kurtosis`, `cov` | Product, standard error, median absolute deviation, skew, excess kurtosis, and covariance |
-| `corr_matrix()` | Correlation of every numeric column |
-| `outliers(col)` | Rows outside one and a half times the interquartile range |
-| `group_nunique(key, value)` | Distinct values in each group |
-| `sample(n, seed)` | `n` data rows, in their original order |
+| `sheet.rows()` | The row count, including the header. |
+| `sheet.cols()` | The column count. |
+| `sheet.header('name')` | The column number of that exact text in row 0, or `-1`. |
+| `sheet.names()` | A one-column table of the names in row 0. |
+| `sheet.num(row, col)` | The number in that cell, or `nan`. Both indexes are numbers. |
+| `sheet.set(row, col, text)` | Writes text into one cell. |
+| `sheet.set_num(row, col, number)` | Writes a number into one cell. |
+| `sheet[row, col] = value` | The same write. A number writes the numeric cell. |
+| `sheet.add_row()` | Adds an empty row. |
+| `sheet.add_col()` | Adds an empty column. |
+| `sheet.drop_row(row)` | Removes that row number. |
+| `sheet.drop_col(column)` | Removes that column. The argument is a name or a number. |
+| `sheet.clear()` | Removes every row. |
+| `sheet.free()` | Releases the table. `text.free()` releases text. |
 
-Click a cell in the IDE, or use the arrow keys. The bar above the sheet shows its address and its full value. An empty cell is blank there. A csv smaller than 8192 cells is parsed on the caller.
+## Choose rows and columns
+
+These return a new table. The table you called them on stays as it was. A filter keeps the header row.
+
+| Call | Result |
+| --- | --- |
+| `sheet.pick('name', 'score')` | Those columns, in that order, up to 16 names. One name matches `sheet['name']`. |
+| `sheet.head(n)` `sheet.tail(n)` | The header and that many data rows, from the start or the end. |
+| `sheet.top(column, n)` `sheet.bottom(column, n)` | The data rows with the largest or smallest numbers in that column. |
+| `sheet.sample(n, seed)` | `n` data rows, in their original order. `seed` picks which rows. |
+| `sheet.sort(column)` | A new order. Row 0 stays the header. |
+| `sheet.sort_num(column)` | The same, with the smaller numbers first. |
+| `sheet.unique(column)` | The first data row for each value in that column. |
+| `sheet.select_eq(column, text)` | Data rows whose cell equals that text. |
+| `sheet.select_ne(column, text)` | Data rows whose cell does not equal that text. |
+| `sheet.select_num(column, op, number)` | Data rows whose number matches. `op` is `=`, `<`, `>`, `<=`, or `>=`. |
+| `sheet.between(column, low, high)` | Inclusive on both ends. |
+| `sheet.select_has(column, needle)` | Data rows whose text contains the needle. |
+| `sheet.select_starts(column, needle)` | Data rows whose text starts with the needle. |
+| `sheet.select_ends(column, needle)` | Data rows whose text ends with the needle. |
+| `sheet.select_in(column, v1, v2)` | Data rows whose text is one of the values, up to 16 values. |
+| `sheet.drop_na()` | Drops a data row that has any empty cell. |
+| `sheet.drop_na(column)` | Drops a data row whose cell in that column is empty. |
+| `sheet.outliers(column)` | Data rows outside one and a half times the interquartile range. |
+
+## Numbers
+
+A column argument is a name or a number. With no column, `sum`, `min`, `max`, `mean`, and `count` scan the whole table, and a numeric header is included. `median`, `stdev`, and `var` with no column use every number under the header. `stdev` divides by the count minus one. `quantile` is linear, and the probability is clamped to 0..1. `corr` is the Pearson correlation of two columns, using rows where both cells are numbers. `describe` is a table with columns `stat` and `value`: count, min, max, mean, median, and stdev.
+
+| Call | Result |
+| --- | --- |
+| `sheet.sum(column)` `sheet.min` `sheet.max` `sheet.mean` | A number. The column may be omitted. |
+| `sheet.count()` | How many cells are not empty. |
+| `sheet.count(column)` | How many data cells in that column are not empty. |
+| `sheet.median(column)` `sheet.stdev` `sheet.var` | A number. The column may be omitted. |
+| `sheet.quantile(p)` | That probability over every numeric data cell. |
+| `sheet.quantile(column, p)` | That probability in one column. |
+| `sheet.prod(column)` | The product of the numbers. |
+| `sheet.sem(column)` | The standard error of the mean. |
+| `sheet.mad(column)` | The median absolute deviation. |
+| `sheet.skew(column)` | The skew. |
+| `sheet.kurtosis(column)` | The excess kurtosis. |
+| `sheet.nunique(column)` | How many distinct values. |
+| `sheet.mode(column)` | The most common text. |
+| `sheet.corr(left, right)` | The Pearson correlation. |
+| `sheet.cov(left, right)` | The covariance. |
+| `sheet.describe()` `sheet.describe(column)` | The `stat`, `value` table. |
+| `sheet.counts(column)` | A table of the value and `n`. |
+| `sheet.corr_matrix()` | The correlation of every numeric column. |
+
+`text.count(needle)` counts matches in text. `sheet.count` is the table form above.
+
+## Groups and joins
+
+`group_sum`, `group_mean`, `group_min`, `group_max`, `group_count`, and `group_nunique` skip the header and return one row per key. A group with no numbers sums to `0`. Its min, max, and mean are blank. The key is a column name or a column number.
+
+| Call | Result |
+| --- | --- |
+| `sheet.group_count(key)` | One row per key, with how many data rows it has. |
+| `sheet.group_sum(key, value)` | The sum of that value in each group. |
+| `sheet.group_mean(key, value)` | The mean. |
+| `sheet.group_min(key, value)` `sheet.group_max(key, value)` | The smallest or largest number. |
+| `sheet.group_nunique(key, value)` | How many distinct values in each group. |
+| `sheet.join(other, key)` | One result row for each match. The key is the column name on both tables. |
+| `sheet.left_join(other, key)` | Matches, plus left rows that have no match. The extra columns are blank. |
+| `sheet.right_join(other, key)` | Matches, plus unmatched right rows. |
+| `sheet.outer_join(other, key)` | Matches, plus unmatched rows from both sides. |
+| `sheet.anti_join(other, key)` | Left rows that have no match. |
+
+Several matches on the right produce one row per pair.
+
+## Shape
+
+These return a new table.
+
+| Call | Result |
+| --- | --- |
+| `sheet.pivot(row, col, value)` | One row per key, one column per second key. Values for the same pair are summed. |
+| `sheet.melt(id)` | A tall table of `id`, `variable`, and `value`. |
+| `sheet.transpose()` | Rows become columns. |
+| `sheet.dummies(column)` | Keeps the original columns and adds a 0 or 1 column for each value. An empty cell is named `blank`. |
+| `sheet.append(other)` | The rows of `other` under this table. |
+| `sheet.hstack(other)` | The tables side by side. Different row counts return `null`. |
+
+## Change a column
+
+These write into the table you already have. The header text stays. A cell that is not a number stays as it is when the call expects a number. `replace` on a table is exact text in the data rows. `replace` on text is a different call, listed with the text methods.
+
+| Call | Result |
+| --- | --- |
+| `sheet.fill(column, text)` | Writes that text into the empty data cells. |
+| `sheet.rename(old, new)` | Changes a name in row 0. |
+| `sheet.replace(column, find, repl)` | Exact replacement in the data rows. |
+| `sheet.lower_col(column)` `sheet.upper_col` `sheet.trim_col` | ASCII case, or the surrounding spaces, in that column. |
+| `sheet.fill_down(column)` `sheet.fill_up(column)` | Copies the nearest text into empty data cells. |
+| `sheet.scale_col(column, factor)` | Multiplies each number. |
+| `sheet.add_col_num(column, amount)` | Adds to each number. |
+| `sheet.abs_col(column)` | The absolute value. |
+| `sheet.log_col(column)` `sheet.log10_col` `sheet.exp_col` `sheet.sqrt_col` | That function of each number. |
+| `sheet.pow_col(column, exponent)` | Each number raised to that exponent. |
+| `sheet.clip(column, low, high)` | Clamps each number. |
+| `sheet.round_col(column, digits)` | Rounds each number. `digits` is from 0 to 8. |
+
+## Add a column
+
+These add a column named `into`. The source columns stay as they were. The header of the new column is that name, and the numbers are written in the data rows.
+
+| Call | Result |
+| --- | --- |
+| `sheet.calc(left, op, right, into)` | `left op right`. `op` is `+`, `-`, `*`, or `/`. |
+| `sheet.coalesce(a, b, into)` | The first of the two cells that is not empty. |
+| `sheet.shift(column, by, into)` | A lag when `by` is positive, a lead when it is negative. |
+| `sheet.diff(column, into)` | The change from the previous number. |
+| `sheet.pct(column, into)` | That change divided by the previous number. |
+| `sheet.rolling_mean(column, n, into)` | The mean of a window of `n` ending on the current row. |
+| `sheet.rolling_sum(column, n, into)` | The sum of that window. |
+| `sheet.cumsum(column, into)` | The running sum. |
+| `sheet.cumprod(column, into)` `sheet.cummin` `sheet.cummax` | The running product, minimum, or maximum. |
+| `sheet.rank(column, into)` | Competition rank. The largest number is 1. |
+| `sheet.percent_rank(column, into)` | The percent rank. |
+| `sheet.dense_rank(column, into)` | Dense rank. |
+| `sheet.row_number(column, into)` | Starts at 1 for the smallest number. |
+| `sheet.zscore(column, into)` | Distance from the mean, in standard deviations. |
+| `sheet.minmax(column, into)` | A scale from 0 to 1. |
+| `sheet.bin(column, n, into)` | Equal-width bin numbers, starting at 0. |
+| `sheet.qcut(column, n, into)` | Equal-count bin numbers, starting at 0. |
+| `sheet.ntile(column, n, into)` | Tile numbers from `n` equal-count groups. |
+
+`examples/table_edit.strand` edits one cell and writes the sheet. `examples/csv.strand` prints a small grid.
 
 ## Queries
 
@@ -344,11 +437,26 @@ A source extension returns the file text. `open_ipynb` and `open_nb` return the 
 
 Encodings are `utf-8`, `utf-8-sig`, `utf-16`, `utf-16le`, `utf-16be`, `latin-1`, `windows-1252`, and `ascii`. With no encoding, a BOM wins and is not part of the text, so `write_text('wide.txt', 'Ada', 'utf-16le')` then `open_txt('wide.txt')` prints `Ada`. Otherwise the bytes are UTF-8, and invalid UTF-8 is read as Windows-1252. The variable is always UTF-8.
 
-Text (`open_txt`, `open_html`, `open_docx`, `open_pdf`, `open_zip_text`, `env`, `hostname`, `user_name`, `os_name`, `run`, and the path calls) has `len`, `slice`, `find`, `count`, `contains`, `starts`, `ends`, `lower`, `upper`, `trim`, `replace`, `replace_all`, `lines`, and `split`. Case changes are ASCII. `lines` and `split` return a one-column table. `text_join(sheet, separator)` builds text again. `html_text(markup)` returns a new variable with the tags removed. `sheet.lower()` is an error.
+Text from `open_txt`, `open_html`, `open_docx`, `open_pdf`, `open_zip_text`, `env`, `hostname`, `user_name`, `os_name`, `run`, and the path calls has these methods. Case changes are ASCII. `sheet.lower()` is an error. The column form is `lower_col`.
 
-Bytes from `open_bytes` stay raw. Use `bytes_find`, `bytes_slice`, `bytes_replace`, and `data.len`. `lower` and `lines` are for text.
+| Call | Result |
+| --- | --- |
+| `note.len()` | The number of bytes. |
+| `note.slice(start, length)` | New text from `start`, for `length` bytes. |
+| `note.find(needle)` | The byte index, or `-1`. |
+| `note.count(needle)` | How many times the needle appears. |
+| `note.contains(needle)` `note.starts` `note.ends` | `true` or `false`. |
+| `note.lower()` `note.upper()` `note.trim()` | New text. |
+| `note.replace(find, repl)` | New text, with the first match changed. |
+| `note.replace_all(find, repl)` | New text, with every match changed. |
+| `note.lines()` | A one-column table named `line`. |
+| `note.split(separator)` | A one-column table named `part`. |
+| `text_join(sheet, separator)` | Text built from a one-column table. |
+| `html_text(markup)` | New text with the tags removed. |
 
-Every grid is a table: `open_file`, the typed `open_csv`, `open_tsv`, `open_ini`, `open_json`, and `open_xlsx` calls, and every `query_` call. `csv` and `table` are the same module. `sheet[row, col] = text` writes a cell, and a number writes the numeric cell. Sums and column updates of 8192 or more cells use the thread pool.
+Bytes from `open_bytes` stay raw. `bytes_find(data, needle)` returns an index. `bytes_slice(data, start, length)` and `bytes_replace(data, find, repl)` return bytes. `data.len` is the size, because a zero byte inside those bytes ends `print`. `lower` and `lines` are for text.
+
+Every grid is a table: `open_file`, the typed `open_csv`, `open_tsv`, `open_ini`, `open_json`, and `open_xlsx` calls, and every `query_` call. `csv` and `table` are the same module. `sheet[row, col] = text` writes a cell, and a number writes the numeric cell.
 
 `open_ini` is columns `section`, `key`, and `value`, with those names in row 0. `write_ini` fails unless the table still has those three columns, and it skips that name row. `open_zip` and the other archive openers are columns `name` and `size`. `list_folder`, `list_files`, and `list_dirs` are `name` and `kind`. `list_env` is `name` and `value`. `find_files` is `path`. `lines` is `line`. `split` is `part`. `open_json` accepts a top-level array of flat objects, an array of arrays, or an array of values. Nested values stay text. `open_xlsx(path)` is the first sheet. `open_xlsx(path, 'Sheet1')` selects a name, ignoring letter case. A name that is not in the workbook opens the first sheet. Formulas, charts, and styling are dropped. A blank cell prints as `""` on the command line and as an empty cell in the IDE spreadsheet. `write_xlsx` writes the table you edited as one sheet named `Sheet1`.
 
@@ -358,7 +466,7 @@ Every grid is a table: `open_file`, the typed `open_csv`, `open_tsv`, `open_ini`
 
 ## Databases, warehouses, and cloud
 
-`query_sqlite(path, sql)` runs one SQL statement and returns a table. `print` draws that table as a spreadsheet in the IDE. The call is the database. A missing tool or a failed statement returns a one-column table named `error`. Short names are the same call: `query_sqlite3`, `query_pg`, `query_postgresql`, `query_mariadb`, `query_mssql`, `query_mssqlserver`, and `query_bq`.
+`query_sqlite(path, sql)` runs one SQL statement and returns a table. It uses the same sheet as any other table. The call is the database. A missing tool or a failed statement returns a one-column table named `error`. Short names are the same call: `query_sqlite3`, `query_pg`, `query_postgresql`, `query_mariadb`, `query_mssql`, `query_mssqlserver`, and `query_bq`.
 
 | Call | Target | How it connects |
 | --- | --- | --- |
@@ -379,6 +487,22 @@ One call is one statement. `examples/query_shop.strand` builds a SQLite file and
 `cloud_s3`, `cloud_gcs`, and `cloud_azure` use the `aws`, `gcloud`, and `az` commands that are already logged in. `list` can take a prefix. An Azure object name is `container/blob`. `get` returns the object text. `put` and `delete` return the command output. `examples/cloud.strand` prints one call of each.
 
 File, query, HTTP, and cloud calls are not inside `parallel for` or a `gpu` function. Read a file or a query result first, then scan the array or the table on the thread pool.
+
+## Numeric arrays
+
+`data` is a module of numeric arrays, not a table. These are the calls. The Systems tab is where `parallel for` uses them.
+
+| Call | Result |
+| --- | --- |
+| `data.int(count)` | A pointer to `count` zeroed whole numbers. `data.i64` is the same call. |
+| `data.float(count)` | A pointer to `count` zeroed floats. `data.f64` is the same call. |
+| `data.f32(count)` | A pointer to `count` zeroed `f32` values, the size a GPU buffer uses. |
+| `data.bytes(count)` | `count` bytes. The result is text, so a zero byte ends `print`. |
+| `data.len(array)` | The count stored in front of a `data.int`, `data.float`, `data.f32`, or `data.bytes` array. |
+| `data.sum(array)` | The sum of a `*int`, `*float`, or `*f32`. Call it after a parallel loop. |
+| `data.free(array)` | Releases that array. It does not release `alloc`. |
+
+A negative count, or an allocation the system cannot make, returns `null`.
 
 <!-- tab: Systems -->
 

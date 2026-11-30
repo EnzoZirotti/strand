@@ -187,7 +187,8 @@
   .cell-out:empty { display: none; }
   .cell-out-text { margin: 0; padding: 8px 10px; white-space: pre-wrap; color: #d7eee2; font: 13px/1.45 "Cascadia Code", Consolas, monospace; }
   .cell-out .sheet-block { height: 420px; max-height: 420px; border-top: 0; }
-  .cell-out .sheet-body { overflow: scroll; overscroll-behavior: contain; }
+  .cell-out .sheet-body { overflow-x: hidden; overflow-y: scroll; overscroll-behavior: contain; }
+  .cell-out .sheet-x { overflow-x: scroll; }
   .cell-out .sheet-body::-webkit-scrollbar { width: 12px; height: 12px; }
   .cell-out .sheet-body::-webkit-scrollbar-thumb { background: #7f978c; border-radius: 6px; }
   .cell-out .sheet-body::-webkit-scrollbar-track { background: #e7f2eb; }
@@ -318,10 +319,26 @@
     min-width: 0;
     display: grid;
     grid-template-columns: 52px minmax(0, 1fr);
-    grid-template-rows: auto minmax(0, 1fr);
+    grid-template-rows: auto auto minmax(0, 1fr);
     background: white;
     font: 13px/28px "Segoe UI", sans-serif;
   }
+  .sheet-x, .sheet-x-corner {
+    height: 16px;
+    box-sizing: border-box;
+    background: #e7f2eb;
+    border-bottom: 1px solid #c5d6cc;
+  }
+  .sheet-x {
+    min-width: 0;
+    overflow-x: auto;
+    overflow-y: hidden;
+    scrollbar-color: #7f978c #e7f2eb;
+  }
+  .sheet-x-inner { height: 1px; }
+  .sheet-x::-webkit-scrollbar { height: 12px; }
+  .sheet-x::-webkit-scrollbar-thumb { background: #7f978c; border-radius: 6px; }
+  .sheet-x::-webkit-scrollbar-track { background: #e7f2eb; }
   .sheet-corner { background: #eef3f0; border-right: 1px solid #d7e3dc; }
   .sheet-h, .sheet-n, .sheet-line, .sheet-line > span, table.sheet tr, table.sheet td {
     box-sizing: border-box;
@@ -360,7 +377,7 @@
     font-weight: 650;
   }
   .sheet-line.head > span { background: #f3faf6; font-weight: 650; }
-  .sheet-body { min-width: 0; min-height: 0; overflow: auto; outline: none; }
+  .sheet-body { min-width: 0; min-height: 0; overflow-x: hidden; overflow-y: auto; outline: none; }
   .sheet-body:focus-visible { outline: 2px solid var(--green); outline-offset: -2px; }
   table.sheet {
     width: max-content;
@@ -537,6 +554,7 @@ strand-nav</pre>
         <button type="button" class="act" id="emit">Emit C</button>
         <button type="button" class="act" id="build">Build</button>
         <button type="button" class="act primary" id="run">Run</button>
+        <button type="button" class="act" id="restart" hidden>Restart</button>
         <button type="button" class="act" data-page="learn">Guide</button>
       </div>
       <div class="workspace">
@@ -611,7 +629,7 @@ const MODULES = {
 };
 let completeItems = [];
 let completeIndex = 0;
-const state = { page: "home", status: null, projects: [], examples: [], project: null, file: "main.strand", dirty: false, problems: [], busy: false, docs: "", docTabs: [], docTab: 0 };
+const state = { page: "home", status: null, projects: [], examples: [], project: null, file: "main.strand", dirty: false, problems: [], busy: false, docs: "", docTabs: [], docTab: 0, notebookRan: new Set(), notebookShown: {}, notebookHidden: new Set() };
 const input = document.getElementById("src");
 const hl = document.getElementById("hl");
 const gutter = document.getElementById("gutter");
@@ -1644,6 +1662,15 @@ function mountSheet(rows) {
   }
   const grid = document.createElement("div");
   grid.className = "sheet-grid";
+  const xCorner = document.createElement("div");
+  xCorner.className = "sheet-x-corner";
+  const xPane = document.createElement("div");
+  xPane.className = "sheet-x";
+  xPane.setAttribute("aria-label", "Scroll columns");
+  const xInner = document.createElement("div");
+  xInner.className = "sheet-x-inner";
+  xInner.style.width = `${widths.reduce((sum, width) => sum + width, 0)}px`;
+  xPane.append(xInner);
   const corner = document.createElement("div");
   corner.className = "sheet-corner";
   corner.innerHTML = `<div class="sheet-h"></div><div class="sheet-n">1</div>`;
@@ -1681,15 +1708,20 @@ function mountSheet(rows) {
     bodyRows.push("</tr>");
   }
   body.innerHTML = `<table class="sheet"><tbody>${bodyRows.join("")}</tbody></table>`;
-  grid.append(corner, colsPane, rowPane, body);
+  grid.append(xCorner, xPane, corner, colsPane, rowPane, body);
   block.append(bar, grid);
   let selected = null;
+  let syncing = false;
   function sync() {
-    colsPane.style.width = `${body.clientWidth}px`;
+    if (syncing) return;
+    syncing = true;
+    const width = body.clientWidth;
+    colsPane.style.width = `${width}px`;
+    xPane.style.width = `${width}px`;
     colsPane.scrollLeft = body.scrollLeft;
+    xPane.scrollLeft = body.scrollLeft;
     rowPane.scrollTop = body.scrollTop;
-    const barHeight = body.offsetHeight - body.clientHeight;
-    rowPane.style.paddingBottom = `${Math.max(0, barHeight)}px`;
+    syncing = false;
   }
   function selectCell(r, c, focus) {
     if (r < 0 || c < 0 || r >= rows.length || c >= cols) return;
@@ -1719,6 +1751,13 @@ function mountSheet(rows) {
     selectCell(Number(cell.dataset.r), Number(cell.dataset.c), true);
   });
   body.addEventListener("scroll", sync);
+  xPane.addEventListener("scroll", () => {
+    if (syncing) return;
+    syncing = true;
+    body.scrollLeft = xPane.scrollLeft;
+    colsPane.scrollLeft = xPane.scrollLeft;
+    syncing = false;
+  });
   body.addEventListener("wheel", (event) => {
     const down = body.scrollHeight - body.clientHeight;
     const across = body.scrollWidth - body.clientWidth;
@@ -1779,17 +1818,73 @@ function showOutput(text) {
 
 function setBusy(busy, label) {
   state.busy = busy;
-  for (const id of ["check", "emit", "build", "run"]) document.getElementById(id).disabled = busy;
+  for (const id of ["check", "emit", "build", "run", "restart"]) document.getElementById(id).disabled = busy;
   if (busy) document.getElementById("activity").textContent = (label || "Running") + "…";
 }
 
 function cellMark(index, mode) {
+  if (!state.notebookRan) state.notebookRan = new Set();
+  if (mode === "done") state.notebookRan.add(index);
+  else if (mode === "idle") state.notebookRan.delete(index);
   const mark = document.querySelector(`.cell-mark[data-mark="${index}"]`);
   if (!mark) return;
   mark.classList.toggle("spinning", mode === "spin");
   mark.classList.toggle("done", mode === "done");
   if (mode === "done") mark.setAttribute("aria-label", "Ran");
-  else mark.removeAttribute("aria-label");
+  else if (mode !== "spin") mark.removeAttribute("aria-label");
+}
+
+function paintNotebookMarks() {
+  if (!state.notebookRan) state.notebookRan = new Set();
+  document.querySelectorAll(".cell-mark").forEach(mark => {
+    const index = Number(mark.dataset.mark);
+    const done = state.notebookRan.has(index);
+    mark.classList.remove("spinning");
+    mark.classList.toggle("done", done);
+    if (done) mark.setAttribute("aria-label", "Ran");
+    else mark.removeAttribute("aria-label");
+  });
+}
+
+function resetNotebookSession() {
+  state.notebookRan = new Set();
+  state.notebookShown = {};
+  state.notebookHidden = new Set();
+}
+
+function displayButton(index) {
+  return document.querySelector(`.cell-display[data-display="${index}"]`);
+}
+
+function hideCellOutput(index) {
+  if (!state.notebookHidden) state.notebookHidden = new Set();
+  state.notebookHidden.add(index);
+  const el = document.querySelector(`.cell-out[data-out="${index}"]`);
+  if (el) el.replaceChildren();
+  const button = displayButton(index);
+  if (button) button.textContent = "Show";
+}
+
+function showCellOutput(index) {
+  if (state.notebookHidden) state.notebookHidden.delete(index);
+  const el = document.querySelector(`.cell-out[data-out="${index}"]`);
+  const saved = state.notebookShown && state.notebookShown[index];
+  if (el) showIn(el, saved || "", "cell-out-text");
+  const button = displayButton(index);
+  if (button) button.textContent = "Hide";
+}
+
+function toggleCellOutput(index) {
+  if (state.notebookHidden && state.notebookHidden.has(index)) showCellOutput(index);
+  else hideCellOutput(index);
+}
+
+function restartNotebook() {
+  resetNotebookSession();
+  document.querySelectorAll(".cell-out").forEach(el => el.replaceChildren());
+  document.getElementById("output").replaceChildren();
+  paintNotebookMarks();
+  document.getElementById("activity").textContent = "Restarted";
 }
 
 function showDeviceNote() {
@@ -1996,6 +2091,7 @@ async function openProject(name, file) {
   input.value = fileData.source || "";
   state.dirty = false;
   state.problems = [];
+  resetNotebookSession();
   showDeviceNote();
   document.getElementById("ide-welcome").hidden = true;
   document.getElementById("ide-app").hidden = false;
@@ -2030,6 +2126,7 @@ async function switchFile(file) {
   input.value = data.source || "";
   state.dirty = false;
   state.problems = [];
+  resetNotebookSession();
   renderTree();
   paint();
   updateCursor();
@@ -2075,6 +2172,7 @@ function showEditorMode() {
   const notebook = notebookFile();
   document.getElementById("editor-pane").hidden = notebook;
   document.getElementById("notebook").hidden = !notebook;
+  document.getElementById("restart").hidden = !notebook;
   if (notebook) renderNotebook();
 }
 
@@ -2106,6 +2204,13 @@ function renderNotebook() {
       run.textContent = "Run";
       run.addEventListener("click", () => runNotebook(index));
       bar.appendChild(run);
+      const hide = document.createElement("button");
+      hide.type = "button";
+      hide.className = "act cell-display";
+      hide.dataset.display = String(index);
+      hide.textContent = state.notebookHidden && state.notebookHidden.has(index) ? "Show" : "Hide";
+      hide.addEventListener("click", () => toggleCellOutput(index));
+      bar.appendChild(hide);
     }
     const area = document.createElement("textarea");
     area.value = cell.text;
@@ -2147,6 +2252,10 @@ function renderNotebook() {
     out.dataset.out = String(index);
     block.append(bar, code || area, out);
     host.appendChild(block);
+    if (!cell.md && state.notebookRan && state.notebookRan.has(index)) cellMark(index, "done");
+    const saved = state.notebookShown && state.notebookShown[index];
+    const hidden = state.notebookHidden && state.notebookHidden.has(index);
+    if (saved && !hidden) showIn(out, saved, "cell-out-text");
   });
   const tools = document.createElement("div");
   tools.className = "cell-tools";
@@ -2175,37 +2284,46 @@ function addNotebookCell(md) {
 async function runNotebook(through) {
   if (!state.project || state.busy) return;
   input.value = serializeNotebook(state.cells || parseNotebook(input.value));
-  const spinning = (state.cells || []).flatMap((cell, index) => !cell.md && (through == null || index >= through) ? [index] : []);
-  spinning.forEach(index => cellMark(index, index === through || through == null ? "spin" : "idle"));
+  const ran = [...(state.notebookRan || [])];
+  const targets = through == null
+    ? (state.cells || []).flatMap((cell, index) => !cell.md ? [index] : [])
+    : [through];
+  targets.forEach(index => cellMark(index, "spin"));
   setBusy(true);
   let data;
   try {
     data = await api(`/api/projects/${encodeURIComponent(state.project.name)}/run`, {
       method: "POST",
       headers: { "Content-Type": "application/json" },
-      body: JSON.stringify({ file: state.file, source: input.value, cell: through == null ? "all" : String(through) })
+      body: JSON.stringify({ file: state.file, source: input.value, cell: through == null ? "all" : String(through), ran })
     });
   } finally {
     setBusy(false);
-    document.querySelectorAll(".cell-mark.spinning").forEach(mark => mark.classList.remove("spinning"));
   }
   if (data && data.ok && !data.timed_out) {
     for (const cell of data.cells || []) {
       if (!cell.error) cellMark(Number(cell.index), "done");
     }
+  } else if (data) {
+    for (const cell of data.cells || []) {
+      if (cell.error) cellMark(Number(cell.index), "idle");
+    }
   }
+  paintNotebookMarks();
   state.dirty = false;
   document.getElementById("dirty").hidden = true;
-  const start = through == null ? 0 : through;
-  document.querySelectorAll(".cell-out").forEach(el => {
-    if (Number(el.dataset.out) >= start) el.textContent = "";
-  });
+  if (!state.notebookShown) state.notebookShown = {};
   const shown = [];
   for (const cell of data.cells || []) {
+    if (through != null && cell.index !== through && !cell.error) continue;
     const el = document.querySelector(`.cell-out[data-out="${cell.index}"]`);
     if (!el) continue;
     let text = cell.error || "";
     if (cell.output) text += (text && !text.endsWith("\n") ? "\n" : "") + cell.output;
+    state.notebookShown[cell.index] = text;
+    if (state.notebookHidden) state.notebookHidden.delete(cell.index);
+    const button = displayButton(cell.index);
+    if (button) button.textContent = "Hide";
     showIn(el, text, "cell-out-text");
     if (text.trim()) shown.push(text.trimEnd());
   }
@@ -2496,6 +2614,7 @@ document.getElementById("check").addEventListener("click", check);
 document.getElementById("emit").addEventListener("click", () => build(false));
 document.getElementById("build").addEventListener("click", () => build(true));
 document.getElementById("run").addEventListener("click", run);
+document.getElementById("restart").addEventListener("click", restartNotebook);
 document.getElementById("problems").addEventListener("click", (event) => {
   const button = event.target.closest("button");
   if (!button) return;

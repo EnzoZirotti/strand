@@ -248,7 +248,7 @@ fn blurb(name: &str) -> &'static str {
         "control.strand" => "while and if. Prints 45.",
         "files.strand" => "Write note.txt with file.open and read it back.",
         "text.strand" => "open_txt reads a whole text file and write_text replaces it.",
-        "notes.snb" => "A notebook. A cell shows the expression on its last line. An assignment shows nothing.",
+        "notes.snb" => "A notebook. A cell runs with the cells already run, and skips the rest. Restart clears them.",
         "csv.strand" => "Opens a csv with open_file. The IDE shows it as a sheet.",
         "frame.strand" => "Filter, group, join, and summarize a table by column name.",
         "science.strand" => "Reshape, window, rank, and summarize a table.",
@@ -803,14 +803,19 @@ fn parse_notebook(text: &str) -> Vec<NbCell> {
     cells
 }
 
-fn join_notebook(cells: &[NbCell], through: usize) -> (String, Vec<(usize, usize)>) {
+fn join_notebook(cells: &[NbCell], include: &[usize]) -> (String, Vec<(usize, usize)>) {
+    let mut wanted: Vec<usize> = include
+        .iter()
+        .copied()
+        .filter(|index| cells.get(*index).is_some_and(|cell| !cell.markdown))
+        .collect();
+    wanted.sort_unstable();
+    wanted.dedup();
     let mut program = String::new();
     let mut spans = Vec::new();
     let mut line = 1usize;
-    for (index, cell) in cells.iter().enumerate() {
-        if index > through || cell.markdown {
-            continue;
-        }
+    for index in wanted {
+        let cell = &cells[index];
         program.push_str(&format!("print('@@strand-cell-{}@@')\n", spans.len()));
         line += 1;
         spans.push((index, line));
@@ -888,7 +893,7 @@ fn run_project(name: &str, body: &str) -> Reply {
     if valid_notebook(&file) {
         let source = json_string_field(body, "source").unwrap_or_default();
         let cell = json_string_field(body, "cell").unwrap_or_else(|| "all".into());
-        return run_notebook(&dir, &file, &source, &cell);
+        return run_notebook(&dir, &file, &source, &cell, body);
     }
     if valid_source(&file) {
         let source = json_string_field(body, "source").unwrap_or_default();
@@ -938,7 +943,7 @@ fn run_source(dir: &Path, file: &str, source: &str) -> Reply {
     json_ok(run_exe(&exe, dir))
 }
 
-fn run_notebook(dir: &Path, file: &str, source: &str, cell: &str) -> Reply {
+fn run_notebook(dir: &Path, file: &str, source: &str, cell: &str, body: &str) -> Reply {
     let path = dir.join(file);
     if source.len() > 1_000_000 {
         return json_err(400, "file is too large");
@@ -947,15 +952,19 @@ fn run_notebook(dir: &Path, file: &str, source: &str, cell: &str) -> Reply {
         return json_err(500, "could not save the file");
     }
     let cells = parse_notebook(source);
-    let through = if cell == "all" {
-        cells.len().saturating_sub(1)
+    let include = if cell == "all" {
+        (0..cells.len()).collect::<Vec<_>>()
     } else {
         match cell.parse::<usize>() {
-            Ok(index) if index < cells.len() => index,
+            Ok(index) if index < cells.len() && !cells[index].markdown => {
+                let mut include = json_usize_array(body, "ran");
+                include.push(index);
+                include
+            }
             _ => return json_err(400, "no such cell"),
         }
     };
-    let (program, spans) = join_notebook(&cells, through);
+    let (program, spans) = join_notebook(&cells, &include);
     if spans.is_empty() {
         return json_ok(
             r#"{"ok":true,"code":0,"cells":[],"stderr":"","timed_out":false}"#.to_string(),
@@ -1303,6 +1312,24 @@ fn json_string_field(body: &str, key: &str) -> Option<String> {
     None
 }
 
+fn json_usize_array(body: &str, key: &str) -> Vec<usize> {
+    let pattern = format!("\"{key}\"");
+    let Some(pos) = body.find(&pattern) else {
+        return Vec::new();
+    };
+    let after = &body[pos + pattern.len()..];
+    let Some(start) = after.find('[') else {
+        return Vec::new();
+    };
+    let Some(end) = after[start..].find(']') else {
+        return Vec::new();
+    };
+    after[start + 1..start + end]
+        .split(',')
+        .filter_map(|part| part.trim().parse().ok())
+        .collect()
+}
+
 fn json_bool_field(body: &str, key: &str) -> Option<bool> {
     let pattern = format!("\"{key}\"");
     let mut start = 0;
@@ -1480,7 +1507,7 @@ mod tests {
         let cells = parse_notebook(text);
         assert_eq!(cells.len(), 3);
         assert!(cells[1].markdown);
-        let (program, spans) = join_notebook(&cells, 2);
+        let (program, spans) = join_notebook(&cells, &[0, 2]);
         assert_eq!(spans, vec![(0, 2), (2, 5)]);
         assert!(program.contains("print('@@strand-cell-0@@')"));
         assert!(program.contains("x = x + 1"));
@@ -1512,7 +1539,13 @@ mod tests {
         assert_eq!(strandc::notebook_cell("print(df)"), "print(df)");
         assert_eq!(strandc::notebook_cell("df.free()"), "df.free()");
         let text = "%%\ndf = open_file(r'C:\\Users\\ada\\book.xlsx')\n\n%%\ndf\n";
-        let (program, _) = join_notebook(&parse_notebook(text), 1);
+        let (program, _) = join_notebook(&parse_notebook(text), &[0, 1]);
+        let skipped = "%%\na = 1\n\n%%\nb = 2\n\n%%\nc = a\n";
+        let (picked, picked_spans) = join_notebook(&parse_notebook(skipped), &[0, 2]);
+        assert_eq!(picked_spans.iter().map(|span| span.0).collect::<Vec<_>>(), vec![0, 2]);
+        assert!(picked.contains("a = 1"));
+        assert!(picked.contains("c = a"));
+        assert!(!picked.contains("b = 2"));
         let first = program.find("@@strand-cell-0@@").unwrap();
         let second = program.find("@@strand-cell-1@@").unwrap();
         let shown = program.find("print(df)").unwrap();

@@ -1,6 +1,6 @@
 # Strand
 
-Strand is a small systems language. A `.strand` file is one program. A `.snb` file is a notebook: `%%` starts a code cell, and running a cell compiles every code cell above it as well.
+Strand is a small systems language. A `.strand` file is one program. A `.snb` file is a notebook: `%%` starts a code cell. Running a cell includes the cells already run, and skips the ones that have not. Restart clears that session.
 
 The language guide is [docs/language.md](docs/language.md).
 
