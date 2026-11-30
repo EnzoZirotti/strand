@@ -248,7 +248,7 @@ fn blurb(name: &str) -> &'static str {
         "control.strand" => "while and if. Prints 45.",
         "files.strand" => "Write note.txt with file.open and read it back.",
         "text.strand" => "open_txt reads a whole text file and write_text replaces it.",
-        "notes.snb" => "A notebook. Each cell shows its table as a scrollable sheet.",
+        "notes.snb" => "A notebook. A cell shows the expression on its last line. An assignment shows nothing.",
         "csv.strand" => "Opens a csv with open_file. The IDE shows it as a sheet.",
         "frame.strand" => "Filter, group, join, and summarize a table by column name.",
         "science.strand" => "Reshape, window, rank, and summarize a table.",
@@ -814,7 +814,7 @@ fn join_notebook(cells: &[NbCell], through: usize) -> (String, Vec<(usize, usize
         program.push_str(&format!("print('@@strand-cell-{}@@')\n", spans.len()));
         line += 1;
         spans.push((index, line));
-        let body = shown_source(&cell.body);
+        let body = strandc::notebook_cell(&cell.body);
         if !body.is_empty() {
             program.push_str(&body);
             if !body.ends_with('\n') {
@@ -1489,5 +1489,36 @@ mod tests {
         assert!(valid_project_file("main.strand"));
         assert!(valid_example("gpu.strand"));
         assert!(!valid_example("../gpu.strand"));
+    }
+
+    #[test]
+    fn notebook_shows_the_last_expression_and_not_the_assignment() {
+        let assign = "df = open_file(r\"C:\\Users\\zirot\\New folder\\bad_employee_data.xlsx\")";
+        assert_eq!(strandc::notebook_cell(assign), assign);
+        assert_eq!(strandc::notebook_cell("df"), "print(df)");
+        assert_eq!(strandc::notebook_cell("df // the table"), "print(df) // the table");
+        assert_eq!(
+            strandc::notebook_cell("df['employee_id']"),
+            "print(df['employee_id'])"
+        );
+        assert_eq!(
+            strandc::notebook_cell("df = open_file('a.xlsx')\ndf"),
+            "df = open_file('a.xlsx')\nprint(df)"
+        );
+        assert_eq!(
+            strandc::notebook_cell("print('loading')\ndf"),
+            "print('loading')\nprint(df)"
+        );
+        assert_eq!(strandc::notebook_cell("print(df)"), "print(df)");
+        assert_eq!(strandc::notebook_cell("df.free()"), "df.free()");
+        let text = "%%\ndf = open_file(r'C:\\Users\\ada\\book.xlsx')\n\n%%\ndf\n";
+        let (program, _) = join_notebook(&parse_notebook(text), 1);
+        let first = program.find("@@strand-cell-0@@").unwrap();
+        let second = program.find("@@strand-cell-1@@").unwrap();
+        let shown = program.find("print(df)").unwrap();
+        assert!(first < second);
+        assert!(program[first..second].contains("df = open_file"));
+        assert!(!program[first..second].contains("print(df)"));
+        assert!(shown > second);
     }
 }

@@ -161,14 +161,20 @@
   .tree form { display: flex; gap: 4px; margin-top: auto; }
   .tree input { min-width: 0; flex: 1; background: #14221c; color: #d7eee2; border-color: #345444; }
   .stage { min-width: 0; min-height: 0; display: grid; }
-  .spin {
-    width: 14px; height: 14px; flex: 0 0 auto; border: 2px solid #345444; border-top-color: #3dbe78;
+  .cell-mark {
+    width: 14px; height: 14px; flex: 0 0 auto; box-sizing: border-box;
+  }
+  .cell-mark.spinning {
+    border: 2px solid #345444; border-top-color: #3dbe78;
     border-radius: 50%; animation: spin 0.7s linear infinite;
   }
-  .cell-spin { display: block; }
-  .cell-spin[hidden] { display: block; visibility: hidden; }
+  .cell-mark.done { border-radius: 50%; background: #3dbe78; position: relative; }
+  .cell-mark.done::after {
+    content: ""; position: absolute; left: 4px; top: 2px; width: 3px; height: 6px;
+    border: solid #fff; border-width: 0 2px 2px 0; transform: rotate(45deg);
+  }
   @keyframes spin { to { transform: rotate(360deg); } }
-  @media (prefers-reduced-motion: reduce) { .spin { animation: none; border-top-color: #3dbe78; } }
+  @media (prefers-reduced-motion: reduce) { .cell-mark.spinning { animation: none; border-top-color: #3dbe78; } }
   .editor { display: grid; grid-template-columns: 56px minmax(0, 1fr); min-height: 0; min-width: 0; background: var(--editor); }
   .editor[hidden] { display: none; }
   .notebook { overflow: auto; padding: 16px 18px 28px; background: #101814; display: flex; flex-direction: column; gap: 12px; }
@@ -1743,6 +1749,10 @@ function mountSheet(rows) {
 }
 
 function showIn(el, text, textClass) {
+  if (!text || !text.trim()) {
+    el.replaceChildren();
+    return;
+  }
   const blocks = outputBlocks(text || "");
   const sheets = blocks.filter(block => block.kind === "sheet");
   el.replaceChildren();
@@ -1773,9 +1783,13 @@ function setBusy(busy, label) {
   if (busy) document.getElementById("activity").textContent = (label || "Running") + "…";
 }
 
-function cellSpinner(index, on) {
-  const spin = document.querySelector(`.cell-spin[data-spin="${index}"]`);
-  if (spin) spin.hidden = !on;
+function cellMark(index, mode) {
+  const mark = document.querySelector(`.cell-mark[data-mark="${index}"]`);
+  if (!mark) return;
+  mark.classList.toggle("spinning", mode === "spin");
+  mark.classList.toggle("done", mode === "done");
+  if (mode === "done") mark.setAttribute("aria-label", "Ran");
+  else mark.removeAttribute("aria-label");
 }
 
 function showDeviceNote() {
@@ -2077,11 +2091,10 @@ function renderNotebook() {
     const bar = document.createElement("div");
     bar.className = "cell-bar";
     if (!cell.md) {
-      const spin = document.createElement("span");
-      spin.className = "spin cell-spin";
-      spin.dataset.spin = String(index);
-      spin.hidden = true;
-      bar.appendChild(spin);
+      const mark = document.createElement("span");
+      mark.className = "cell-mark";
+      mark.dataset.mark = String(index);
+      bar.appendChild(mark);
     }
     const label = document.createElement("span");
     label.textContent = cell.md ? "Note" : "Cell " + codeNumber;
@@ -2114,6 +2127,7 @@ function renderNotebook() {
       input.value = serializeNotebook(state.cells);
       state.dirty = true;
       document.getElementById("dirty").hidden = false;
+      cellMark(index, "idle");
       if (!cell.md) suggest(area);
     });
     area.addEventListener("keydown", (event) => {
@@ -2161,8 +2175,8 @@ function addNotebookCell(md) {
 async function runNotebook(through) {
   if (!state.project || state.busy) return;
   input.value = serializeNotebook(state.cells || parseNotebook(input.value));
-  const spinning = (state.cells || []).flatMap((cell, index) => !cell.md && (through == null || index === through) ? [index] : []);
-  spinning.forEach(index => cellSpinner(index, true));
+  const spinning = (state.cells || []).flatMap((cell, index) => !cell.md && (through == null || index >= through) ? [index] : []);
+  spinning.forEach(index => cellMark(index, index === through || through == null ? "spin" : "idle"));
   setBusy(true);
   let data;
   try {
@@ -2173,7 +2187,12 @@ async function runNotebook(through) {
     });
   } finally {
     setBusy(false);
-    document.querySelectorAll(".cell-spin").forEach(spin => { spin.hidden = true; });
+    document.querySelectorAll(".cell-mark.spinning").forEach(mark => mark.classList.remove("spinning"));
+  }
+  if (data && data.ok && !data.timed_out) {
+    for (const cell of data.cells || []) {
+      if (!cell.error) cellMark(Number(cell.index), "done");
+    }
   }
   state.dirty = false;
   document.getElementById("dirty").hidden = true;

@@ -3,7 +3,13 @@ write_text('scores.csv', 'name,score\nada,10\nbea,20\n')
 sheet = open_file('scores.csv')
 
 %%
+sheet
+
+%%
 names = sheet['name']
 
+%%
+names
+
 %% md
-Each cell shows the table named on its last line as a scrollable sheet. A column is sheet['name']. A full Windows path is open_file(r'C:\Users\ada\book.xlsx').
+An assignment stores a value and shows nothing. The next cell shows it by naming it. A column cell is names, after names = sheet['name']. A full Windows path is open_file(r'C:\Users\ada\book.xlsx').

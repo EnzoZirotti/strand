@@ -31,6 +31,206 @@ pub fn inspect(src: &str) -> Result<ProgramInfo> {
     })
 }
 
+/// A notebook cell shows its last expression. An assignment, and a call that
+/// returns nothing, stay as they were written.
+pub fn notebook_cell(src: &str) -> String {
+    let Ok(tokens) = lexer::lex(src) else {
+        return src.to_string();
+    };
+    let Ok(program) = parser::parse(&tokens) else {
+        return src.to_string();
+    };
+    let Some(body) = program.items.iter().find_map(|item| match item {
+        ast::Item::Function { name, body, .. } if name == "main" => Some(body),
+        _ => None,
+    }) else {
+        return src.to_string();
+    };
+    let Some(stmt) = body.last() else {
+        return src.to_string();
+    };
+    let ast::StmtKind::Expr(expr) = &stmt.kind else {
+        return src.to_string();
+    };
+    if !expr_is_shown(expr) {
+        return src.to_string();
+    }
+    let start = byte_at(src, stmt.span.line, stmt.span.col);
+    if start > src.len() {
+        return src.to_string();
+    }
+    let end = stmt_end(src, start);
+    if end < start {
+        return src.to_string();
+    }
+    let expr = src[start..end].trim_end();
+    let gap = if src[end..].starts_with("//") || src[end..].starts_with("/*") {
+        " "
+    } else {
+        ""
+    };
+    let mut out = String::new();
+    out.push_str(&src[..start]);
+    out.push_str("print(");
+    out.push_str(expr);
+    out.push(')');
+    out.push_str(gap);
+    out.push_str(&src[end..]);
+    out
+}
+
+fn expr_is_shown(expr: &ast::Expr) -> bool {
+    match &expr.kind {
+        ast::ExprKind::Call { name, .. } => name != "print" && !call_returns_void(name),
+        ast::ExprKind::Spawn { .. } => true,
+        _ => true,
+    }
+}
+
+fn call_returns_void(name: &str) -> bool {
+    matches!(
+        name,
+        "free"
+            | "value_free"
+            | "csv_free"
+            | "data_free"
+            | "close"
+            | "join"
+            | "csv_add_row"
+            | "csv_add_col"
+            | "csv_clear"
+            | "csv_drop_row"
+            | "csv_drop_col"
+            | "csv_set"
+            | "csv_set_num"
+            | "csv_fill"
+            | "csv_rename"
+            | "csv_calc"
+            | "csv_cumsum"
+            | "csv_rank"
+            | "csv_clip"
+            | "csv_round_col"
+            | "csv_pow_col"
+            | "csv_abs_col"
+            | "csv_scale_col"
+            | "csv_add_col_num"
+            | "csv_bin"
+            | "csv_qcut"
+            | "csv_ntile"
+            | "csv_replace"
+            | "csv_lower_col"
+            | "csv_upper_col"
+            | "csv_trim_col"
+            | "csv_fill_down"
+            | "csv_fill_up"
+            | "csv_log_col"
+            | "csv_log10_col"
+            | "csv_exp_col"
+            | "csv_sqrt_col"
+            | "csv_shift"
+            | "csv_rolling_mean"
+            | "csv_rolling_sum"
+            | "csv_diff"
+            | "csv_pct"
+            | "csv_zscore"
+            | "csv_minmax"
+            | "csv_percent_rank"
+            | "csv_dense_rank"
+            | "csv_row_number"
+            | "csv_cumprod"
+            | "csv_cummin"
+            | "csv_cummax"
+            | "csv_coalesce"
+            | "atomic_store"
+    )
+}
+
+fn byte_at(src: &str, line: u32, col: u32) -> usize {
+    let mut current_line = 1u32;
+    let mut current_col = 1u32;
+    for (index, byte) in src.bytes().enumerate() {
+        if current_line == line && current_col == col {
+            return index;
+        }
+        if byte == b'\n' {
+            current_line += 1;
+            current_col = 1;
+        } else {
+            current_col += 1;
+        }
+    }
+    src.len()
+}
+
+fn stmt_end(src: &str, start: usize) -> usize {
+    let bytes = src.as_bytes();
+    let mut i = start;
+    let mut paren = 0i32;
+    let mut bracket = 0i32;
+    let mut brace = 0i32;
+    while i < bytes.len() {
+        if bytes[i] == b'/' && i + 1 < bytes.len() && bytes[i + 1] == b'/' {
+            if paren == 0 && bracket == 0 && brace == 0 {
+                return i;
+            }
+            while i < bytes.len() && bytes[i] != b'\n' {
+                i += 1;
+            }
+            continue;
+        }
+        if bytes[i] == b'/' && i + 1 < bytes.len() && bytes[i + 1] == b'*' {
+            if paren == 0 && bracket == 0 && brace == 0 {
+                return i;
+            }
+            i += 2;
+            while i + 1 < bytes.len() && !(bytes[i] == b'*' && bytes[i + 1] == b'/') {
+                i += 1;
+            }
+            i = (i + 2).min(bytes.len());
+            continue;
+        }
+        if bytes[i] == b'\'' || bytes[i] == b'"' || (matches!(bytes[i], b'r' | b'R') && i + 1 < bytes.len() && matches!(bytes[i + 1], b'\'' | b'"') && (i == 0 || !(bytes[i - 1].is_ascii_alphanumeric() || bytes[i - 1] == b'_'))) {
+            let quote = if bytes[i] == b'r' || bytes[i] == b'R' {
+                i += 1;
+                bytes[i]
+            } else {
+                bytes[i]
+            };
+            let raw = i > start && (bytes[i - 1] == b'r' || bytes[i - 1] == b'R');
+            i += 1;
+            while i < bytes.len() && bytes[i] != quote && bytes[i] != b'\n' {
+                if !raw && bytes[i] == b'\\' {
+                    i += 1;
+                    if i < bytes.len() && bytes[i] == b'x' {
+                        i += 2;
+                    }
+                }
+                if i < bytes.len() {
+                    i += 1;
+                }
+            }
+            if i < bytes.len() && bytes[i] == quote {
+                i += 1;
+            }
+            continue;
+        }
+        if (bytes[i] == b'\n' || bytes[i] == b';') && paren == 0 && bracket == 0 && brace == 0 {
+            return i;
+        }
+        match bytes[i] {
+            b'(' => paren += 1,
+            b')' => paren -= 1,
+            b'[' => bracket += 1,
+            b']' => bracket -= 1,
+            b'{' => brace += 1,
+            b'}' => brace -= 1,
+            _ => {}
+        }
+        i += 1;
+    }
+    i
+}
+
 pub fn emit(program: &ir::Program, header: &str) -> codegen::Emitted {
     codegen::emit(program, header)
 }
