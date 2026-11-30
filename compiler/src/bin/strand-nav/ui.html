@@ -126,6 +126,9 @@
     overflow: auto;
   }
   .learn { display: grid; grid-template-columns: minmax(0, 760px) 200px; gap: 24px; padding: 28px 32px 64px; align-items: start; }
+  .doc-tabs { display: flex; gap: 8px; flex-wrap: wrap; margin: 0 0 18px; }
+  .doc-tabs button { background: white; border: 1px solid var(--line); border-radius: 999px; padding: 6px 14px; font-weight: 650; }
+  .doc-tabs button.on { background: var(--green); border-color: var(--green); color: white; }
   .doc h1 { font-size: 32px; }
   .doc h2 { margin-top: 1.6em; font-size: 22px; }
   .doc h3 { margin-top: 1.2em; }
@@ -174,8 +177,14 @@
   .cell-bar { display: flex; gap: 8px; align-items: center; padding: 6px 8px; color: #8eaa9b; font-size: 12px; }
   .cell textarea { display: block; width: 100%; min-height: 72px; border: 0; border-top: 1px solid #24362c; background: #101c16; color: #f4fff8; font: 15px/22px "Cascadia Code", Consolas, monospace; padding: 8px 10px; resize: vertical; }
   .cell textarea:focus { outline: none; }
-  .cell-out { margin: 0; padding: 8px 10px; white-space: pre-wrap; color: #d7eee2; background: #0c1612; border-top: 1px solid #24362c; }
+  .cell-out { display: block; margin: 0; white-space: normal; overflow: hidden; color: #d7eee2; background: #0c1612; border-top: 1px solid #24362c; }
   .cell-out:empty { display: none; }
+  .cell-out-text { margin: 0; padding: 8px 10px; white-space: pre-wrap; color: #d7eee2; font: 13px/1.45 "Cascadia Code", Consolas, monospace; }
+  .cell-out .sheet-block { height: 420px; max-height: 420px; border-top: 0; }
+  .cell-out .sheet-body { overflow: scroll; overscroll-behavior: contain; }
+  .cell-out .sheet-body::-webkit-scrollbar { width: 12px; height: 12px; }
+  .cell-out .sheet-body::-webkit-scrollbar-thumb { background: #7f978c; border-radius: 6px; }
+  .cell-out .sheet-body::-webkit-scrollbar-track { background: #e7f2eb; }
   .cell-tools { display: flex; gap: 8px; }
   .gutter {
     overflow: hidden; padding: 8px 8px 8px 0; text-align: right; color: #6d8478;
@@ -193,7 +202,40 @@
   #src { color: transparent; background: transparent; caret-color: #f4fff8; resize: none; }
   #src::selection { background: rgba(61, 190, 120, 0.35); }
   #src:focus { outline: none; }
+  .cell-code { position: relative; }
+  .cell-code pre, .cell-code textarea {
+    display: block; width: 100%; min-height: 72px; margin: 0; border: 0; border-top: 1px solid #24362c;
+    box-sizing: border-box; padding: 8px 10px; font: 15px/22px "Cascadia Code", Consolas, monospace;
+    tab-size: 2; white-space: pre-wrap; overflow: auto;
+  }
+  .cell-code pre { position: absolute; inset: 0; height: 100%; color: #d7eee2; pointer-events: none; background: #101c16; }
+  .cell-code textarea { position: relative; color: transparent; caret-color: #f4fff8; background: transparent; resize: vertical; }
+  .cell-code textarea:focus { outline: none; }
+  .cell-code textarea::selection { background: rgba(61, 190, 120, 0.35); }
+  #complete {
+    position: fixed; z-index: 30; min-width: 220px; max-width: 360px; max-height: 240px; overflow: auto;
+    background: #0c1612; border: 1px solid #345444; border-radius: 8px; box-shadow: 0 10px 28px rgba(0, 0, 0, 0.35);
+    padding: 4px;
+  }
+  #complete[hidden] { display: none; }
+  #complete button { display: flex; width: 100%; gap: 12px; align-items: center; text-align: left; background: transparent; color: #e7f5ec; border: 0; border-radius: 6px; padding: 4px 8px; font: 13px/20px "Cascadia Code", Consolas, monospace; }
+  #complete button.on, #complete button:hover { background: #1c3328; }
+  #complete .tag { margin-left: auto; color: #8eaa9b; font-size: 11px; }
+  #sig {
+    position: fixed; z-index: 31; width: 340px; height: 176px; max-width: calc(100vw - 16px);
+    display: flex; flex-direction: column; overflow: hidden;
+    background: #0c1612; border: 1px solid #345444; border-radius: 8px; box-shadow: 0 10px 28px rgba(0, 0, 0, 0.35);
+    padding: 10px 0 8px; color: #d7eee2;
+  }
+  #sig[hidden] { display: none; }
+  #sig .sig-name { flex: none; padding: 0 12px; color: #79c0ff; font: 13px/1.4 "Cascadia Code", Consolas, monospace; }
+  #sig .sig-scroll { flex: 1; min-height: 0; overflow: auto; overscroll-behavior: contain; padding: 0 12px 2px; }
+  #sig .sig-scroll::-webkit-scrollbar { width: 8px; }
+  #sig .sig-scroll::-webkit-scrollbar-thumb { background: #345444; border-radius: 4px; }
+  #sig .sig-about { margin: 8px 0 0; color: #d7eee2; font: 13px/1.45 "Segoe UI", sans-serif; }
+  #sig .sig-ex { margin: 4px 0 0; color: #f0c48a; font: 12px/1.45 "Cascadia Code", Consolas, monospace; white-space: pre-wrap; }
   .kw { color: #7dcea0; }
+  .fn { color: #79c0ff; }
   .ty { color: #e3b341; }
   .st { color: #f0c48a; }
   .cm { color: #6d8478; }
@@ -381,7 +423,7 @@
         </article>
         <article class="card amber">
           <h2>Learning</h2>
-          <p>Types, files, databases, other languages, threads, and the GPU.</p>
+          <p>Development, data, and systems, each in its own tab.</p>
           <button type="button" data-page="learn">Open</button>
         </article>
         <article class="card slate">
@@ -437,7 +479,10 @@
 
   <section id="page-learn" hidden>
     <div class="learn">
-      <article class="doc" id="doc-body"></article>
+      <div>
+        <div class="doc-tabs" id="doc-tabs" role="tablist"></div>
+        <article class="doc" id="doc-body"></article>
+      </div>
       <nav id="doc-toc" aria-label="Guide sections"></nav>
     </div>
   </section>
@@ -503,7 +548,7 @@ strand-nav</pre>
           <div class="gutter" id="gutter"></div>
           <div class="codewrap">
             <pre id="hl" aria-hidden="true"></pre>
-            <textarea id="src" wrap="off" spellcheck="false" autocapitalize="off" autocomplete="off" aria-label="Strand source"></textarea>
+            <textarea id="src" wrap="off" spellcheck="false" autocapitalize="off" autocomplete="off" aria-label="Strand source" aria-autocomplete="list" aria-controls="complete"></textarea>
           </div>
         </div>
         <div id="notebook" class="notebook" hidden></div>
@@ -525,15 +570,42 @@ strand-nav</pre>
         <span id="cursor">Ln 1, Col 1</span>
         <span id="activity"></span>
         <span class="spacer"></span>
-        <span>Ctrl+S save · Ctrl+Enter run</span>
+        <span>Ctrl+Space complete · Ctrl+S save · Ctrl+Enter run</span>
       </div>
     </div>
   </section>
 </main>
+<div id="complete" role="listbox" hidden></div>
+<div id="sig" hidden><div class="sig-name"></div><div class="sig-scroll"></div></div>
 <script>
 const KEYWORDS = new Set("fn def gpu var if else elif end while for parallel in reduce return overlap cpu atomic extern spawn true false null True False None and or not is as sizeof file thread data csv table".split(" "));
 const TYPES = new Set("i8 i32 i64 f32 f64 bool void csv int byte float text table".split(" "));
-const state = { page: "home", status: null, projects: [], examples: [], project: null, file: "main.strand", dirty: false, problems: [], busy: false, docs: "" };
+const FUNCTIONS = new Set(`print alloc free open read write close join clock_ns atomic_load atomic_store atomic_add range
+open_text open_csv open_tsv open_tab open_ini open_json open_xlsx open_xlsm open_html open_docx open_pdf open_zip_text open_bytes open_file
+write_text write_csv write_tsv write_ini write_json write_xlsx write_html write_docx write_pdf write_bytes
+append_text append_bytes replace_file list_zip extract_zip add_zip
+list_folder list_files list_dirs find_files folder_size file_exists is_file is_dir file_size file_modified
+make_folder remove_file remove_folder remove_tree touch rename copy_file copy_tree current_folder set_folder
+path_join path_name path_parent path_ext env set_env list_env hostname user_name os_name cpu_count run
+http_get http_post http_call html_text text_join
+query_sqlite query_duckdb query_postgres query_mysql query_sqlserver query_snowflake query_bigquery query_databricks query_clickhouse query_oracle query_redshift
+cloud_s3 cloud_gcs cloud_azure`.split(/\s+/));
+const METHODS = `rows cols num sum min max mean count free set set_num add_row add_col drop_row drop_col clear sort sort_num unique
+select_eq select_num append hstack scale_col add_col_num group_sum group_mean group_min group_max group_count header pick median stdev var
+quantile corr counts describe drop_na fill rename head tail top bottom join left_join right_join outer_join anti_join calc cumsum rank clip
+round_col abs_col select_ne between pivot melt transpose dummies bin qcut replace lower_col upper_col trim_col select_has select_starts
+select_ends select_in shift diff pct fill_down fill_up coalesce nunique names mode prod sem mad skew kurtosis cov log_col log10_col exp_col
+sqrt_col pow_col zscore minmax percent_rank dense_rank row_number ntile rolling_mean rolling_sum cumprod cummin cummax sample corr_matrix
+outliers group_nunique csv tsv json ini parse
+len slice find contains starts ends lower upper trim replace_all lines split`.split(/\s+/);
+const MODULES = {
+  file: ["open", "read", "write", "close"],
+  thread: ["spawn", "join"],
+  data: ["i64", "int", "f64", "float", "f32", "bytes", "len", "free", "sum"]
+};
+let completeItems = [];
+let completeIndex = 0;
+const state = { page: "home", status: null, projects: [], examples: [], project: null, file: "main.strand", dirty: false, problems: [], busy: false, docs: "", docTabs: [], docTab: 0 };
 const input = document.getElementById("src");
 const hl = document.getElementById("hl");
 const gutter = document.getElementById("gutter");
@@ -553,15 +625,32 @@ async function api(path, opts) {
   }
 }
 
+function definedFns(src) {
+  const found = new Set();
+  const re = /(?:^|[^A-Za-z0-9_])(?:fn|def)[ \t]+([A-Za-z_][A-Za-z0-9_]*)/g;
+  let match;
+  while ((match = re.exec(src))) found.add(match[1]);
+  return found;
+}
+
+function callAhead(src, index) {
+  let j = index;
+  while (j < src.length && (src[j] === " " || src[j] === "\t")) j++;
+  return src[j] === "(";
+}
+
 function highlight(src) {
+  const defined = definedFns(src);
   let out = "";
   let i = 0;
+  let prev = "";
   while (i < src.length) {
     if (src.startsWith("//", i)) {
       let j = src.indexOf("\n", i);
       if (j < 0) j = src.length;
       out += `<span class="cm">${esc(src.slice(i, j))}</span>`;
       i = j;
+      prev = "";
       continue;
     }
     if (src.startsWith("/*", i)) {
@@ -569,6 +658,7 @@ function highlight(src) {
       j = j < 0 ? src.length : j + 2;
       out += `<span class="cm">${esc(src.slice(i, j))}</span>`;
       i = j;
+      prev = "";
       continue;
     }
     const ch = src[i];
@@ -578,6 +668,7 @@ function highlight(src) {
       if (j < src.length && src[j] === ch) j++;
       out += `<span class="st">${esc(src.slice(i, j))}</span>`;
       i = j;
+      prev = "";
       continue;
     }
     if (/[0-9]/.test(ch)) {
@@ -585,21 +676,738 @@ function highlight(src) {
       while (j < src.length && /[0-9a-fA-FxX_.]/.test(src[j])) j++;
       out += `<span class="nu">${esc(src.slice(i, j))}</span>`;
       i = j;
+      prev = "";
       continue;
     }
     if (/[A-Za-z_]/.test(ch)) {
       let j = i;
       while (j < src.length && /[A-Za-z0-9_]/.test(src[j])) j++;
       const word = src.slice(i, j);
-      const cls = KEYWORDS.has(word) ? "kw" : TYPES.has(word) ? "ty" : word === "gid" ? "kw" : "";
+      let cls = "";
+      if (KEYWORDS.has(word)) cls = "kw";
+      else if (TYPES.has(word)) cls = "ty";
+      else if (word === "gid") cls = "kw";
+      else if (prev === "fn" || prev === "def" || prev === "." || callAhead(src, j) || FUNCTIONS.has(word) || defined.has(word)) cls = "fn";
       out += cls ? `<span class="${cls}">${esc(word)}</span>` : esc(word);
+      prev = word;
       i = j;
       continue;
     }
     out += esc(ch);
+    if (ch !== " " && ch !== "\t" && ch !== "\n" && ch !== "\r") prev = ch;
     i++;
   }
   return out;
+}
+
+function wordAt(area) {
+  const text = area.value;
+  const pos = area.selectionStart;
+  let start = pos;
+  while (start > 0 && /[A-Za-z0-9_]/.test(text[start - 1])) start--;
+  const prefix = text.slice(start, pos);
+  const dot = start > 0 && text[start - 1] === ".";
+  let owner = "";
+  if (dot) {
+    let from = start - 1;
+    while (from > 0 && /[A-Za-z0-9_]/.test(text[from - 1])) from--;
+    owner = text.slice(from, start - 1);
+  }
+  return { start, prefix, dot, owner };
+}
+
+function systemWays(name) {
+  const path = "r'C:\\Users\\ada\\file'";
+  if (name.startsWith("list_")) return [way("A folder or archive listing is a table, so column calls work on it.", "print(" + name + "('folder'))"), way("list_folder, list_files, and list_dirs use columns name and kind. list_env uses name and value. list_zip uses name and size.", "print(sheet['name'])")];
+  if (name === "find_files") return [way("A table with one column, path.", "print(find_files('folder', '.csv'))")];
+  if (name === "run") return [way("Runs a command and returns its output as text.", "print(run('hostname'))"), way("A second argument is extra text for the command.", "print(run('echo', 'hello'))")];
+  if (name.startsWith("run_")) return [way("Runs that source file and returns its output.", "print(" + name + "('hi.py'))"), way("A second argument is passed to the program.", "print(" + name + "('hi.py', 'Ada'))")];
+  if (name.startsWith("http_")) return [way("http_get returns the response text.", "page = http_get('https://example.com')"), way("http_post and http_call send a body. table.parse turns a response into a table.", "sheet = table.parse(http_get(url), 'json')")];
+  if (name.startsWith("path_") || name === "env" || "hostname user_name os_name current_folder".split(" ").includes(name)) return [way("Returns text.", "print(" + name + (name.startsWith("path_") || name === "env" ? "('name')" : "()") + ")")];
+  if ("file_exists is_file is_dir file_size file_modified folder_size cpu_count".split(" ").includes(name)) return [way("A path check or a count. A missing file is 0.", "print(" + name + (name === "cpu_count" ? "()" : "('notes.txt')") + ")")];
+  if ("make_folder remove_file remove_folder remove_tree touch rename copy_file copy_tree set_folder set_env append_text extract_zip".split(" ").includes(name)) return [way("Changes the file system and returns a count, or -1.", name + "(" + path + ")"), way("rename, copy_file, copy_tree, and set_env take two texts.", name + "(" + path + ", 'dest')")];
+  if (name === "text_join") return [way("Joins a one-column table back into text.", "print(text_join(rows, ','))")];
+  if (name === "html_text") return [way("A new text with the tags removed.", "print(html_text(page))")];
+  if (name.startsWith("atomic_")) return [way("The pointer is *i32 or *int, and it must be aligned.", name + "(p)"), way("atomic_store and atomic_add take the new value. atomic_add returns the value after the add.", "atomic_add(p, 1)")];
+  if (name === "clock_ns") return [way("The time in nanoseconds.", "print(clock_ns())")];
+  if (name.startsWith("bytes_")) return [way("Works on raw bytes from open_bytes. A zero byte does not end the value.", "print(" + name + "(data, 'hi'))")];
+  return [way("A built-in call. A path copied from the file explorer belongs in r'...'.", name + "(" + path + ")"), way("The Data and Systems tabs list the arguments for this call.", name + "()")];
+}
+
+function way(about, example) {
+  return { about, example };
+}
+
+function colWays(name, blurb, sample) {
+  return [
+    way(blurb + " The column is its name.", "sheet." + name + "('score')"),
+    way("The same call with the column number. 0 is the first column.", "sheet." + name + "(1)"),
+    way("The module form takes the table first. csv." + name + " is the same call.", "table." + name + "(sheet, 'score')"),
+    way("A full example.", sample)
+  ];
+}
+
+function helpFor(name, kind, src, owner) {
+  const own = src && kind !== "method" ? (src.match(new RegExp("(?:fn|def)\\s+" + name + "\\s*(\\([^)]*\\))")) || [])[1] : "";
+  if (own) {
+    return {
+      sig: name + own,
+      ways: [
+        way("Defined in this file. Pass the parameters in that order.", name + own),
+        way("Store the result when the function returns a value.", "result = " + name + own)
+      ]
+    };
+  }
+  if (owner === "data") {
+    const dataCard = {
+      int: ["data.int(count)", "A pointer to count zeroed whole numbers. data.i64 is the same call.", "xs = data.int(n)"],
+      i64: ["data.i64(count)", "The older name of data.int.", "xs = data.i64(n)"],
+      float: ["data.float(count)", "A pointer to count zeroed floats. data.f64 is the same call.", "xs = data.float(n)"],
+      f64: ["data.f64(count)", "The older name of data.float.", "xs = data.f64(n)"],
+      f32: ["data.f32(count)", "A pointer to count zeroed f32 values, the size a GPU buffer uses.", "xs = data.f32(n)"],
+      bytes: ["data.bytes(count)", "count bytes. The result is text, so a zero byte ends print.", "buf = data.bytes(n)"],
+      len: ["data.len(array)", "The count stored in front of a data.int, data.float, data.f32, or data.bytes array.", "print(data.len(xs))"],
+      free: ["data.free(array)", "Releases an array from data.int, data.float, data.f32, or data.bytes. It does not release alloc.", "data.free(xs)"],
+      sum: ["data.sum(array)", "Adds every element of a *int, *float, or *f32. Call it after a parallel loop, not inside it.", "print(data.sum(xs))"]
+    }[name];
+    if (dataCard) return { sig: dataCard[0], ways: [way(dataCard[1], dataCard[2]), way("A negative count, or an allocation the system cannot make, returns null.", "xs = data.float(n)\nxs[i] = 1.0")] };
+  }
+  if (owner === "thread") {
+    if (name === "spawn") return { sig: "thread.spawn(name, args)", ways: [way("The first argument is a function name, not a value. The rest are copied into the new thread.", "h = thread.spawn(worker, &counter, 1000)"), way("spawn name(args) is the same call. A pointer argument shares the memory it points at.", "spawn worker(&counter, 1000)"), way("Join every handle, and do not join one twice.", "thread.join(h)")] };
+    if (name === "join") return { sig: "thread.join(handle)", ways: [way("Waits for the thread from thread.spawn.", "thread.join(h)"), way("The handle is the int that spawn returned.", "h = thread.spawn(worker, &counter, 1000)\nthread.join(h)")] };
+  }
+  if (owner === "file" && "open read write close".split(" ").includes(name)) {
+    return helpFor(name, "method", src, "");
+  }
+  const known = kind === "method"
+    ? METHODS.includes(name) || Object.values(MODULES).some(list => list.includes(name))
+    : FUNCTIONS.has(name) || (src && definedFns(src).has(name));
+  if (!known && !name.startsWith("open_") && !name.startsWith("query_") && !name.startsWith("write_") && !name.startsWith("cloud_")) return null;
+  const path = "r'C:\\Users\\ada\\file'";
+  let sig = kind === "method" ? "sheet." + name + "(...)" : name + "(...)";
+  let ways = [];
+  if (name === "open_file") {
+    sig = "open_file(path)";
+    ways = [
+      way("A file in the project folder. The extension chooses the result.", "sheet = open_file('scores.csv')"),
+      way("A full path. r'...' keeps every backslash, including \\n and \\t.", "sheet = open_file(r'C:\\Users\\ada\\scores.csv')"),
+      way("A path copied with quotes. The quotes are ignored.", "sheet = open_file(r'\"C:\\Users\\ada\\scores.csv\"')"),
+      way("A path stored in a variable, when that variable was set to the path text.", "path = r'C:\\Users\\ada\\scores.csv'\nsheet = open_file(path)"),
+      way("csv, tsv, json, ini, and xlsx come back as a table. Then every column call works.", "print(sheet['name'])\nprint(sheet.sum('score'))"),
+      way("txt, html, pdf, and docx come back as text.", "note = open_file('page.html')\nprint(note)"),
+      way("A picture, audio, or any other type comes back as bytes. Print the length.", "print(data.len(open_file('pic.png')))"),
+      way("The second argument is an encoding for text, or a sheet name for a workbook.", "open_file(r'C:\\Users\\ada\\book.xlsx', 'Sheet1')")
+    ];
+  } else if (name.startsWith("open_")) {
+    sig = name + "(path)";
+    const sheetName = name === "open_xlsx" || name === "open_xlsm";
+    ways = [
+      way("A name in the project folder.", name + "('scores.csv')"),
+      way("A full path, or a path copied from the file explorer.", name + "(" + path + ")"),
+      way("The path can be a variable.", "path = " + path + "\nvalue = " + name + "(path)")
+    ];
+    if (sheetName) {
+      ways.push(way("No sheet name opens the first sheet.", "open_xlsx(r'C:\\Users\\ada\\book.xlsx')"));
+      ways.push(way("A sheet name ignores letter case. A missing name still opens the first sheet.", "open_xlsx(path, 'Sheet1')"));
+    } else if (name !== "open_bytes" && name !== "open_docx" && name !== "open_pdf") {
+      ways.push(way("The second argument is an encoding: utf-8, utf-16, utf-16le, utf-16be, latin-1, windows-1252, or ascii.", name + "(path, 'utf-8')"));
+    }
+  } else if (name === "write_csv" || name === "write_tsv" || name === "write_ini" || name === "write_json") {
+    sig = name + "(path, sheet)";
+    ways = [
+      way("No path returns the text and writes nothing.", "text = " + name + "(sheet)"),
+      way("A path writes a new file and returns the byte count, or -1.", name + "('out', sheet)"),
+      way("The last argument is an encoding.", name + "('out', sheet, 'utf-8')"),
+      way("sheet.csv(), sheet.tsv(), sheet.json(), and sheet.ini() are that same text.", "print(sheet.csv())")
+    ];
+  } else if (name === "write_text" || name === "write_html") {
+    sig = name + "(path, text)";
+    ways = [
+      way("Always takes a path. The result is the byte count, or -1.", name + "('out.txt', note)"),
+      way("The last argument is an encoding.", name + "('wide.txt', 'Ada', 'utf-16le')")
+    ];
+  } else if (name === "write_xlsx" || name === "write_docx" || name === "write_pdf" || name === "write_bytes") {
+    sig = name + "(path, value)";
+    ways = [
+      way("Writes a new file and returns the byte count, or -1.", name + "('out', value)"),
+      way("A full path belongs in r'...'.", name + "(r'C:\\Users\\ada\\out', value)")
+    ];
+  } else if (name === "parse") {
+    sig = "table.parse(text, kind)";
+    ways = [
+      way("Omit the kind and the text is recognized: csv, tsv, json, ini, an HTML table, or one line per row.", "sheet = table.parse(page)"),
+      way("Force the kind. csv.parse is the same call.", "sheet = table.parse(page, 'html')"),
+      way("jsonl and ndjson are one object per line. lines is one column named line.", "sheet = table.parse(body, 'jsonl')"),
+      way("After this, the result is an ordinary table.", "print(sheet.sum('score'))\nprint(sheet.pick('name', 'score'))")
+    ];
+  } else if ("sum min max mean".split(" ").includes(name)) {
+    sig = "sheet." + name + "(column)";
+    ways = [
+      way("One column, by name. The header is not added in.", "print(sheet." + name + "('score'))"),
+      way("The same column, by number.", "print(sheet." + name + "(1))"),
+      way("No column scans every cell. A numeric header is included.", "print(sheet." + name + "())"),
+      way("The module form. Pass the table first.", "print(table." + name + "(sheet, 'score'))")
+    ];
+  } else if ("median stdev var prod sem mad skew kurtosis nunique".split(" ").includes(name)) {
+    sig = "sheet." + name + "(column)";
+    ways = colWays(name, "A number from the data rows.", "print(sheet." + name + "('score'))");
+    if ("median stdev var".split(" ").includes(name)) {
+      ways.splice(2, 0, way("No column uses every number under the header.", "print(sheet." + name + "())"));
+    }
+  } else if (name === "count") {
+    sig = "sheet.count(column) or text.count(needle)";
+    ways = [
+      way("On a table, no column counts every non-empty cell.", "print(sheet.count())"),
+      way("On a table, a column name counts the non-empty data cells.", "print(sheet.count('score'))"),
+      way("A column number works the same way.", "print(sheet.count(1))"),
+      way("On text, count the times a needle appears.", "print(note.count('ada'))")
+    ];
+  } else if (name === "quantile") {
+    sig = "sheet.quantile(column, probability)";
+    ways = [
+      way("A probability from 0 to 1 over every numeric data cell.", "print(sheet.quantile(0.5))"),
+      way("One column by name, then the probability.", "print(sheet.quantile('score', 0.5))"),
+      way("One column by number, then the probability.", "print(sheet.quantile(1, 0.25))")
+    ];
+  } else if (name === "describe" || name === "drop_na") {
+    sig = "sheet." + name + "(column)";
+    ways = [
+      way(name === "describe" ? "No column describes every number under the header." : "No column drops a data row that has any empty cell.", "sheet." + name + "()"),
+      way("Limit it to one column by name.", "sheet." + name + "('score')"),
+      way("Or by column number.", "sheet." + name + "(1)")
+    ];
+  } else if (name.startsWith("select_")) {
+    sig = "sheet." + name + "(...)";
+    if (name === "select_num") {
+      ways = [
+        way("Compare a column by name. The operator is =, <, >, <=, or >=.", "high = sheet.select_num('score', '>=', 10)"),
+        way("The same comparison with a column number.", "high = sheet.select_num(1, '>=', 10)"),
+        way("The header stays. The result is a new table.", "print(high)")
+      ];
+    } else if (name === "select_in") {
+      ways = [
+        way("Keep data rows whose text is one of the values. Up to 16 values.", "print(sheet.select_in('name', 'ada', 'cam'))"),
+        way("The column can be a number.", "print(sheet.select_in(0, 'ada', 'bea'))")
+      ];
+    } else {
+      ways = [
+        way("Match a column by name. The header stays.", "print(sheet." + name + "('name', 'ada'))"),
+        way("Match that column by number.", "print(sheet." + name + "(0, 'ada'))")
+      ];
+    }
+  } else if (name === "between") {
+    sig = "sheet.between(column, low, high)";
+    ways = [
+      way("Inclusive on both ends. The column is a name.", "print(sheet.between('score', 6, 10))"),
+      way("The column can be a number.", "print(sheet.between(1, 6, 10))")
+    ];
+  } else if ("join left_join right_join outer_join anti_join".split(" ").includes(name)) {
+    const meaning = {
+      join: "One result row for each match.",
+      left_join: "Matches, plus left rows that have no match.",
+      right_join: "Matches, plus right rows that have no match.",
+      outer_join: "Matches, plus unmatched rows from both sides.",
+      anti_join: "Left rows that have no match."
+    }[name];
+    sig = "sheet." + name + "(other, key)";
+    ways = [
+      way(meaning + " key is the column name on both tables.", "wide = sheet." + name + "(cities, 'name')"),
+      way("Several matches on the right produce one row per pair.", "print(wide)"),
+      way("The module form.", "wide = table." + name + "(sheet, cities, 'name')")
+    ];
+  } else if (name === "group_count") {
+    sig = "sheet.group_count(key)";
+    ways = [
+      way("One row per key, with how many data rows it has. The header is skipped.", "print(sheet.group_count('name'))"),
+      way("The key can be a column number.", "print(sheet.group_count(0))")
+    ];
+  } else if (name.startsWith("group_")) {
+    sig = "sheet." + name + "(key, value)";
+    ways = [
+      way("One row per key. The header is skipped. Both columns are names.", "print(sheet." + name + "('name', 'score'))"),
+      way("Either column can be a number.", "print(sheet." + name + "(0, 1))"),
+      way(name === "group_sum" ? "A group with no numbers sums to 0." : "A group with no numbers is blank.", "print(sheet." + name + "('name', 'score'))")
+    ];
+  } else if (name === "pivot" || name === "melt" || name === "transpose" || name === "dummies") {
+    sig = "sheet." + name + "(...)";
+    ways = name === "pivot" ? [
+      way("row, column, and value are names. Values for the same pair are summed.", "print(sheet.pivot('name', 'hours', 'score'))"),
+      way("Any of the three can be a column number.", "print(sheet.pivot(0, 2, 1))")
+    ] : name === "melt" ? [
+      way("Every column except the id becomes a variable and a value.", "print(sheet.melt('name'))"),
+      way("The id can be a column number.", "print(sheet.melt(0))")
+    ] : name === "dummies" ? [
+      way("Keeps the original columns and adds a 0 or 1 column for each value.", "print(sheet.dummies('name'))"),
+      way("The column can be a number. An empty cell is named blank.", "print(sheet.dummies(0))")
+    ] : [
+      way("Rows become columns. No argument.", "print(sheet.transpose())")
+    ];
+  } else if (name === "shift") {
+    sig = "sheet.shift(column, by, into)";
+    ways = [
+      way("A positive by is a lag. The new column is into.", "sheet.shift('score', 1, 'lag')"),
+      way("A negative by is a lead.", "sheet.shift('score', -1, 'lead')"),
+      way("The source column can be a number.", "sheet.shift(1, 1, 'lag')")
+    ];
+  } else if ("diff pct zscore minmax percent_rank dense_rank row_number cumsum cumprod cummin cummax rank".split(" ").includes(name)) {
+    sig = "sheet." + name + "(column, into)";
+    ways = [
+      way("Writes a new column. The source column is a name.", "sheet." + name + "('score', 'out')"),
+      way("The source column can be a number.", "sheet." + name + "(1, 'out')"),
+      way("The header text stays. Only the data rows are written.", "print(sheet)")
+    ];
+  } else if (name.startsWith("rolling_") || name === "bin" || name === "qcut" || name === "ntile") {
+    sig = "sheet." + name + "(column, n, into)";
+    ways = [
+      way("n is the window, the bin count, or the tile count. The column is a name.", "sheet." + name + "('score', 2, 'out')"),
+      way("The column can be a number.", "sheet." + name + "(1, 2, 'out')")
+    ];
+  } else if ("lower_col upper_col trim_col log_col log10_col exp_col sqrt_col abs_col fill_down fill_up".split(" ").includes(name)) {
+    sig = "sheet." + name + "(column)";
+    ways = [
+      way("Changes that column in place. The header text stays. The column is a name.", "sheet." + name + "('score')"),
+      way("The column can be a number.", "sheet." + name + "(1)")
+    ];
+  } else if (name === "pow_col" || name === "scale_col" || name === "add_col_num") {
+    sig = "sheet." + name + "(column, number)";
+    const what = name === "pow_col" ? "the exponent" : name === "scale_col" ? "the number to multiply by" : "the number to add";
+    ways = [
+      way("Changes that column in place. The last argument is " + what + ".", "sheet." + name + "('score', 2)"),
+      way("The column can be a number.", "sheet." + name + "(1, 2)")
+    ];
+  } else if (name === "clip") {
+    sig = "sheet.clip(column, low, high)";
+    ways = [
+      way("Clamps each data number between low and high. The header stays.", "sheet.clip('score', 0, 10)"),
+      way("The column can be a number.", "sheet.clip(1, 0, 10)")
+    ];
+  } else if (name === "round_col") {
+    sig = "sheet.round_col(column, digits)";
+    ways = [
+      way("Rounds the data numbers. digits is from 0 to 8.", "sheet.round_col('score', 2)"),
+      way("The column can be a number.", "sheet.round_col(1, 2)")
+    ];
+  } else if (name === "len") {
+    sig = "text.len()";
+    ways = [way("The number of bytes in the text.", "print(note.len())")];
+  } else if (name === "slice") {
+    sig = "text.slice(start, length)";
+    ways = [way("A new text from start, for length bytes.", "print(note.slice(0, 3))")];
+  } else if ("find contains starts ends".split(" ").includes(name)) {
+    sig = "text." + name + "(needle)";
+    ways = [
+      way("Looks for that text.", "print(note." + name + "('ada'))"),
+      way(name === "find" ? "A missing needle returns -1." : "The result is 1 when it matches and 0 when it does not.", "print(note." + name + "('zzz'))")
+    ];
+  } else if (name === "lower" || name === "upper" || name === "trim") {
+    sig = "text." + name + "()";
+    ways = [
+      way("ASCII only. Returns new text.", "print(note." + name + "())"),
+      way("On a table, the column form is " + name + "_col.", "sheet." + name + "_col('name')")
+    ];
+  } else if (name === "lines") {
+    sig = "text.lines()";
+    ways = [way("A one-column table named line.", "rows = note.lines()\nprint(rows['line'])")];
+  } else if (name === "split") {
+    sig = "text.split(separator)";
+    ways = [way("A one-column table named part.", "parts = note.split(',')\nprint(parts['part'])")];
+  } else if (name === "replace" || name === "replace_all") {
+    sig = "text." + name + "(find, replacement)";
+    ways = [
+      way(name === "replace" ? "On text, changes the first match and returns new text." : "On text, changes every match and returns new text.", "print(note." + name + "('a', 'b'))")
+    ];
+    if (name === "replace") {
+      ways.push(way("On a table, exact text in the data rows of one column, by name.", "sheet.replace('name', 'cam', 'cara')"));
+      ways.push(way("That column can be a number.", "sheet.replace(0, 'cam', 'cara')"));
+    }
+  } else if (name.startsWith("query_")) {
+    sig = name + "(target, sql)";
+    ways = [
+      way("One statement. The result is a table, so column calls work on it.", "sheet = " + name + "(target, 'select name, n from item')\nprint(sheet['name'])"),
+      way("A missing tool or a failed statement returns a one-column table named error.", "print(sheet['error'])")
+    ];
+  } else if (name.startsWith("cloud_")) {
+    sig = name + "(action, bucket, name)";
+    ways = [
+      way("list can take a prefix. get returns the object text.", name + "('list', 'bucket')"),
+      way("put sends text. delete removes the object. Both return the command output.", name + "('put', 'bucket', 'notes/a.txt', 'hello')"),
+      way("An Azure object name is container/blob.", "cloud_azure('get', account, 'container/blob')")
+    ];
+  } else if (name === "print") {
+    sig = "print(value)";
+    ways = [
+      way("A number, text, or bool.", "print(42)\nprint('ada')"),
+      way("A table is a sheet in the IDE, and one row per line on the command line.", "print(sheet)"),
+      way("One column, or one cell.", "print(sheet['name'])\nprint(sheet[1, 0])")
+    ];
+  } else if (name === "free") {
+    sig = "free(p) or sheet.free()";
+    ways = [
+      way("Release a block from alloc.", "free(p)"),
+      way("Release a table or text value.", "sheet.free()\nnote.free()")
+    ];
+  } else if (name === "alloc") {
+    sig = "alloc(nbytes)";
+    ways = [
+      way("A block you can use as any pointer. alloc(0) is a unique empty block.", "p = alloc(n * sizeof(int))"),
+      way("A negative size returns null. free the pointer when you are done.", "free(p)")
+    ];
+  } else if (name === "range") {
+    sig = "range(stop) or range(start, stop)";
+    ways = [
+      way("From 0 up to, but not including, stop.", "for i in range(n): print(i)"),
+      way("From start up to, but not including, stop.", "for i in range(1, 4): print(i)")
+    ];
+  } else if (name === "read" || name === "write" || name === "open" || name === "close") {
+    sig = "file." + name + "(...)";
+    ways = [
+      way("open takes a path and a mode: 'r', 'w', or 'a'. The integers 0, 1, and 2 are those modes.", "fd = file.open('out.txt', 'w')"),
+      way("read and write take the handle, the buffer, and the byte count. They return the count, or -1.", "file.write(fd, 'hi\\n', 3)"),
+      way("close releases the handle. A full path works in open.", "file.close(fd)")
+    ];
+  } else if (name === "rows" || name === "cols") {
+    sig = "sheet." + name + "()";
+    ways = [way(name === "rows" ? "How many rows, including the header." : "How many columns.", "print(sheet." + name + "())")];
+  } else if (name === "num") {
+    sig = "sheet.num(row, column)";
+    ways = [
+      way("The number in that cell, or nan when the cell is not a number. Both indexes are numbers.", "print(sheet.num(1, 0))"),
+      way("sheet[row, column] is the cell text instead.", "print(sheet[1, 0])")
+    ];
+  } else if (name === "set" || name === "set_num") {
+    sig = "sheet." + name + "(row, column, value)";
+    ways = [
+      way(name === "set" ? "Writes text into one cell." : "Writes a number into one cell.", "sheet." + name + "(1, 0, " + (name === "set" ? "'ada'" : "10") + ")"),
+      way("sheet[row, column] = value writes the same cell.", "sheet[1, 0] = " + (name === "set" ? "'ada'" : "10"))
+    ];
+  } else if (name === "add_row" || name === "add_col" || name === "clear" || name === "drop_row" || name === "drop_col") {
+    sig = "sheet." + name + "(...)";
+    ways = name === "clear" ? [way("Removes every row.", "sheet.clear()")]
+      : name === "add_row" || name === "add_col" ? [way("Adds an empty row or column.", "sheet." + name + "()")]
+      : [way(name === "drop_row" ? "Removes that row number." : "Removes that column, by name or number.", "sheet." + name + "(" + (name === "drop_row" ? "1" : "'score'") + ")")];
+  } else if (name === "header") {
+    sig = "sheet.header(name)";
+    ways = [
+      way("The column number of that exact name in row 0.", "print(sheet.header('score'))"),
+      way("A name that is not in row 0 returns -1.", "print(sheet.header('missing'))")
+    ];
+  } else if (name === "sort" || name === "sort_num" || name === "unique" || name === "counts" || name === "mode" || name === "outliers") {
+    sig = "sheet." + name + "(column)";
+    ways = [
+      way("The column is a name.", "print(sheet." + name + "('name'))"),
+      way("The column is a number. Row 0 stays in place.", "print(sheet." + name + "(0))")
+    ];
+  } else if (name === "pick") {
+    sig = "sheet.pick(name, ...)";
+    ways = [
+      way("A new table with those columns, in the order you name them. Up to 16 names.", "print(sheet.pick('name', 'score'))"),
+      way("One name is the same shape as sheet['name'].", "print(sheet.pick('name'))"),
+      way("The module form.", "print(table.pick(sheet, 'name', 'score'))")
+    ];
+  } else if (name === "corr" || name === "cov") {
+    sig = "sheet." + name + "(left, right)";
+    ways = [
+      way("Two columns by name. Rows where either cell is not a number are skipped.", "print(sheet." + name + "('hours', 'score'))"),
+      way("Either column can be a number.", "print(sheet." + name + "(2, 1))")
+    ];
+  } else if (name === "fill" || name === "rename") {
+    sig = "sheet." + name + "(...)";
+    ways = name === "fill"
+      ? [way("Writes text into the empty data cells of one column.", "sheet.fill('name', 'none')"), way("The column can be a number.", "sheet.fill(0, 'none')")]
+      : [way("Changes a name in row 0.", "sheet.rename('n', 'score')")];
+  } else if (name === "head" || name === "tail") {
+    sig = "sheet." + name + "(n)";
+    ways = [way("Keeps the header and that many data rows.", "print(sheet." + name + "(3))")];
+  } else if (name === "top" || name === "bottom") {
+    sig = "sheet." + name + "(column, n)";
+    ways = [
+      way(name === "top" ? "The largest n numbers in that column." : "The smallest n numbers in that column.", "print(sheet." + name + "('score', 3))"),
+      way("The column can be a number.", "print(sheet." + name + "(1, 3))")
+    ];
+  } else if (name === "calc") {
+    sig = "sheet.calc(left, op, right, into)";
+    ways = [
+      way("Writes left op right into a new column. The operator is +, -, *, or /.", "sheet.calc('hours', '*', 'rate', 'pay')"),
+      way("Either source column can be a number.", "sheet.calc(2, '*', 3, 'pay')")
+    ];
+  } else if (name === "coalesce") {
+    sig = "sheet.coalesce(a, b, into)";
+    ways = [
+      way("Writes the first of the two cells that is not empty.", "sheet.coalesce('name', 'alias', 'who')"),
+      way("Either source column can be a number.", "sheet.coalesce(0, 1, 'who')")
+    ];
+  } else if (name === "append" || name === "hstack") {
+    sig = "sheet." + name + "(other)";
+    ways = [
+      way(name === "append" ? "Stacks the rows of other under this table." : "Places other beside this table. Different row counts return null.", "wide = sheet." + name + "(other)"),
+      way("The module form takes both tables.", "wide = table." + name + "(sheet, other)")
+    ];
+  } else if (name === "sample") {
+    sig = "sheet.sample(n, seed)";
+    ways = [way("n data rows, in their original order. seed picks which rows.", "print(sheet.sample(3, 1))")];
+  } else if (name === "names" || name === "corr_matrix" || name === "transpose") {
+    sig = "sheet." + name + "()";
+    ways = [way(name === "names" ? "A one-column table of the names in row 0." : name === "corr_matrix" ? "The correlation of every numeric column." : "Rows become columns.", "print(sheet." + name + "())")];
+  } else if (name === "csv" || name === "tsv" || name === "json" || name === "ini") {
+    sig = "sheet." + name + "()";
+    ways = [way("The text of this table. Nothing is written to disk.", "print(sheet." + name + "())"), way("write_" + name + "('out', sheet) writes that text to a file.", "write_" + name + "('out', sheet)")];
+  } else if (name === "spawn" || name === "join" || name === "i64" || name === "int" || name === "f64" || name === "float" || name === "f32" || name === "bytes") {
+    return helpFor(name, "method", src, name === "spawn" || name === "join" ? "thread" : "data");
+  } else if (kind !== "method") {
+    sig = name + "(...)";
+    ways = systemWays(name);
+  } else {
+    ways = [
+      way("Call it on the table.", "sheet." + name + "('score')"),
+      way("Where the argument is a column, a name and a number are the same.", "sheet." + name + "(1)"),
+      way("The module form takes the table first.", "table." + name + "(sheet, 'score')")
+    ];
+  }
+  return { sig, ways };
+}
+
+function suggestions(area, force) {
+  const here = wordAt(area);
+  const prefix = here.prefix;
+  if (!force && !here.dot && prefix.length === 0) return [];
+  let pool;
+  if (here.dot) {
+    pool = (MODULES[here.owner] || METHODS).map(name => ({ name, kind: "method" }));
+  } else {
+    pool = [
+      ...[...FUNCTIONS].map(name => ({ name, kind: "function" })),
+      ...[...definedFns(area.value)].map(name => ({ name, kind: "function" })),
+      ...[...KEYWORDS].map(name => ({ name, kind: "keyword" })),
+      ...[...TYPES].map(name => ({ name, kind: "type" }))
+    ];
+  }
+  const seen = new Set();
+  return pool.filter(item => {
+    if (seen.has(item.name) || !item.name.startsWith(prefix)) return false;
+    seen.add(item.name);
+    return true;
+  }).sort((a, b) => a.name.localeCompare(b.name)).slice(0, 12);
+}
+
+function hideSig() {
+  document.getElementById("sig").hidden = true;
+}
+
+function caretRect(area) {
+  const style = getComputedStyle(area);
+  const mirror = document.createElement("div");
+  mirror.style.cssText = "position:absolute;visibility:hidden;left:-9999px;top:0;";
+  mirror.style.whiteSpace = style.whiteSpace;
+  mirror.style.font = style.font;
+  mirror.style.padding = style.padding;
+  mirror.style.width = area.clientWidth + "px";
+  mirror.textContent = area.value.slice(0, area.selectionStart);
+  const mark = document.createElement("span");
+  mark.textContent = "\u200b";
+  mirror.appendChild(mark);
+  document.body.appendChild(mirror);
+  const host = area.getBoundingClientRect();
+  const left = host.left + mark.offsetLeft - area.scrollLeft;
+  const top = host.top + mark.offsetTop - area.scrollTop;
+  mirror.remove();
+  return { left, right: left + 8, top, bottom: top + 22 };
+}
+
+function nameAt(area) {
+  const text = area.value;
+  let i = area.selectionStart;
+  if (i > 0 && !/[A-Za-z0-9_]/.test(text[i] || "") && /[A-Za-z0-9_]/.test(text[i - 1])) i--;
+  else if (i < text.length && /[A-Za-z0-9_]/.test(text[i])) i = i;
+  else if (!(i < text.length && /[A-Za-z0-9_]/.test(text[i]))) return null;
+  if (!/[A-Za-z0-9_]/.test(text[i] || "")) return null;
+  let start = i;
+  let end = i + 1;
+  while (start > 0 && /[A-Za-z0-9_]/.test(text[start - 1])) start--;
+  while (end < text.length && /[A-Za-z0-9_]/.test(text[end])) end++;
+  let owner = "";
+  if (start > 0 && text[start - 1] === ".") {
+    let from = start - 1;
+    while (from > 0 && /[A-Za-z0-9_]/.test(text[from - 1])) from--;
+    owner = text.slice(from, start - 1);
+  }
+  return { name: text.slice(start, end), dot: start > 0 && text[start - 1] === ".", owner };
+}
+
+function showSig(card, rect) {
+  const box = document.getElementById("sig");
+  box.querySelector(".sig-name").textContent = card.sig;
+  const body = box.querySelector(".sig-scroll");
+  body.replaceChildren();
+  for (const item of card.ways) {
+    const about = document.createElement("p");
+    about.className = "sig-about";
+    about.textContent = item.about;
+    const example = document.createElement("pre");
+    example.className = "sig-ex";
+    example.textContent = item.example;
+    body.append(about, example);
+  }
+  body.scrollTop = 0;
+  box.hidden = false;
+  const height = 176;
+  let left = rect.right + 8;
+  let top = rect.top;
+  if (left + 360 > window.innerWidth) left = Math.max(8, rect.left - 368);
+  if (top + height > window.innerHeight) top = Math.max(8, window.innerHeight - height - 8);
+  box.style.left = left + "px";
+  box.style.top = top + "px";
+}
+
+function refreshSig(area) {
+  if (!area) {
+    hideSig();
+    return;
+  }
+  const pop = document.getElementById("complete");
+  const item = !pop.hidden && completeItems[completeIndex];
+  if (item && (item.kind === "function" || item.kind === "method")) {
+    const here = wordAt(area);
+    const card = helpFor(item.name, item.kind, area.value, here.owner);
+    if (card) showSig(card, pop.getBoundingClientRect());
+    else hideSig();
+    return;
+  }
+  if (!pop.hidden) {
+    hideSig();
+    return;
+  }
+  const found = nameAt(area);
+  if (!found) {
+    hideSig();
+    return;
+  }
+  const card = helpFor(found.name, found.dot ? "method" : "function", area.value, found.owner);
+  if (!card) {
+    hideSig();
+    return;
+  }
+  showSig(card, caretRect(area));
+}
+
+function hideComplete() {
+  const pop = document.getElementById("complete");
+  pop.hidden = true;
+  pop.innerHTML = "";
+  completeItems = [];
+  hideSig();
+}
+
+function placeComplete(area) {
+  const pop = document.getElementById("complete");
+  const style = getComputedStyle(area);
+  const mirror = document.createElement("div");
+  mirror.style.position = "absolute";
+  mirror.style.visibility = "hidden";
+  mirror.style.whiteSpace = style.whiteSpace;
+  mirror.style.font = style.font;
+  mirror.style.padding = style.padding;
+  mirror.style.tabSize = style.tabSize;
+  mirror.style.width = area.clientWidth + "px";
+  mirror.style.left = "-9999px";
+  mirror.style.top = "0";
+  mirror.textContent = area.value.slice(0, area.selectionStart);
+  const mark = document.createElement("span");
+  mark.textContent = "\u200b";
+  mirror.appendChild(mark);
+  document.body.appendChild(mirror);
+  const rect = area.getBoundingClientRect();
+  const markLeft = mark.offsetLeft;
+  const markTop = mark.offsetTop;
+  mirror.remove();
+  let left = rect.left + markLeft - area.scrollLeft;
+  let top = rect.top + markTop - area.scrollTop + 22;
+  if (top + 180 > window.innerHeight) top = Math.max(8, rect.top + markTop - area.scrollTop - Math.max(pop.offsetHeight, 28) - 4);
+  left = Math.max(8, Math.min(left, window.innerWidth - 240));
+  pop.style.left = left + "px";
+  pop.style.top = top + "px";
+}
+
+function showComplete(area, items) {
+  const pop = document.getElementById("complete");
+  completeItems = items;
+  completeIndex = Math.min(completeIndex, items.length - 1);
+  if (completeIndex < 0) completeIndex = 0;
+  pop.innerHTML = items.map((item, index) => `<button type="button" data-index="${index}" class="${index === completeIndex ? "on" : ""}"><span></span><span class="tag"></span></button>`).join("");
+  pop.querySelectorAll("button").forEach((button, index) => {
+    button.firstChild.textContent = items[index].name;
+    button.lastChild.textContent = items[index].kind;
+    button.addEventListener("mousedown", (event) => {
+      event.preventDefault();
+      completeIndex = index;
+      acceptComplete(area);
+    });
+  });
+  pop.hidden = false;
+  placeComplete(area);
+  const current = pop.querySelector(".on");
+  if (current) current.scrollIntoView({ block: "nearest" });
+  refreshSig(area);
+}
+
+function suggest(area, force) {
+  if (!area || document.activeElement !== area) {
+    hideComplete();
+    return;
+  }
+  const items = suggestions(area, force);
+  if (!items.length) {
+    hideComplete();
+    refreshSig(area);
+    return;
+  }
+  completeIndex = 0;
+  showComplete(area, items);
+}
+
+function acceptComplete(area) {
+  const item = completeItems[completeIndex];
+  if (!item || !area) return;
+  const here = wordAt(area);
+  const end = area.selectionStart;
+  let insert = item.name;
+  let caret = here.start + insert.length;
+  if ((item.kind === "function" || item.kind === "method") && area.value[end] !== "(") {
+    insert += "()";
+    caret = here.start + item.name.length + 1;
+  }
+  area.value = area.value.slice(0, here.start) + insert + area.value.slice(end);
+  area.selectionStart = area.selectionEnd = caret;
+  hideComplete();
+  area.dispatchEvent(new Event("input", { bubbles: true }));
+  area.focus();
+}
+
+function completeOnKey(event, area) {
+  if ((event.ctrlKey || event.metaKey) && event.key === " ") {
+    event.preventDefault();
+    suggest(area, true);
+    return true;
+  }
+  const pop = document.getElementById("complete");
+  if (pop.hidden) return false;
+  if (event.key === "ArrowDown" || event.key === "ArrowUp") {
+    event.preventDefault();
+    completeIndex = (completeIndex + (event.key === "ArrowDown" ? 1 : completeItems.length - 1)) % completeItems.length;
+    showComplete(area, completeItems);
+    return true;
+  }
+  if (event.key === "Enter" || event.key === "Tab") {
+    event.preventDefault();
+    acceptComplete(area);
+    return true;
+  }
+  if (event.key === "Escape") {
+    event.preventDefault();
+    hideComplete();
+    refreshSig(area);
+    return true;
+  }
+  return false;
 }
 
 function paint() {
@@ -622,6 +1430,7 @@ function updateCursor() {
   const line = text.split("\n").length;
   const col = text.length - text.lastIndexOf("\n");
   document.getElementById("cursor").textContent = `Ln ${line}, Col ${col}`;
+  refreshSig(input);
 }
 
 function jump(line, col) {
@@ -904,6 +1713,15 @@ function mountSheet(rows) {
     selectCell(Number(cell.dataset.r), Number(cell.dataset.c), true);
   });
   body.addEventListener("scroll", sync);
+  body.addEventListener("wheel", (event) => {
+    const down = body.scrollHeight - body.clientHeight;
+    const across = body.scrollWidth - body.clientWidth;
+    if (down <= 0 && across <= 0) return;
+    body.scrollTop += event.deltaY;
+    body.scrollLeft += event.shiftKey ? event.deltaY : event.deltaX;
+    event.preventDefault();
+    event.stopPropagation();
+  }, { passive: false });
   body.addEventListener("keydown", (event) => {
     if (!selected) return;
     const moves = { ArrowUp: [-1, 0], ArrowDown: [1, 0], ArrowLeft: [0, -1], ArrowRight: [0, 1] };
@@ -924,23 +1742,28 @@ function mountSheet(rows) {
   return block;
 }
 
-function showOutput(text) {
-  const box = document.getElementById("output");
-  const blocks = outputBlocks(text);
+function showIn(el, text, textClass) {
+  const blocks = outputBlocks(text || "");
   const sheets = blocks.filter(block => block.kind === "sheet");
-  box.classList.toggle("only-text", sheets.length === 0);
-  box.replaceChildren();
+  el.replaceChildren();
   for (const block of blocks) {
     if (block.kind === "text") {
       if (!block.text.trim() && sheets.length) continue;
       const pre = document.createElement("pre");
-      pre.className = "out-text";
+      pre.className = textClass;
       pre.textContent = block.text;
-      box.append(pre);
+      el.append(pre);
     } else {
-      box.append(mountSheet(block.rows));
+      el.append(mountSheet(block.rows));
     }
   }
+}
+
+function showOutput(text) {
+  const box = document.getElementById("output");
+  const blocks = outputBlocks(text);
+  box.classList.toggle("only-text", blocks.every(block => block.kind === "text"));
+  showIn(box, text, "out-text");
   selectTab("output");
 }
 
@@ -1275,13 +2098,26 @@ function renderNotebook() {
     area.value = cell.text;
     area.spellcheck = false;
     area.setAttribute("aria-label", label.textContent);
+    let code = null;
+    if (!cell.md) {
+      code = document.createElement("div");
+      code.className = "cell-code";
+      const pre = document.createElement("pre");
+      pre.innerHTML = highlight(area.value);
+      area.addEventListener("scroll", () => { pre.scrollTop = area.scrollTop; pre.scrollLeft = area.scrollLeft; });
+      const paintCell = () => { pre.innerHTML = highlight(area.value); };
+      area.addEventListener("input", paintCell);
+      code.append(pre, area);
+    }
     area.addEventListener("input", () => {
       state.cells[index].text = area.value.replace(/\n+$/, "");
       input.value = serializeNotebook(state.cells);
       state.dirty = true;
       document.getElementById("dirty").hidden = false;
+      if (!cell.md) suggest(area);
     });
     area.addEventListener("keydown", (event) => {
+      if (completeOnKey(event, area)) return;
       if ((event.ctrlKey || event.metaKey) && event.key === "Enter" && !cell.md) {
         event.preventDefault();
         runNotebook(index);
@@ -1292,10 +2128,10 @@ function renderNotebook() {
         save();
       }
     });
-    const out = document.createElement("pre");
+    const out = document.createElement("div");
     out.className = "cell-out";
     out.dataset.out = String(index);
-    block.append(bar, area, out);
+    block.append(bar, code || area, out);
     host.appendChild(block);
   });
   const tools = document.createElement("div");
@@ -1345,17 +2181,25 @@ async function runNotebook(through) {
   document.querySelectorAll(".cell-out").forEach(el => {
     if (Number(el.dataset.out) >= start) el.textContent = "";
   });
+  const shown = [];
   for (const cell of data.cells || []) {
     const el = document.querySelector(`.cell-out[data-out="${cell.index}"]`);
     if (!el) continue;
     let text = cell.error || "";
     if (cell.output) text += (text && !text.endsWith("\n") ? "\n" : "") + cell.output;
-    el.textContent = text;
+    showIn(el, text, "cell-out-text");
+    if (text.trim()) shown.push(text.trimEnd());
   }
+  if (shown.length) showOutput(shown.join("\n\n"));
   if (data.stderr) {
-    const outs = [...document.querySelectorAll(".cell-out")].filter(el => el.textContent);
+    const outs = [...document.querySelectorAll(".cell-out")].filter(el => el.childNodes.length);
     const last = outs[outs.length - 1];
-    if (last) last.textContent += (last.textContent.endsWith("\n") ? "" : "\n") + data.stderr;
+    if (last) {
+      const pre = document.createElement("pre");
+      pre.className = "cell-out-text";
+      pre.textContent = data.stderr;
+      last.append(pre);
+    }
   }
   document.getElementById("activity").textContent = data.timed_out ? "Timed out" : data.ok ? "Ran" : "Failed";
 }
@@ -1393,7 +2237,7 @@ async function check() {
   }
 }
 
-async function build(link) {
+async function build(link, show) {
   if (!state.project) return { ok: false, message: "Open a project first." };
   if (notebookFile()) {
     showOutput("Run executes this notebook.");
@@ -1409,7 +2253,7 @@ async function build(link) {
   const data = await api(`/api/projects/${encodeURIComponent(state.project.name)}/build`, {
     method: "POST",
     headers: { "Content-Type": "application/json" },
-    body: JSON.stringify({ file: state.file, link, source: input.value })
+    body: JSON.stringify({ file: state.file, link, show: !!show, source: input.value })
   });
   setBusy(false);
   state.dirty = false;
@@ -1456,7 +2300,7 @@ async function run() {
     document.getElementById("activity").textContent = data.timed_out ? "Timed out" : `Exited ${data.code}`;
     return;
   }
-  const built = await build(true);
+  const built = await build(true, true);
   if (!built || !built.ok) return;
   setBusy(true);
   const data = await api(`/api/projects/${encodeURIComponent(state.project.name)}/run`, {
@@ -1552,11 +2396,27 @@ function slug(text) {
   return text.toLowerCase().replace(/[^a-z0-9]+/g, "-").replace(/^-|-$/g, "");
 }
 
-async function loadDocs() {
-  if (state.docs) return;
-  const data = await api("/api/docs");
-  state.docs = data.markdown || data.message || "";
-  document.getElementById("doc-body").innerHTML = renderMarkdown(state.docs);
+function parseDocTabs(md) {
+  const marks = [];
+  const re = /<!--\s*tab:\s*([^>]+?)\s*-->/g;
+  let match;
+  while ((match = re.exec(md))) marks.push({ name: match[1].trim(), at: match.index, end: match.index + match[0].length });
+  if (!marks.length) return { lead: "", tabs: [{ name: "Guide", body: md }] };
+  const tabs = marks.map((mark, i) => ({
+    name: mark.name,
+    body: md.slice(mark.end, i + 1 < marks.length ? marks[i + 1].at : md.length).trim()
+  }));
+  return { lead: md.slice(0, marks[0].at).trim(), tabs };
+}
+
+function showDocTab(index) {
+  state.docTab = index;
+  const tab = state.docTabs[index];
+  document.getElementById("doc-body").innerHTML = renderMarkdown((state.docLead ? state.docLead + "\n\n" : "") + tab.body);
+  document.querySelectorAll("#doc-tabs button").forEach((button, i) => {
+    button.classList.toggle("on", i === index);
+    button.setAttribute("aria-selected", i === index ? "true" : "false");
+  });
   const toc = document.getElementById("doc-toc");
   toc.innerHTML = "";
   document.querySelectorAll("#doc-body h2").forEach(head => {
@@ -1567,7 +2427,28 @@ async function loadDocs() {
   });
 }
 
+async function loadDocs() {
+  if (state.docs) return;
+  const data = await api("/api/docs");
+  state.docs = data.markdown || data.message || "";
+  const parsed = parseDocTabs(state.docs);
+  state.docLead = parsed.lead;
+  state.docTabs = parsed.tabs;
+  const host = document.getElementById("doc-tabs");
+  host.innerHTML = "";
+  state.docTabs.forEach((tab, i) => {
+    const button = document.createElement("button");
+    button.type = "button";
+    button.setAttribute("role", "tab");
+    button.textContent = tab.name;
+    button.addEventListener("click", () => showDocTab(i));
+    host.appendChild(button);
+  });
+  showDocTab(0);
+}
+
 document.body.addEventListener("click", (event) => {
+  if (event.target.closest("#doc-tabs")) return;
   const page = event.target.closest("aside [data-page], .card [data-page], #page-ide [data-page]");
   if (page && page.dataset.page) show(page.dataset.page);
   const tab = event.target.closest("[data-tab]");
@@ -1630,11 +2511,12 @@ document.getElementById("remove-file").addEventListener("click", async () => {
   const next = state.project.files.find(file => file !== state.file);
   await openProject(state.project.name, next);
 });
-input.addEventListener("input", () => { state.dirty = true; paint(); updateCursor(); });
-input.addEventListener("scroll", syncScroll);
+input.addEventListener("input", () => { state.dirty = true; paint(); updateCursor(); suggest(input); });
+input.addEventListener("scroll", () => { syncScroll(); if (!document.getElementById("complete").hidden) placeComplete(input); });
 input.addEventListener("keyup", updateCursor);
-input.addEventListener("click", updateCursor);
+input.addEventListener("click", () => { updateCursor(); hideComplete(); refreshSig(input); });
 input.addEventListener("keydown", (event) => {
+  if (completeOnKey(event, input)) return;
   if (event.key === "Tab") {
     event.preventDefault();
     const start = input.selectionStart;

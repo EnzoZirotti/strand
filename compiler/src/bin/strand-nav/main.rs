@@ -248,7 +248,11 @@ fn blurb(name: &str) -> &'static str {
         "control.strand" => "while and if. Prints 45.",
         "files.strand" => "Write note.txt with file.open and read it back.",
         "text.strand" => "open_txt reads a whole text file and write_text replaces it.",
-        "csv.strand" => "Prints a csv table. The IDE shows it as a spreadsheet.",
+        "notes.snb" => "A notebook. Each cell shows its table as a scrollable sheet.",
+        "csv.strand" => "Opens a csv with open_file. The IDE shows it as a sheet.",
+        "frame.strand" => "Filter, group, join, and summarize a table by column name.",
+        "science.strand" => "Reshape, window, rank, and summarize a table.",
+        "sources.strand" => "Run the same summaries on csv, json, HTML, and ini.",
         "table_edit.strand" => "Edit a table. The IDE shows the grid as a spreadsheet.",
         "text_edit.strand" => "Edit text in a variable and read UTF-16 back as UTF-8.",
         "folder_snap.strand" => "A folder list is a snapshot. set does not rename the file.",
@@ -443,10 +447,25 @@ fn build_project(name: &str, body: &str) -> Reply {
         return json_err(400, "file is too large");
     }
     let link = json_bool_field(body, "link").unwrap_or(true);
+    let show = json_bool_field(body, "show").unwrap_or(false);
     let input = dir.join(&file);
     if fs::write(&input, &source).is_err() {
         return json_err(500, "could not save the file");
     }
+    let shown = if show { shown_source(&source) } else { source.clone() };
+    let compile_input = if shown == source {
+        input.clone()
+    } else {
+        let temp = std::env::temp_dir().join(format!("strand-ide-show-{}", std::process::id()));
+        if fs::create_dir_all(&temp).is_err() {
+            return json_err(500, "could not prepare a run");
+        }
+        let path = temp.join("shown.strand");
+        if fs::write(&path, &shown).is_err() {
+            return json_err(500, "could not prepare a run");
+        }
+        path
+    };
     let started = Instant::now();
     let info = match strandc::inspect(&source) {
         Ok(info) => info,
@@ -463,14 +482,17 @@ fn build_project(name: &str, body: &str) -> Reply {
     if !info.has_gpu {
         let _ = fs::remove_file(&cu_path);
     }
+    let compile_label = compile_input.display().to_string();
+    let saved_label = input.display().to_string();
     let opts = strandc::Options {
-        input: input.clone(),
+        input: compile_input,
         output: if link { Some(exe.clone()) } else { None },
         emit_c: if link { None } else { Some(c_path.clone()) },
         check_only: false,
         force_cpu: false,
     };
     if let Err(message) = strandc::drive(&opts) {
+        let message = message.replace(&compile_label, &saved_label);
         let c_text = fs::read_to_string(&c_path).unwrap_or_default();
         let cuda_text = fs::read_to_string(&cu_path).unwrap_or_default();
         return json_ok(format!(
@@ -498,6 +520,219 @@ fn build_project(name: &str, body: &str) -> Reply {
         js_escape(&cuda_text),
         js_escape(&compiler),
     ))
+}
+
+fn shown_source(source: &str) -> String {
+    if source_prints(source) || source_defines_main(source) {
+        return source.to_string();
+    }
+    let Some(name) = last_assigned(source) else {
+        return source.to_string();
+    };
+    format!("{}\nprint({name})\n", source.trim_end())
+}
+
+fn source_defines_main(source: &str) -> bool {
+    source.lines().any(|line| {
+        let line = strip_line_comment(line).trim();
+        let rest = line
+            .strip_prefix("fn")
+            .or_else(|| line.strip_prefix("def"))
+            .map(str::trim_start);
+        matches!(rest, Some(rest) if rest == "main" || rest.starts_with("main(") || rest.starts_with("main ") || rest.starts_with("main:"))
+    })
+}
+
+fn source_prints(source: &str) -> bool {
+    let bytes = source.as_bytes();
+    let mut i = 0;
+    while i < bytes.len() {
+        if bytes[i] == b'/' && i + 1 < bytes.len() && bytes[i + 1] == b'/' {
+            while i < bytes.len() && bytes[i] != b'\n' {
+                i += 1;
+            }
+            continue;
+        }
+        if bytes[i] == b'/' && i + 1 < bytes.len() && bytes[i + 1] == b'*' {
+            i += 2;
+            while i + 1 < bytes.len() && !(bytes[i] == b'*' && bytes[i + 1] == b'/') {
+                i += 1;
+            }
+            i = (i + 2).min(bytes.len());
+            continue;
+        }
+        if bytes[i] == b'\'' || bytes[i] == b'"' || ((bytes[i] == b'r' || bytes[i] == b'R') && i + 1 < bytes.len() && (bytes[i + 1] == b'\'' || bytes[i + 1] == b'"')) {
+            let quote = if bytes[i] == b'r' || bytes[i] == b'R' {
+                i += 1;
+                bytes[i]
+            } else {
+                bytes[i]
+            };
+            i += 1;
+            while i < bytes.len() && bytes[i] != quote && bytes[i] != b'\n' {
+                if bytes[i] == b'\\' && quote_is_escaped(bytes[i - 1]) {
+                    i += 1;
+                }
+                i += 1;
+            }
+            i += 1;
+            continue;
+        }
+        if ident_at(source, i, "print") {
+            let rest = source[i + 5..].trim_start();
+            if rest.starts_with('(') {
+                return true;
+            }
+        }
+        i += 1;
+    }
+    false
+}
+
+fn quote_is_escaped(previous: u8) -> bool {
+    previous != b'r' && previous != b'R'
+}
+
+fn ident_at(source: &str, i: usize, name: &str) -> bool {
+    let bytes = source.as_bytes();
+    if i > 0 && (bytes[i - 1].is_ascii_alphanumeric() || bytes[i - 1] == b'_') {
+        return false;
+    }
+    let end = i + name.len();
+    if end > bytes.len() || &source[i..end] != name {
+        return false;
+    }
+    end == bytes.len() || !(bytes[end].is_ascii_alphanumeric() || bytes[end] == b'_')
+}
+
+fn last_assigned(source: &str) -> Option<String> {
+    let mut name = None;
+    let mut depth = 0i32;
+    for line in source.lines() {
+        let code = strip_line_comment(line);
+        let trimmed = code.trim();
+        if trimmed.is_empty() {
+            continue;
+        }
+        let indent = code.len() - code.trim_start().len();
+        if depth == 0 && indent == 0 {
+            if let Some(found) = assigned_name(trimmed) {
+                name = Some(found.to_string());
+                depth = paren_balance(trimmed).max(0);
+                continue;
+            }
+            name = None;
+            depth = paren_balance(trimmed).max(0);
+            continue;
+        }
+        depth += paren_balance(trimmed);
+        if depth < 0 {
+            depth = 0;
+        }
+    }
+    name
+}
+
+fn assigned_name(line: &str) -> Option<&str> {
+    let line = line.trim();
+    let bytes = line.as_bytes();
+    if bytes.first().map(|c| !c.is_ascii_alphabetic() && *c != b'_').unwrap_or(true) {
+        return None;
+    }
+    let mut i = 1;
+    while i < bytes.len() && (bytes[i].is_ascii_alphanumeric() || bytes[i] == b'_') {
+        i += 1;
+    }
+    let name = &line[..i];
+    if matches!(name, "if" | "for" | "while" | "return" | "fn" | "def" | "break" | "else" | "parallel" | "spawn") {
+        return None;
+    }
+    let rest = line[i..].trim_start();
+    let rest = if let Some(after) = rest.strip_prefix(':') {
+        if let Some(after) = after.strip_prefix('=') {
+            if after.starts_with('=') {
+                return None;
+            }
+            after.trim_start()
+        } else {
+            let after = after.trim_start();
+            let ab = after.as_bytes();
+            if ab.first().map(|c| !c.is_ascii_alphabetic() && *c != b'_').unwrap_or(true) {
+                return None;
+            }
+            let mut j = 1;
+            while j < ab.len() && (ab[j].is_ascii_alphanumeric() || ab[j] == b'_') {
+                j += 1;
+            }
+            let after = after[j..].trim_start();
+            let after = after.strip_prefix('=')?;
+            if after.starts_with('=') {
+                return None;
+            }
+            after.trim_start()
+        }
+    } else {
+        let after = rest.strip_prefix('=')?;
+        if after.starts_with('=') {
+            return None;
+        }
+        after.trim_start()
+    };
+    if rest.is_empty() { None } else { Some(name) }
+}
+
+fn paren_balance(line: &str) -> i32 {
+    let mut depth = 0i32;
+    let bytes = line.as_bytes();
+    let mut i = 0;
+    while i < bytes.len() {
+        if bytes[i] == b'\'' || bytes[i] == b'"' || ((bytes[i] == b'r' || bytes[i] == b'R') && i + 1 < bytes.len() && (bytes[i + 1] == b'\'' || bytes[i + 1] == b'"')) {
+            let quote = if bytes[i] == b'r' || bytes[i] == b'R' { i += 1; bytes[i] } else { bytes[i] };
+            i += 1;
+            while i < bytes.len() && bytes[i] != quote {
+                if bytes[i] == b'\\' {
+                    i += 1;
+                }
+                i += 1;
+            }
+            i += 1;
+            continue;
+        }
+        if bytes[i] == b'(' || bytes[i] == b'[' { depth += 1; }
+        if bytes[i] == b')' || bytes[i] == b']' { depth -= 1; }
+        i += 1;
+    }
+    depth
+}
+
+fn strip_line_comment(line: &str) -> &str {
+    let mut quote = None;
+    let bytes = line.as_bytes();
+    let mut i = 0;
+    while i + 1 < bytes.len() {
+        let c = bytes[i];
+        if let Some(q) = quote {
+            if c == b'\\' {
+                i += 2;
+                continue;
+            }
+            if c == q {
+                quote = None;
+            }
+            i += 1;
+            continue;
+        }
+        if c == b'\'' || c == b'"' {
+            quote = Some(c);
+            i += 1;
+            continue;
+        }
+        if c == b'/' && bytes[i + 1] == b'/' {
+            return &line[..i];
+        }
+        i += 1;
+    }
+    line
 }
 
 fn compiler_label(has_gpu: bool) -> String {
@@ -579,10 +814,13 @@ fn join_notebook(cells: &[NbCell], through: usize) -> (String, Vec<(usize, usize
         program.push_str(&format!("print('@@strand-cell-{}@@')\n", spans.len()));
         line += 1;
         spans.push((index, line));
-        if !cell.body.is_empty() {
-            program.push_str(&cell.body);
-            program.push('\n');
-            line += cell.body.matches('\n').count() + 1;
+        let body = shown_source(&cell.body);
+        if !body.is_empty() {
+            program.push_str(&body);
+            if !body.ends_with('\n') {
+                program.push('\n');
+            }
+            line += body.matches('\n').count() + if body.ends_with('\n') { 0 } else { 1 };
         }
     }
     (program, spans)

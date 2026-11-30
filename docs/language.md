@@ -8,6 +8,12 @@ A Strand program can use the same tools C uses for systems work: functions, inte
 
 The first versions cover this systems subset. They are not a finished C substitute: there are no structs, unions, or inline assembly yet. `extern` calls C directly when a library is needed before the language grows.
 
+The guide has three tabs: Development, Data, and Systems.
+
+<!-- tab: Development -->
+
+# Development
+
 ## Build
 
 The compiler is a Rust crate in `compiler/`. The runtime is `runtime/strand_rt.c`.
@@ -38,9 +44,11 @@ compiler/target/release/strand-nav.exe
 
 It serves a page on `127.0.0.1` and opens a browser. Projects are folders under `.strand/projects` in the home directory. A project holds `.strand` programs and other source files. There is no import system yet.
 
-Clicking a file loads its text and does not run it. Check typechecks a `.strand` buffer. Emit C writes the generated C and CUDA without linking. Build links a native binary. Run builds and executes a `.strand` program, or executes the other source file that is open, with no extra arguments. Check, Emit C, and Build leave that other file alone. A generated `.c` or `.cu` beside a `.strand` program stays out of the file list, and so do CSV, xlsx, and images. A new name with no dot becomes `.strand`. Stdout is the output panel. `print` is what writes a value there. The same five actions exist on the command line through `strandc`.
+Function names are blue, keywords are green, and types are gold. Ctrl+Space completes a function, a method, a keyword, or a name defined with `fn` or `def`. A suggestion also opens while a name is being typed. The selected name, and a function the cursor is on, shows a small card. Scroll inside the card for every way that call can be written, with an example of each.
 
-A `.snb` file is a Strand notebook, not a `.strand` program. A line that is `%%` starts a code cell, and `%% md` starts a note. Running a cell compiles every code cell from the top through that cell, so later cells see the earlier ones, and the output stays under the cell. While that cell runs, a spinner sits to the left of its cell number. The toolbar Run button runs every code cell. `examples/notes.snb` is one notebook.
+Clicking a file loads its text and does not run it. Check typechecks a `.strand` buffer. Emit C writes the generated C and CUDA without linking. Build links a native binary. Run builds and executes a `.strand` program, or executes the other source file that is open, with no extra arguments. When the program does not call `print`, Run shows the value named on the last line, so `df = open_file(r'C:\Users\ada\book.xlsx')` opens as a spreadsheet. Check, Emit C, and Build leave that other file alone. A generated `.c` or `.cu` beside a `.strand` program stays out of the file list, and so do CSV, xlsx, and images. A new name with no dot becomes `.strand`. Stdout is the output panel. `print` is what writes a value there. The same five actions exist on the command line through `strandc`.
+
+A `.snb` file is a Strand notebook, not a `.strand` program. A line that is `%%` starts a code cell, and `%% md` starts a note. Running a cell compiles every code cell from the top through that cell, so later cells see the earlier ones. The value named on the last line of a cell is shown under that cell. A table is a scrollable sheet there: letters across the top, row numbers down the side, and the cells scroll inside the grid. The Output tab shows the same sheet. While that cell runs, a spinner sits to the left of its cell number. The toolbar Run button runs every code cell. `examples/notes.snb` opens a small table that way.
 
 ## Program shape
 
@@ -140,112 +148,13 @@ A block may declare a name that hides an outer name. A name cannot be declared t
 
 Every path through a non-void function must return a value.
 
-## Data and systems
+## Output
 
-Pointers, files, and threads stay ordinary systems tools. The same program can also hold a table of numbers in a `data` array. Copy these shapes. They are the ones an AI should emit, and the names do not change from program to program.
+`print(value)` writes one value and a newline. Integers print in decimal. Floats that are whole numbers in range print as integers; other floats print with `%.9g` (`f32`) or `%.17g` (`float`). `bool` prints `true` or `false`. `text` prints the string (`null` if the pointer is null). On the command line a `table` prints one `[...]` row per line. In the IDE and in a notebook that same table is a scrollable sheet of cells. Other pointers print an address.
 
-```strand
-fd = file.open('out.txt', 'w')
-file.write(fd, 'hi\n', 3)
-file.close(fd)
+`clock_ns()` returns a monotonic clock reading in nanoseconds, for benchmarks.
 
-xs = data.float(n)
-parallel for i in range(data.len(xs)): xs[i] = 1.0
-print(data.sum(xs))
-data.free(xs)
-
-h = thread.spawn(worker, &counter, 1000)
-thread.join(h)
-```
-
-`file`, `thread`, and `data` are modules. They are not variables. `file.open(path, mode)` is `open(path, mode)`. `"out.txt".open("w")` is the same call with the path first. `thread.spawn(worker, arguments)` is `spawn worker(arguments)`. `thread.join(h)` is `join(h)`.
-
-Use `parallel for` when each index owns its own element. Use `thread.spawn` when one extra function should run beside the caller. Join every spawn.
-
-## Memory and files
-
-```text
-alloc(nbytes: int) -> *void
-free(p: *void)
-open(path: text, mode: int) -> int
-open(path: text, mode: text) -> int
-read(fd: int, buf: *void, n: int) -> int
-write(fd: int, buf: *void, n: int) -> int
-close(fd: int)
-file.open(path, mode) -> int
-file.read(fd, buf, n) -> int
-file.write(fd, buf, n) -> int
-file.close(fd)
-```
-
-`alloc` returns `null` if `nbytes < 0` or the system cannot satisfy the request. `alloc(0)` returns a unique allocation. `free(null)` does nothing. `*void` converts to and from any pointer type, so `alloc` can initialize `*float`, `*int`, or `text`.
-
-A mode string is `"r"` or `"read"`, `"w"` or `"write"`, `"a"` or `"append"`. The integers `0`, `1`, and `2` are those same modes. An unknown mode returns `-1`. `read` and `write` return the byte count, or `-1` on a bad descriptor. Strings are `text`. String literals are null-terminated.
-
-```strand
-fd = file.open('out.txt', 'w')
-file.write(fd, 'hi\n', 3)
-file.close(fd)
-```
-
-A whole text file is one call. Single quotes and double quotes are both strings.
-
-```text
-open_<type>(path: text) -> text or table
-open_<type>(path: text, encoding: text) -> text or table
-open_file(path: text) -> text or table
-write_text(path: text, text: text) -> int
-```
-
-`open_txt('note.txt')` reads the file and returns the text. Failure returns `null`. The text is a byte array, so `data.len` is its size and `data.free` releases it. `write_text('note.txt', 'hello')` replaces the file with that text and returns the byte count, or `-1` if it cannot write. `open_text` is the older name of `open_txt`.
-
-```strand
-note = open_txt('note.txt')
-print(note)
-data.free(note)
-```
-
-Scan a large text on the thread pool after it is loaded. `parallel for` walks the bytes. It does not call `open_text` or `write_text`.
-
-A csv file becomes a table. `open_csv` is the same call as `open_file` on a `.csv` path. `sheet[row, col]` is the cell text. `sheet.num(row, col)` is the number in that cell, or `nan` when the cell is not a number. `sheet.rows()` and `sheet.cols()` are the dimensions. `sheet.sum()` adds every numeric cell on the thread pool and skips text. `sheet.free()` releases the table. Click a cell, or use the arrow keys, and the bar above the sheet shows its address and its full value. An empty cell is blank there. A missing file returns `null`, and `print` of that value is the word `null`. `examples/csv.strand` prints a grid, its sum, and one cell.
-
-The number parse inside `open_csv`, and `sheet.sum()`, use the same thread pool as `parallel for`. A table smaller than 8192 cells is parsed on the caller.
-
-## Preset files
-
-An opener returns a value. The file does not change until a writer runs. Put the value in a variable and use that variable for every later call.
-
-`open_<type>(path)` opens that file type. The type is the extension, so any suffix is a call: `open_png`, `open_mp3`, `open_yaml`, `open_py`, `open_log`. `open_file('scores.csv')` reads the extension from a path written in the program and returns the same value. When the path is a variable, `open_file` returns text, and a table is exported to that text first. A run looks for a relative path in the project folder.
-
-Storing a value writes nothing. `print` is what shows it. A table, and CSV or TSV text with equal columns, is a spreadsheet in the IDE: letters across the top, row numbers down the side, and the first row locked while the rest scrolls. A later table with a different width is another sheet. The output panel scrolls between the log and every sheet. On the command line a grid is one `["cell", "cell"]` row per line, and an empty cell is `""`. `print(data.len(pic))` is the size of a binary file, because a zero byte inside those bytes ends `print`.
-
-| Call | Result |
-| --- | --- |
-| `open_csv` `open_tsv` `open_tab` `open_ini` `open_json` `open_xlsx` `open_xlsm` | A table. `print` is a spreadsheet in the IDE. |
-| `open_zip` `open_jar` `open_war` `open_ear` `open_apk` `open_cbz` | A table of `name` and `size`. `print` is a spreadsheet too. |
-| `open_txt` `open_md` `open_html` `open_xml` `open_yaml` `open_py` `open_log`, and other source, markup, and config types | The file text. `print` writes that text. |
-| `open_pdf` `open_docx` | The text extracted from the document. |
-| `open_png` `open_jpg` `open_mp3` `open_mp4` `open_exe`, and every other type | The raw bytes. Print `data.len`. |
-
-A source extension returns the file text. `open_ipynb` and `open_nb` return the code cells and leave the markdown cells out. A suffix that is not listed above is still a call: text when the bytes look like text, and raw bytes otherwise. The second argument is an encoding for text, or a sheet name for `open_xlsx`. A missing file returns `null`. `open_htm` is `open_html`. `open_jpg` is `open_jpeg`. `examples/open_kinds.strand` prints one file of each kind.
-
-`write_csv(sheet)` returns the CSV text of the variable. `write_csv('out.csv', sheet)` writes a new file and returns the byte count, or `-1`. `sheet.csv()` is the same text. `write_tsv`, `write_ini`, and `write_json` do the same for their formats. `examples/table_edit.strand` edits a cell and writes the sheet. An optional encoding is the last argument of the file form: `write_text('wide.txt', 'Ada', 'utf-16le')`.
-
-`write_text` always takes a path, because a text variable already is the information. `write_xlsx`, `write_docx`, and `write_pdf` also take a path. Export a sheet's information with `sheet.csv()`.
-
-Encodings are `utf-8`, `utf-8-sig`, `utf-16`, `utf-16le`, `utf-16be`, `latin-1`, `windows-1252`, and `ascii`. With no encoding, a BOM wins and is not part of the text, so `write_text('wide.txt', 'Ada', 'utf-16le')` then `open_txt('wide.txt')` prints `Ada`. Otherwise the bytes are UTF-8, and invalid UTF-8 is read as Windows-1252. The variable is always UTF-8.
-
-Text (`open_txt`, `open_html`, `open_docx`, `open_pdf`, `open_zip_text`, `env`, `hostname`, `user_name`, `os_name`, `run`, and the path calls) has `len`, `slice`, `find`, `count`, `contains`, `starts`, `ends`, `lower`, `upper`, `trim`, `replace`, `replace_all`, `lines`, and `split`. Case changes are ASCII. `lines` and `split` return a one-column table. `text_join(sheet, separator)` builds text again. `html_text(markup)` returns a new variable with the tags removed. `sheet.lower()` is an error.
-
-Bytes from `open_bytes` stay raw. Use `bytes_find`, `bytes_slice`, `bytes_replace`, and `data.len`. `lower` and `lines` are for text.
-
-Every grid is a table: `open_csv`, `open_tsv`, `open_ini`, `open_json`, `open_xlsx`, `open_file` on those types, and every `query_` call. `csv` and `table` are the same module. On the variable: `rows`, `cols`, `set`, `set_num`, `add_row`, `add_col`, `drop_row`, `drop_col`, `clear`, `sort`, `sort_num`, `unique`, `select_eq`, `select_num`, `append`, `hstack`, `sum`, `min`, `max`, `mean`, `count`, `scale_col`, `add_col_num`, `group_sum`, `header`, and `free`. `sheet[row, col] = text` writes a cell. A number writes the numeric cell. `select_eq`, `select_num`, `unique`, `sort`, `sort_num`, `append`, and `hstack` return a new table. Sums and column updates of 8192 or more cells use the thread pool. `select_num` takes `=`, `<`, `>`, `<=`, or `>=`.
-
-`open_ini` is columns `section`, `key`, and `value`. `write_ini` fails unless the table still has those three columns. `open_json` accepts a top-level array of flat objects, an array of arrays, or an array of values. Nested values stay text. `open_xlsx(path)` is the first sheet. `open_xlsx(path, 'Sheet1')` selects a name, ignoring letter case. A name that is not in the workbook opens the first sheet. Formulas, charts, and styling are dropped. A blank cell prints as `""` on the command line and as an empty cell in the IDE spreadsheet. `write_xlsx` writes the table you edited as one sheet named `Sheet1`.
-
-`open_docx` is the paragraph text. `write_docx` stores new text and does not keep styles or images. `open_pdf` extracts text from simple content streams. It does not render a page or read a scan. `write_pdf` writes that text as a plain one-font PDF. `list_zip` is a snapshot of `name` and `size`. `open_zip_text(path, name)`, `extract_zip(path, folder)`, and `add_zip(path, name, text)` read or change the archive.
-
-`list_folder`, `list_files`, `list_dirs`, `find_files`, and `list_env` are snapshots. Sorting or `set` changes the variable only. `rename`, `copy_file`, `copy_tree`, `remove_file`, `remove_folder`, `remove_tree`, `make_folder`, `touch`, and `set_env` change the computer. `remove_tree` deletes everything under that folder. `file_exists`, `is_file`, `is_dir`, `file_size`, `file_modified`, and `cpu_count` are a bool or a number, not a dataset. `path_join`, `path_name`, `path_parent`, and `path_ext` edit characters. They do not move a file. `run(command)` and `run(command, input)` return the command's standard output. `file.open` stays the low-level handle and is not a table.
+## Other languages
 
 `run_py(path)` runs that source file and returns its output as text. The call is the extension, the same way `open_py` is: `run_rs`, `run_c`, `run_cpp`, `run_ipynb`, `run_js`, `run_go`, `run_java`, `run_ps1`, and the other source types below. `run_file('hi.py')` reads the extension from a path written in the program. When that path is a variable, the extension is read when the program runs. A second argument is extra arguments for the program: `run_py('hi.py', 'Ada')`. `print` shows the output, and it adds its own newline after the program's text.
 
@@ -300,6 +209,153 @@ A notebook's code cells run as one Python script. Lines that start with `%` or `
 
 The tool has to be installed. A file with another extension still runs when its first line is `#!` and that program is installed. `run(command)` is the call for any other command. `examples/run_kinds.strand` runs Python, C, Rust, a notebook, and `run_file`.
 
+## C calls
+
+```strand
+extern def puts(s: text) -> i32
+```
+
+`extern def` declares a C function. `extern fn` is the same declaration. The generated C uses the same name and the same parameter types. The system C compiler links it. Variadic C functions are not declared this way.
+
+## What is still out of scope
+
+Structs, unions, a borrow checker, inline assembly, self-hosting, and automatic placement of ordinary pointer-chasing code onto the GPU. Those wait until the C subset, the thread pool, and the GPU launch path are solid.
+
+<!-- tab: Data -->
+
+# Data
+
+Open a data file with `open_file(path)`. A csv, tsv, json, ini, or xlsx comes back as one table. A copied Windows path is `open_file(r'C:\Users\ada\book.xlsx')`. The same grid also comes from `open_csv`, `open_tsv`, `open_ini`, `open_json`, `open_xlsx`, a `query_` result, a zip listing, a folder listing, `lines`, `split`, and `table.parse`. `sheet['name']`, `sum`, `pivot`, `join`, and every other call in this tab work on it. The source does not change the call.
+
+`table.parse(text)` reads text you already have: a web response, the output of `run`, a document, or a string in the program. It chooses csv, tsv, json, ini, an HTML `<table>`, or one line per row. `table.parse(text, 'html')` forces the kind. The kind is `csv`, `tsv`, `json`, `jsonl`, `html`, `ini`, or `lines`.
+
+```strand
+page = '<table><tr><th>name</th><th>score</th></tr><tr><td>ada</td><td>10</td></tr></table>'
+sheet = table.parse(page)
+print(sheet.sum('score'))
+```
+
+Row 0 holds the column names. Every later row is a record. A column name and a column number are the same argument: `sheet.select_eq('name', 'ada')` uses the name, and `sheet.select_eq(0, 'ada')` uses the number. `sheet.header('name')` is that number, or `-1` when row 0 has no cell with that exact text.
+
+`sheet['employee_id']` is a new table with that one column, header included. `sheet.pick('name', 'score')` keeps those columns, in the order you name them, up to 16 names. `print` of either one is a spreadsheet. A missing name returns `null`.
+
+```strand
+sheet = open_file('bad_employee_data.xlsx')
+ids = sheet['employee_id']
+print(ids)
+print(sheet.sum('employee_id'))
+```
+
+`bad_employee_data.xlsx` names its sheets `Bad Employee Data` and `Known Data Issues`. `open_file(path)` opens the first sheet. `open_file(path, 'Bad Employee Data')` selects that name, and letter case does not matter. A name that is not in the workbook still opens the first sheet. `open_xlsx` is that same opener when the type is already known. The first id in that sheet is `10001`. `sheet[row, col]` is still one cell, and both indexes are numbers. `sheet.num(row, col)` is the number in that cell, or `nan` when the cell is not a number.
+
+## A data pass
+
+`examples/frame.strand` is the full pass: choose columns, filter, sort, group, join, rank, and describe. This is the shape.
+
+```strand
+sheet = open_file('scores.csv')
+print(sheet['name'])
+print(sheet.sum('score'))
+print(sheet.median('score'))
+high = sheet.select_num('score', '>=', 10)
+print(high.sort_num('score'))
+print(sheet.group_sum('name', 'score'))
+wide = sheet.join(cities, 'name')
+print(wide)
+```
+
+`select_eq`, `select_ne`, `select_num`, and `between` return a new table. The header row stays. `select_num` and `between` keep a data row when its number matches. The operators for `select_num` are `=`, `<`, `>`, `<=`, and `>=`. `between` is inclusive. `sort` and `sort_num` return a new table and leave row 0 in place. `sort_num` puts the smaller numbers first. `unique` keeps the first data row for each value in that column.
+
+`group_sum`, `group_mean`, `group_min`, `group_max`, and `group_count` skip the header and return one row per key. A group with no numbers sums to `0`. Its min, max, and mean are blank. `counts` is a two-column table, the value and `n`.
+
+`join` keeps a left row for each matching right row and adds the other columns. `left_join` also keeps left rows that have no match, with those columns blank. `right_join` keeps unmatched right rows instead. `outer_join` keeps both. `anti_join` keeps left rows that have no match. The key is the column name on both tables.
+
+`drop_na` drops data rows with an empty cell. With no column, any empty cell drops the row. `fill` writes a text into the empty data cells of one column. `rename` changes a name in row 0. `head` and `tail` keep that many data rows. `top` and `bottom` keep the largest or smallest numbers in a column.
+
+`sum`, `min`, `max`, `mean`, `median`, `stdev`, `var`, and `count` take a column name or a column number. With no column, `sum`, `min`, `max`, `mean`, and `count` scan the whole table, and `median`, `stdev`, and `var` scan every number under the header. `stdev` divides by the count minus one. `quantile` takes a probability from 0 to 1. `corr` is the correlation of two columns, using rows where both are numbers. `describe` is count, min, max, mean, median, and stdev.
+
+`calc` writes `left op right` into a column. The operator is `+`, `-`, `*`, or `/`. `cumsum` writes the running sum. `rank` writes 1 for the largest number. `scale_col` multiplies a column, `add_col_num` adds to it, `clip` clamps it, `round_col` rounds it, and `abs_col` takes the absolute value. Those five change the table you already have. A text cell, including the header, stays as it is.
+
+`append` stacks rows. `hstack` places two tables side by side and returns `null` when the row counts differ. `examples/table_edit.strand` edits one cell and writes the sheet. `examples/csv.strand` prints a small grid.
+
+The rest of the data-engineering and data-science calls are in `examples/science.strand`. Each name is a column name or a column number. A call that names an `into` column adds that column. A call with no `into` changes the column you named.
+
+| Call | What it does |
+| --- | --- |
+| `pivot(row, col, value)` | One row per key, one column per second key, values summed |
+| `melt(id)` | Tall table of `id`, `variable`, and `value` |
+| `transpose()` | Rows become columns |
+| `dummies(col)` | A 0 or 1 column for each value |
+| `bin(col, n, into)` | Equal-width bin numbers, starting at 0 |
+| `qcut(col, n, into)` | Equal-count bin numbers, starting at 0 |
+| `replace(col, find, repl)` | Exact text replacement in data rows |
+| `lower_col`, `upper_col`, `trim_col` | ASCII case and surrounding spaces |
+| `select_has`, `select_starts`, `select_ends` | Data rows whose text contains, starts with, or ends with a needle |
+| `select_in(col, v1, v2, ...)` | Data rows whose text is one of the values |
+| `shift(col, by, into)` | A lag when `by` is positive, a lead when it is negative |
+| `diff`, `pct` | Change from the previous number, and that change divided by it |
+| `fill_down`, `fill_up` | Copy the nearest text into empty data cells |
+| `coalesce(a, b, into)` | The first of the two cells that is not empty |
+| `rolling_mean`, `rolling_sum` | A window ending on the current row |
+| `cumprod`, `cummin`, `cummax` | Running product, minimum, and maximum |
+| `zscore`, `minmax` | Distance from the mean, and a scale from 0 to 1 |
+| `log_col`, `log10_col`, `exp_col`, `sqrt_col`, `pow_col` | The column, updated in place |
+| `percent_rank`, `dense_rank`, `row_number`, `ntile` | Rank of each number. `row_number` starts at 1 for the smallest |
+| `nunique`, `names`, `mode` | How many distinct values, the column names, and the most common text |
+| `prod`, `sem`, `mad`, `skew`, `kurtosis`, `cov` | Product, standard error, median absolute deviation, skew, excess kurtosis, and covariance |
+| `corr_matrix()` | Correlation of every numeric column |
+| `outliers(col)` | Rows outside one and a half times the interquartile range |
+| `group_nunique(key, value)` | Distinct values in each group |
+| `sample(n, seed)` | `n` data rows, in their original order |
+
+Click a cell in the IDE, or use the arrow keys. The bar above the sheet shows its address and its full value. An empty cell is blank there. A csv smaller than 8192 cells is parsed on the caller.
+
+## Queries
+
+A query result is the same kind of table, so `sheet['name']` and the other column calls work on it.
+
+```strand
+sheet = query_sqlite('shop.db', 'select name, n from item order by name')
+print(sheet['name'])
+sheet.free()
+```
+
+## Preset files
+
+An opener returns a value. The file does not change until a writer runs. Put the value in a variable and use that variable for every later call.
+
+`open_<type>(path)` opens that file type. The type is the extension, so any suffix is a call: `open_png`, `open_mp3`, `open_yaml`, `open_py`, `open_log`. `open_file(path)` reads the extension and returns the same value. A relative path is found in the project folder. A full path, including one copied from the file explorer, is opened where it is. Write a copied Windows path as `r'C:\Users\ada\scores.csv'` so the backslashes stay. Quotes around a copied path are ignored. A path kept in a variable works the same way when that variable was set to the path text. A run looks for a relative path in the project folder.
+
+Storing a value writes nothing. In the IDE and in a notebook, the value named on the last line is shown, and `print` shows a value in the same place. A table, and CSV or TSV text with equal columns, is a spreadsheet there: letters across the top, row numbers down the side, and the cells scroll inside the grid. A later table with a different width is another sheet. On the command line a grid is one `["cell", "cell"]` row per line, and an empty cell is `""`. `print(data.len(pic))` is the size of a binary file, because a zero byte inside those bytes ends `print`.
+
+| Call | Result |
+| --- | --- |
+| `open_file` on those types, and `open_csv` `open_tsv` `open_tab` `open_ini` `open_json` `open_xlsx` `open_xlsm` | A table. The IDE and a notebook show a scrollable sheet. |
+| `open_zip` `open_jar` `open_war` `open_ear` `open_apk` `open_cbz` | A table of `name` and `size`. `print` is a spreadsheet too. |
+| `open_txt` `open_md` `open_html` `open_xml` `open_yaml` `open_py` `open_log`, and other source, markup, and config types | The file text. `print` writes that text. |
+| `open_pdf` `open_docx` | The text extracted from the document. |
+| `open_png` `open_jpg` `open_mp3` `open_mp4` `open_exe`, and every other type | The raw bytes. Print `data.len`. |
+
+A source extension returns the file text. `open_ipynb` and `open_nb` return the code cells and leave the markdown cells out. A suffix that is not listed above is still a call: text when the bytes look like text, and raw bytes otherwise. The second argument is an encoding for text, or a sheet name for `open_xlsx`. A missing file returns `null`. `open_htm` is `open_html`. `open_jpg` is `open_jpeg`. `examples/open_kinds.strand` prints one file of each kind.
+
+`write_csv(sheet)` returns the CSV text of the variable. `write_csv('out.csv', sheet)` writes a new file and returns the byte count, or `-1`. `sheet.csv()` is the same text. `write_tsv`, `write_ini`, and `write_json` do the same for their formats. `examples/table_edit.strand` edits a cell and writes the sheet. An optional encoding is the last argument of the file form: `write_text('wide.txt', 'Ada', 'utf-16le')`.
+
+`write_text` always takes a path, because a text variable already is the information. `write_xlsx`, `write_docx`, and `write_pdf` also take a path. Export a sheet's information with `sheet.csv()`.
+
+Encodings are `utf-8`, `utf-8-sig`, `utf-16`, `utf-16le`, `utf-16be`, `latin-1`, `windows-1252`, and `ascii`. With no encoding, a BOM wins and is not part of the text, so `write_text('wide.txt', 'Ada', 'utf-16le')` then `open_txt('wide.txt')` prints `Ada`. Otherwise the bytes are UTF-8, and invalid UTF-8 is read as Windows-1252. The variable is always UTF-8.
+
+Text (`open_txt`, `open_html`, `open_docx`, `open_pdf`, `open_zip_text`, `env`, `hostname`, `user_name`, `os_name`, `run`, and the path calls) has `len`, `slice`, `find`, `count`, `contains`, `starts`, `ends`, `lower`, `upper`, `trim`, `replace`, `replace_all`, `lines`, and `split`. Case changes are ASCII. `lines` and `split` return a one-column table. `text_join(sheet, separator)` builds text again. `html_text(markup)` returns a new variable with the tags removed. `sheet.lower()` is an error.
+
+Bytes from `open_bytes` stay raw. Use `bytes_find`, `bytes_slice`, `bytes_replace`, and `data.len`. `lower` and `lines` are for text.
+
+Every grid is a table: `open_file`, the typed `open_csv`, `open_tsv`, `open_ini`, `open_json`, and `open_xlsx` calls, and every `query_` call. `csv` and `table` are the same module. `sheet[row, col] = text` writes a cell, and a number writes the numeric cell. Sums and column updates of 8192 or more cells use the thread pool.
+
+`open_ini` is columns `section`, `key`, and `value`, with those names in row 0. `write_ini` fails unless the table still has those three columns, and it skips that name row. `open_zip` and the other archive openers are columns `name` and `size`. `list_folder`, `list_files`, and `list_dirs` are `name` and `kind`. `list_env` is `name` and `value`. `find_files` is `path`. `lines` is `line`. `split` is `part`. `open_json` accepts a top-level array of flat objects, an array of arrays, or an array of values. Nested values stay text. `open_xlsx(path)` is the first sheet. `open_xlsx(path, 'Sheet1')` selects a name, ignoring letter case. A name that is not in the workbook opens the first sheet. Formulas, charts, and styling are dropped. A blank cell prints as `""` on the command line and as an empty cell in the IDE spreadsheet. `write_xlsx` writes the table you edited as one sheet named `Sheet1`.
+
+`open_docx` is the paragraph text. `write_docx` stores new text and does not keep styles or images. `open_pdf` extracts text from simple content streams. It does not render a page or read a scan. `write_pdf` writes that text as a plain one-font PDF. `list_zip` is a snapshot of `name` and `size`. `open_zip_text(path, name)`, `extract_zip(path, folder)`, and `add_zip(path, name, text)` read or change the archive.
+
+`list_folder`, `list_files`, `list_dirs`, `find_files`, and `list_env` are snapshots. Sorting or `set` changes the variable only. `rename`, `copy_file`, `copy_tree`, `remove_file`, `remove_folder`, `remove_tree`, `make_folder`, `touch`, and `set_env` change the computer. `remove_tree` deletes everything under that folder. `file_exists`, `is_file`, `is_dir`, `file_size`, `file_modified`, and `cpu_count` are a bool or a number, not a dataset. `path_join`, `path_name`, `path_parent`, and `path_ext` edit characters. They do not move a file. `run(command)` and `run(command, input)` return the command's standard output. `file.open` stays the low-level handle and is not a table.
+
 ## Databases, warehouses, and cloud
 
 `query_sqlite(path, sql)` runs one SQL statement and returns a table. `print` draws that table as a spreadsheet in the IDE. The call is the database. A missing tool or a failed statement returns a one-column table named `error`. Short names are the same call: `query_sqlite3`, `query_pg`, `query_postgresql`, `query_mariadb`, `query_mssql`, `query_mssqlserver`, and `query_bq`.
@@ -324,9 +380,56 @@ One call is one statement. `examples/query_shop.strand` builds a SQLite file and
 
 File, query, HTTP, and cloud calls are not inside `parallel for` or a `gpu` function. Read a file or a query result first, then scan the array or the table on the thread pool.
 
-`print(value)` writes one value and a newline. Integers print in decimal. Floats that are whole numbers in range print as integers; other floats print with `%.9g` (`f32`) or `%.17g` (`float`). `bool` prints `true` or `false`. `text` prints the string (`null` if the pointer is null). A `table` prints one `[...]` row per line. Other pointers print an address.
+<!-- tab: Systems -->
 
-`clock_ns()` returns a monotonic clock reading in nanoseconds, for benchmarks.
+# Systems
+
+`file`, `thread`, and `data` are modules. They are not variables. Copy the calls in the sections below. The names do not change from program to program. Use `parallel for` when each index owns its own element. Use `thread.spawn` when one extra function should run beside the caller. Join every spawn.
+
+## Memory and files
+
+```text
+alloc(nbytes: int) -> *void
+free(p: *void)
+open(path: text, mode: int) -> int
+open(path: text, mode: text) -> int
+read(fd: int, buf: *void, n: int) -> int
+write(fd: int, buf: *void, n: int) -> int
+close(fd: int)
+file.open(path, mode) -> int
+file.read(fd, buf, n) -> int
+file.write(fd, buf, n) -> int
+file.close(fd)
+```
+
+`alloc` returns `null` if `nbytes < 0` or the system cannot satisfy the request. `alloc(0)` returns a unique allocation. `free(null)` does nothing. `*void` converts to and from any pointer type, so `alloc` can initialize `*float`, `*int`, or `text`.
+
+A mode string is `"r"` or `"read"`, `"w"` or `"write"`, `"a"` or `"append"`. The integers `0`, `1`, and `2` are those same modes. An unknown mode returns `-1`. `read` and `write` return the byte count, or `-1` on a bad descriptor. Strings are `text`. String literals are null-terminated.
+
+```strand
+fd = file.open('out.txt', 'w')
+file.write(fd, 'hi\n', 3)
+file.close(fd)
+```
+
+A whole text file is one call. Single quotes and double quotes are both strings.
+
+```text
+open_<type>(path: text) -> text or table
+open_<type>(path: text, encoding: text) -> text or table
+open_file(path: text) -> text or table
+write_text(path: text, text: text) -> int
+```
+
+`open_txt('note.txt')` reads the file and returns the text. Failure returns `null`. The text is a byte array, so `data.len` is its size and `data.free` releases it. `write_text('note.txt', 'hello')` replaces the file with that text and returns the byte count, or `-1` if it cannot write. `open_text` is the older name of `open_txt`.
+
+```strand
+note = open_txt('note.txt')
+print(note)
+data.free(note)
+```
+
+Scan a large text on the thread pool after it is loaded. `parallel for` walks the bytes. It does not call `open_text` or `write_text`.
 
 ## Data arrays
 
@@ -426,15 +529,3 @@ end
 `overlap` is for different host work beside one `gpu` call. The `gpu` call still splits its own elements across the CPU and the GPU. `overlap` starts that call, runs the `cpu` block on the caller, then joins. Arguments to the `gpu` call are captured before either side runs. The `cpu` block may contain any ordinary statements. The `gpu` block is exactly one `gpu` function call. The two sides must not free or mutate the same memory. When CUDA is not used, the `gpu` call runs on its own threads at the same time as the `cpu` block, via the thread pool or a private team.
 
 With CUDA, the generated `.cu` file defines an `extern "C"` launcher per `gpu` function. The host binary calls that launcher instead of the thread-pool fallback.
-
-## C calls
-
-```strand
-extern def puts(s: text) -> i32
-```
-
-`extern def` declares a C function. `extern fn` is the same declaration. The generated C uses the same name and the same parameter types. The system C compiler links it. Variadic C functions are not declared this way.
-
-## What is still out of scope
-
-Structs, unions, a borrow checker, inline assembly, self-hosting, and automatic placement of ordinary pointer-chasing code onto the GPU. Those wait until the C subset, the thread pool, and the GPU launch path are solid.

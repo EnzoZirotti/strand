@@ -54,7 +54,89 @@ const RESERVED: &[&str] = &[
     "csv_scale_col",
     "csv_add_col_num",
     "csv_group_sum",
+    "csv_group_mean",
+    "csv_group_min",
+    "csv_group_max",
+    "csv_group_count",
     "csv_header",
+    "csv_column",
+    "csv_pick",
+    "csv_median",
+    "csv_stdev",
+    "csv_var",
+    "csv_quantile",
+    "csv_corr",
+    "csv_counts",
+    "csv_describe",
+    "csv_drop_na",
+    "csv_fill",
+    "csv_rename",
+    "csv_head",
+    "csv_tail",
+    "csv_top",
+    "csv_bottom",
+    "csv_join",
+    "csv_left_join",
+    "csv_calc",
+    "csv_cumsum",
+    "csv_rank",
+    "csv_clip",
+    "csv_round_col",
+    "csv_abs_col",
+    "csv_select_ne",
+    "csv_between",
+    "csv_right_join",
+    "csv_outer_join",
+    "csv_anti_join",
+    "csv_pivot",
+    "csv_melt",
+    "csv_transpose",
+    "csv_dummies",
+    "csv_bin",
+    "csv_qcut",
+    "csv_replace",
+    "csv_lower_col",
+    "csv_upper_col",
+    "csv_trim_col",
+    "csv_select_has",
+    "csv_select_starts",
+    "csv_select_ends",
+    "csv_select_in",
+    "csv_shift",
+    "csv_diff",
+    "csv_pct",
+    "csv_fill_down",
+    "csv_fill_up",
+    "csv_coalesce",
+    "csv_nunique",
+    "csv_names",
+    "csv_mode",
+    "csv_prod",
+    "csv_sem",
+    "csv_mad",
+    "csv_skew",
+    "csv_kurtosis",
+    "csv_cov",
+    "csv_log_col",
+    "csv_log10_col",
+    "csv_exp_col",
+    "csv_sqrt_col",
+    "csv_pow_col",
+    "csv_zscore",
+    "csv_minmax",
+    "csv_percent_rank",
+    "csv_dense_rank",
+    "csv_row_number",
+    "csv_ntile",
+    "csv_rolling_mean",
+    "csv_rolling_sum",
+    "csv_cumprod",
+    "csv_cummin",
+    "csv_cummax",
+    "csv_sample",
+    "csv_corr_matrix",
+    "csv_outliers",
+    "csv_group_nunique",
     "csv_text",
     "tsv_text",
     "json_text",
@@ -134,6 +216,7 @@ const RESERVED: &[&str] = &[
     "text_replace",
     "text_replace_all",
     "text_lines",
+    "table_parse",
     "text_split",
     "text_join",
     "bytes_find",
@@ -153,6 +236,7 @@ struct Sig {
 struct Scope {
     vars: HashMap<String, Ty>,
     immutable: HashSet<String>,
+    texts: HashMap<String, String>,
 }
 
 struct Checker<'a> {
@@ -402,6 +486,7 @@ impl<'a> Checker<'a> {
         self.scopes.push(Scope {
             vars: HashMap::new(),
             immutable: HashSet::new(),
+            texts: HashMap::new(),
         });
     }
 
@@ -422,6 +507,32 @@ impl<'a> Checker<'a> {
         }
         scope.vars.insert(name.to_string(), ty);
         Ok(())
+    }
+
+    fn note_text(&mut self, name: &str, expr: &ast::Expr) {
+        let text = match &expr.kind {
+            ast::ExprKind::Str(text) => Some(text.clone()),
+            _ => None,
+        };
+        for scope in self.scopes.iter_mut().rev() {
+            if scope.vars.contains_key(name) {
+                if let Some(text) = text {
+                    scope.texts.insert(name.to_string(), text);
+                } else {
+                    scope.texts.remove(name);
+                }
+                return;
+            }
+        }
+    }
+
+    fn known_text(&self, name: &str) -> Option<String> {
+        for scope in self.scopes.iter().rev() {
+            if scope.vars.contains_key(name) {
+                return scope.texts.get(name).cloned();
+            }
+        }
+        None
     }
 
     fn lookup(&self, name: &str) -> Option<Ty> {
@@ -460,6 +571,7 @@ impl<'a> Checker<'a> {
                 if self.gpu && name == "gid" {
                     return Err(CompileError::new(span, "cannot redeclare 'gid'"));
                 }
+                let source = init.as_ref();
                 let (ty, init) = if let Some(ann) = ty {
                     let ty = resolve_type(ann)?;
                     if ty == Ty::Void {
@@ -479,6 +591,9 @@ impl<'a> Checker<'a> {
                     (checked.ty.clone(), Some(checked))
                 };
                 self.define(name, ty.clone(), span)?;
+                if let Some(expr) = source {
+                    self.note_text(name, expr);
+                }
                 ir::StmtKind::Let {
                     name: name.clone(),
                     ty,
@@ -538,12 +653,14 @@ impl<'a> Checker<'a> {
                         }
                         let ty = checked.ty.clone();
                         self.define(name, ty.clone(), span)?;
+                        self.note_text(name, rhs);
                         ir::StmtKind::Let {
                             name: name.clone(),
                             ty,
                             init: Some(checked),
                         }
                     } else {
+                        self.note_text(name, rhs);
                         let lhs = self.as_lvalue(lhs)?;
                         if let LValue::Var { name, .. } = &lhs {
                             if self.is_immutable(name) {
@@ -837,8 +954,26 @@ impl<'a> Checker<'a> {
                 } else {
                 let base = self.check_expr(base, None)?;
                 if base.ty == Ty::Table {
-                    return Err(CompileError::new(span, "a csv cell is written sheet[row, col]"));
-                }
+                    if self.gpu {
+                        return Err(CompileError::new(span, "a gpu function cannot use a csv"));
+                    }
+                    let index = self.check_expr(index, None)?;
+                    if index.ty != str_ty() {
+                        return Err(CompileError::new(
+                            span,
+                            "a column is sheet['name'], and a cell is sheet[row, col]",
+                        ));
+                    }
+                    ir::Expr {
+                        kind: ir::ExprKind::Call {
+                            name: "csv_column".into(),
+                            args: vec![base, index],
+                            kind: CallKind::Builtin,
+                        },
+                        ty: Ty::Table,
+                        span,
+                    }
+                } else {
                 let elem = match &base.ty {
                     Ty::Ptr(inner) if **inner != Ty::Void => (**inner).clone(),
                     _ => {
@@ -856,6 +991,7 @@ impl<'a> Checker<'a> {
                     },
                     ty: elem,
                     span,
+                }
                 }
                 }
             }
@@ -1325,6 +1461,20 @@ impl<'a> Checker<'a> {
         self.check_expr(expr, Some(&Ty::I64))
     }
 
+    fn arg_col(&mut self, expr: &ast::Expr, span: Span, name: &str) -> Result<ir::Expr> {
+        let arg = self.check_expr(expr, None)?;
+        if arg.ty == str_ty() {
+            return Ok(arg);
+        }
+        if arg.ty.is_int() {
+            return self.finish(arg, Some(&Ty::I64));
+        }
+        Err(CompileError::new(
+            span,
+            format!("{name} expects a column number or a column name"),
+        ))
+    }
+
     fn arg_f64(&mut self, expr: &ast::Expr) -> Result<ir::Expr> {
         self.check_expr(expr, Some(&Ty::F64))
     }
@@ -1408,9 +1558,14 @@ impl<'a> Checker<'a> {
             }
         };
         let named = name.strip_prefix("open_").unwrap();
+        let written = match &args[0].kind {
+            ast::ExprKind::Str(text) => Some(text.clone()),
+            ast::ExprKind::Var(var) => self.known_text(var),
+            _ => None,
+        };
         let (kind, as_text) = if named == "file" {
-            if let ast::ExprKind::Str(text) = &args[0].kind {
-                (canon_open_kind(path_extension(text)), false)
+            if let Some(text) = written {
+                (canon_open_kind(path_extension(bare_path(&text))), false)
             } else {
                 (String::new(), true)
             }
@@ -1574,11 +1729,7 @@ impl<'a> Checker<'a> {
         let text = str_ty();
         let table_one = matches!(
             name,
-            "csv_min"
-                | "csv_max"
-                | "csv_mean"
-                | "csv_count"
-                | "csv_text"
+            "csv_text"
                 | "tsv_text"
                 | "json_text"
                 | "ini_text"
@@ -1590,8 +1741,6 @@ impl<'a> Checker<'a> {
             self.one_name(args, 1, span, name)?;
             let arg = self.arg_table(&args[0], span, name)?;
             let ty = match name {
-                "csv_min" | "csv_max" | "csv_mean" => Ty::F64,
-                "csv_count" => Ty::I64,
                 "csv_add_row" | "csv_add_col" | "csv_clear" => Ty::Void,
                 _ => text.clone(),
             };
@@ -1611,9 +1760,16 @@ impl<'a> Checker<'a> {
                     let arg = self.arg_table(&args[0], span, "count")?;
                     Ok(Some((vec![arg], Ty::I64)))
                 } else if args.len() == 2 {
-                    let text_arg = self.arg_text_val(&args[0], span, "count")?;
-                    let needle = self.arg_str(&args[1])?;
-                    Ok(Some((vec![text_arg, needle], Ty::I64)))
+                    let first = self.check_expr(&args[0], None)?;
+                    if first.ty == Ty::Table {
+                        let col = self.arg_col(&args[1], span, "count")?;
+                        Ok(Some((vec![first, col], Ty::I64)))
+                    } else if first.ty == text {
+                        let needle = self.arg_str(&args[1])?;
+                        Ok(Some((vec![first, needle], Ty::I64)))
+                    } else {
+                        Err(CompileError::new(span, "count expects text and a needle, or a table"))
+                    }
                 } else {
                     Err(CompileError::new(span, "count expects text and a needle, or a table"))
                 }
@@ -1629,6 +1785,16 @@ impl<'a> Checker<'a> {
             "text_lines" => {
                 self.one_name(args, 1, span, name)?;
                 Ok(Some((vec![self.arg_text_val(&args[0], span, name)?], Ty::Table)))
+            }
+            "table_parse" => {
+                if args.len() != 1 && args.len() != 2 {
+                    return Err(CompileError::new(span, "table.parse expects text"));
+                }
+                let mut checked = vec![self.arg_str(&args[0])?];
+                if args.len() == 2 {
+                    checked.push(self.arg_str(&args[1])?);
+                }
+                Ok(Some((checked, Ty::Table)))
             }
             "text_find" | "text_count" | "text_contains" | "text_starts" | "text_ends" | "text_split" => {
                 self.one_name(args, 2, span, name)?;
@@ -1711,8 +1877,10 @@ impl<'a> Checker<'a> {
                 let sheet = self.arg_table(&args[0], span, name)?;
                 let second = if name == "csv_header" {
                     self.arg_str(&args[1])?
-                } else {
+                } else if name == "csv_drop_row" {
                     self.arg_i64(&args[1])?
+                } else {
+                    self.arg_col(&args[1], span, name)?
                 };
                 let ty = if name == "csv_drop_row" || name == "csv_drop_col" {
                     Ty::Void
@@ -1747,12 +1915,12 @@ impl<'a> Checker<'a> {
                     Ty::Void,
                 )))
             }
-            "csv_select_eq" => {
+            "csv_select_eq" | "csv_select_ne" => {
                 self.one_name(args, 3, span, name)?;
                 Ok(Some((
                     vec![
                         self.arg_table(&args[0], span, name)?,
-                        self.arg_i64(&args[1])?,
+                        self.arg_col(&args[1], span, name)?,
                         self.arg_str(&args[2])?,
                     ],
                     Ty::Table,
@@ -1763,7 +1931,7 @@ impl<'a> Checker<'a> {
                 Ok(Some((
                     vec![
                         self.arg_table(&args[0], span, name)?,
-                        self.arg_i64(&args[1])?,
+                        self.arg_col(&args[1], span, name)?,
                         self.arg_str(&args[2])?,
                         self.arg_f64(&args[3])?,
                     ],
@@ -1775,19 +1943,19 @@ impl<'a> Checker<'a> {
                 Ok(Some((
                     vec![
                         self.arg_table(&args[0], span, name)?,
-                        self.arg_i64(&args[1])?,
+                        self.arg_col(&args[1], span, name)?,
                         self.arg_f64(&args[2])?,
                     ],
                     Ty::Void,
                 )))
             }
-            "csv_group_sum" => {
+            "csv_group_sum" | "csv_group_mean" | "csv_group_min" | "csv_group_max" => {
                 self.one_name(args, 3, span, name)?;
                 Ok(Some((
                     vec![
                         self.arg_table(&args[0], span, name)?,
-                        self.arg_i64(&args[1])?,
-                        self.arg_i64(&args[2])?,
+                        self.arg_col(&args[1], span, name)?,
+                        self.arg_col(&args[2], span, name)?,
                     ],
                     Ty::Table,
                 )))
@@ -1917,6 +2085,378 @@ impl<'a> Checker<'a> {
                         self.arg_str(&args[3])?,
                     ],
                     text,
+                )))
+            }
+            "csv_min" | "csv_max" | "csv_mean" | "csv_median" | "csv_stdev" | "csv_var" => {
+                if args.len() != 1 && args.len() != 2 {
+                    return Err(CompileError::new(span, format!("{name} expects a table")));
+                }
+                let mut checked = vec![self.arg_table(&args[0], span, name)?];
+                if args.len() == 2 {
+                    checked.push(self.arg_col(&args[1], span, name)?);
+                }
+                Ok(Some((checked, Ty::F64)))
+            }
+            "csv_column" => {
+                self.one_name(args, 2, span, name)?;
+                Ok(Some((
+                    vec![self.arg_table(&args[0], span, name)?, self.arg_str(&args[1])?],
+                    Ty::Table,
+                )))
+            }
+            "csv_pick" => {
+                if args.len() < 2 || args.len() > 17 {
+                    return Err(CompileError::new(span, "pick expects column names"));
+                }
+                let mut checked = vec![self.arg_table(&args[0], span, name)?];
+                for arg in args.iter().skip(1) {
+                    checked.push(self.arg_str(arg)?);
+                }
+                Ok(Some((checked, Ty::Table)))
+            }
+            "csv_quantile" => {
+                if args.len() == 2 {
+                    Ok(Some((
+                        vec![self.arg_table(&args[0], span, name)?, self.arg_f64(&args[1])?],
+                        Ty::F64,
+                    )))
+                } else if args.len() == 3 {
+                    Ok(Some((
+                        vec![
+                            self.arg_table(&args[0], span, name)?,
+                            self.arg_col(&args[1], span, name)?,
+                            self.arg_f64(&args[2])?,
+                        ],
+                        Ty::F64,
+                    )))
+                } else {
+                    Err(CompileError::new(span, "quantile expects a probability, or a column and a probability"))
+                }
+            }
+            "csv_corr" => {
+                self.one_name(args, 3, span, name)?;
+                Ok(Some((
+                    vec![
+                        self.arg_table(&args[0], span, name)?,
+                        self.arg_col(&args[1], span, name)?,
+                        self.arg_col(&args[2], span, name)?,
+                    ],
+                    Ty::F64,
+                )))
+            }
+            "csv_counts" => {
+                self.one_name(args, 2, span, name)?;
+                Ok(Some((
+                    vec![self.arg_table(&args[0], span, name)?, self.arg_col(&args[1], span, name)?],
+                    Ty::Table,
+                )))
+            }
+            "csv_describe" | "csv_drop_na" => {
+                if args.len() != 1 && args.len() != 2 {
+                    return Err(CompileError::new(span, format!("{name} expects a table")));
+                }
+                let mut checked = vec![self.arg_table(&args[0], span, name)?];
+                if args.len() == 2 {
+                    checked.push(self.arg_col(&args[1], span, name)?);
+                }
+                Ok(Some((checked, Ty::Table)))
+            }
+            "csv_fill" => {
+                self.one_name(args, 3, span, name)?;
+                Ok(Some((
+                    vec![
+                        self.arg_table(&args[0], span, name)?,
+                        self.arg_col(&args[1], span, name)?,
+                        self.arg_str(&args[2])?,
+                    ],
+                    Ty::Void,
+                )))
+            }
+            "csv_rename" => {
+                self.one_name(args, 3, span, name)?;
+                Ok(Some((
+                    vec![
+                        self.arg_table(&args[0], span, name)?,
+                        self.arg_str(&args[1])?,
+                        self.arg_str(&args[2])?,
+                    ],
+                    Ty::Void,
+                )))
+            }
+            "csv_head" | "csv_tail" => {
+                self.one_name(args, 2, span, name)?;
+                Ok(Some((
+                    vec![self.arg_table(&args[0], span, name)?, self.arg_i64(&args[1])?],
+                    Ty::Table,
+                )))
+            }
+            "csv_top" | "csv_bottom" => {
+                self.one_name(args, 3, span, name)?;
+                Ok(Some((
+                    vec![
+                        self.arg_table(&args[0], span, name)?,
+                        self.arg_col(&args[1], span, name)?,
+                        self.arg_i64(&args[2])?,
+                    ],
+                    Ty::Table,
+                )))
+            }
+            "csv_between" => {
+                self.one_name(args, 4, span, name)?;
+                Ok(Some((
+                    vec![
+                        self.arg_table(&args[0], span, name)?,
+                        self.arg_col(&args[1], span, name)?,
+                        self.arg_f64(&args[2])?,
+                        self.arg_f64(&args[3])?,
+                    ],
+                    Ty::Table,
+                )))
+            }
+            "csv_join" | "csv_left_join" | "csv_right_join" | "csv_outer_join" | "csv_anti_join" => {
+                self.one_name(args, 3, span, name)?;
+                Ok(Some((
+                    vec![
+                        self.arg_table(&args[0], span, name)?,
+                        self.arg_table(&args[1], span, name)?,
+                        self.arg_str(&args[2])?,
+                    ],
+                    Ty::Table,
+                )))
+            }
+            "csv_calc" => {
+                self.one_name(args, 5, span, name)?;
+                Ok(Some((
+                    vec![
+                        self.arg_table(&args[0], span, name)?,
+                        self.arg_col(&args[1], span, name)?,
+                        self.arg_str(&args[2])?,
+                        self.arg_col(&args[3], span, name)?,
+                        self.arg_str(&args[4])?,
+                    ],
+                    Ty::Void,
+                )))
+            }
+            "csv_cumsum" | "csv_rank" => {
+                self.one_name(args, 3, span, name)?;
+                Ok(Some((
+                    vec![
+                        self.arg_table(&args[0], span, name)?,
+                        self.arg_col(&args[1], span, name)?,
+                        self.arg_str(&args[2])?,
+                    ],
+                    Ty::Void,
+                )))
+            }
+            "csv_clip" => {
+                self.one_name(args, 4, span, name)?;
+                Ok(Some((
+                    vec![
+                        self.arg_table(&args[0], span, name)?,
+                        self.arg_col(&args[1], span, name)?,
+                        self.arg_f64(&args[2])?,
+                        self.arg_f64(&args[3])?,
+                    ],
+                    Ty::Void,
+                )))
+            }
+            "csv_round_col" => {
+                self.one_name(args, 3, span, name)?;
+                Ok(Some((
+                    vec![
+                        self.arg_table(&args[0], span, name)?,
+                        self.arg_col(&args[1], span, name)?,
+                        self.arg_i64(&args[2])?,
+                    ],
+                    Ty::Void,
+                )))
+            }
+            "csv_pivot" => {
+                self.one_name(args, 4, span, name)?;
+                Ok(Some((
+                    vec![
+                        self.arg_table(&args[0], span, name)?,
+                        self.arg_col(&args[1], span, name)?,
+                        self.arg_col(&args[2], span, name)?,
+                        self.arg_col(&args[3], span, name)?,
+                    ],
+                    Ty::Table,
+                )))
+            }
+            "csv_melt" | "csv_dummies" | "csv_outliers" => {
+                self.one_name(args, 2, span, name)?;
+                Ok(Some((
+                    vec![self.arg_table(&args[0], span, name)?, self.arg_col(&args[1], span, name)?],
+                    Ty::Table,
+                )))
+            }
+            "csv_transpose" | "csv_names" | "csv_corr_matrix" => {
+                self.one_name(args, 1, span, name)?;
+                Ok(Some((vec![self.arg_table(&args[0], span, name)?], Ty::Table)))
+            }
+            "csv_bin" | "csv_qcut" | "csv_ntile" => {
+                self.one_name(args, 4, span, name)?;
+                Ok(Some((
+                    vec![
+                        self.arg_table(&args[0], span, name)?,
+                        self.arg_col(&args[1], span, name)?,
+                        self.arg_i64(&args[2])?,
+                        self.arg_str(&args[3])?,
+                    ],
+                    Ty::Void,
+                )))
+            }
+            "csv_replace" => {
+                self.one_name(args, 4, span, name)?;
+                Ok(Some((
+                    vec![
+                        self.arg_table(&args[0], span, name)?,
+                        self.arg_col(&args[1], span, name)?,
+                        self.arg_str(&args[2])?,
+                        self.arg_str(&args[3])?,
+                    ],
+                    Ty::Void,
+                )))
+            }
+            "csv_lower_col" | "csv_upper_col" | "csv_trim_col" | "csv_fill_down" | "csv_fill_up"
+            | "csv_log_col" | "csv_log10_col" | "csv_exp_col" | "csv_sqrt_col" => {
+                self.one_name(args, 2, span, name)?;
+                Ok(Some((
+                    vec![self.arg_table(&args[0], span, name)?, self.arg_col(&args[1], span, name)?],
+                    Ty::Void,
+                )))
+            }
+            "csv_select_has" | "csv_select_starts" | "csv_select_ends" => {
+                self.one_name(args, 3, span, name)?;
+                Ok(Some((
+                    vec![
+                        self.arg_table(&args[0], span, name)?,
+                        self.arg_col(&args[1], span, name)?,
+                        self.arg_str(&args[2])?,
+                    ],
+                    Ty::Table,
+                )))
+            }
+            "csv_select_in" => {
+                if args.len() < 3 || args.len() > 18 {
+                    return Err(CompileError::new(span, "select_in expects a column and values"));
+                }
+                let mut checked = vec![
+                    self.arg_table(&args[0], span, name)?,
+                    self.arg_col(&args[1], span, name)?,
+                ];
+                for arg in args.iter().skip(2) {
+                    checked.push(self.arg_str(arg)?);
+                }
+                Ok(Some((checked, Ty::Table)))
+            }
+            "csv_shift" | "csv_rolling_mean" | "csv_rolling_sum" => {
+                self.one_name(args, 4, span, name)?;
+                Ok(Some((
+                    vec![
+                        self.arg_table(&args[0], span, name)?,
+                        self.arg_col(&args[1], span, name)?,
+                        self.arg_i64(&args[2])?,
+                        self.arg_str(&args[3])?,
+                    ],
+                    Ty::Void,
+                )))
+            }
+            "csv_diff" | "csv_pct" | "csv_zscore" | "csv_minmax" | "csv_percent_rank" | "csv_dense_rank"
+            | "csv_row_number" | "csv_cumprod" | "csv_cummin" | "csv_cummax" => {
+                self.one_name(args, 3, span, name)?;
+                Ok(Some((
+                    vec![
+                        self.arg_table(&args[0], span, name)?,
+                        self.arg_col(&args[1], span, name)?,
+                        self.arg_str(&args[2])?,
+                    ],
+                    Ty::Void,
+                )))
+            }
+            "csv_coalesce" => {
+                self.one_name(args, 4, span, name)?;
+                Ok(Some((
+                    vec![
+                        self.arg_table(&args[0], span, name)?,
+                        self.arg_col(&args[1], span, name)?,
+                        self.arg_col(&args[2], span, name)?,
+                        self.arg_str(&args[3])?,
+                    ],
+                    Ty::Void,
+                )))
+            }
+            "csv_nunique" => {
+                self.one_name(args, 2, span, name)?;
+                Ok(Some((
+                    vec![self.arg_table(&args[0], span, name)?, self.arg_col(&args[1], span, name)?],
+                    Ty::I64,
+                )))
+            }
+            "csv_mode" => {
+                self.one_name(args, 2, span, name)?;
+                Ok(Some((
+                    vec![self.arg_table(&args[0], span, name)?, self.arg_col(&args[1], span, name)?],
+                    text,
+                )))
+            }
+            "csv_prod" | "csv_sem" | "csv_mad" | "csv_skew" | "csv_kurtosis" => {
+                self.one_name(args, 2, span, name)?;
+                Ok(Some((
+                    vec![self.arg_table(&args[0], span, name)?, self.arg_col(&args[1], span, name)?],
+                    Ty::F64,
+                )))
+            }
+            "csv_cov" => {
+                self.one_name(args, 3, span, name)?;
+                Ok(Some((
+                    vec![
+                        self.arg_table(&args[0], span, name)?,
+                        self.arg_col(&args[1], span, name)?,
+                        self.arg_col(&args[2], span, name)?,
+                    ],
+                    Ty::F64,
+                )))
+            }
+            "csv_pow_col" => {
+                self.one_name(args, 3, span, name)?;
+                Ok(Some((
+                    vec![
+                        self.arg_table(&args[0], span, name)?,
+                        self.arg_col(&args[1], span, name)?,
+                        self.arg_f64(&args[2])?,
+                    ],
+                    Ty::Void,
+                )))
+            }
+            "csv_sample" => {
+                self.one_name(args, 3, span, name)?;
+                Ok(Some((
+                    vec![
+                        self.arg_table(&args[0], span, name)?,
+                        self.arg_i64(&args[1])?,
+                        self.arg_i64(&args[2])?,
+                    ],
+                    Ty::Table,
+                )))
+            }
+            "csv_group_nunique" => {
+                self.one_name(args, 3, span, name)?;
+                Ok(Some((
+                    vec![
+                        self.arg_table(&args[0], span, name)?,
+                        self.arg_col(&args[1], span, name)?,
+                        self.arg_col(&args[2], span, name)?,
+                    ],
+                    Ty::Table,
+                )))
+            }
+            "csv_abs_col" | "csv_group_count" => {
+                self.one_name(args, 2, span, name)?;
+                let ty = if name == "csv_group_count" { Ty::Table } else { Ty::Void };
+                Ok(Some((
+                    vec![self.arg_table(&args[0], span, name)?, self.arg_col(&args[1], span, name)?],
+                    ty,
                 )))
             }
             "run" => {
@@ -2131,8 +2671,16 @@ impl<'a> Checker<'a> {
                 (vec![arg], Ty::I64)
             }
             "csv_sum" => {
-                let arg = self.expect_csv(args, span, name)?;
-                (vec![arg], Ty::F64)
+                if args.len() == 1 {
+                    let arg = self.expect_csv(args, span, name)?;
+                    (vec![arg], Ty::F64)
+                } else if args.len() == 2 {
+                    let sheet = self.arg_table(&args[0], span, name)?;
+                    let col = self.arg_col(&args[1], span, name)?;
+                    (vec![sheet, col], Ty::F64)
+                } else {
+                    return Err(CompileError::new(span, "sum expects a table"));
+                }
             }
             "csv_free" => {
                 let arg = self.expect_csv(args, span, name)?;
@@ -2348,6 +2896,18 @@ fn canon_open_kind(kind: &str) -> String {
         "markdown" => "md".into(),
         other => other.to_string(),
     }
+}
+
+fn bare_path(path: &str) -> &str {
+    let path = path.trim();
+    let bytes = path.as_bytes();
+    if bytes.len() >= 2 {
+        let quote = bytes[0];
+        if (quote == b'"' || quote == b'\'') && bytes[bytes.len() - 1] == quote {
+            return &path[1..path.len() - 1];
+        }
+    }
+    path
 }
 
 fn path_extension(path: &str) -> &str {

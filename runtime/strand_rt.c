@@ -198,6 +198,8 @@ static FILE *file_get(int64_t fd) {
     return fp;
 }
 
+static char *clean_user_path(const char *path);
+
 int64_t strand_open(const char *path, int64_t mode) {
     strand_init();
     if (!path) {
@@ -213,7 +215,9 @@ int64_t strand_open(const char *path, int64_t mode) {
     } else {
         return -1;
     }
-    FILE *fp = fopen(path, how);
+    char *cleaned = clean_user_path(path);
+    FILE *fp = fopen(cleaned ? cleaned : path, how);
+    free(cleaned);
     if (!fp) {
         return -1;
     }
@@ -236,14 +240,56 @@ int64_t strand_open_mode(const char *path, const char *mode) {
     return -1;
 }
 
+static char *clean_user_path(const char *path) {
+    const char *s;
+    size_t n;
+    char *out;
+    if (!path) {
+        return NULL;
+    }
+    s = path;
+    while (*s == ' ' || *s == '\t' || *s == '\r' || *s == '\n') {
+        s++;
+    }
+    n = strlen(s);
+    while (n > 0 && (s[n - 1] == ' ' || s[n - 1] == '\t' || s[n - 1] == '\r' || s[n - 1] == '\n')) {
+        n--;
+    }
+    if (n >= 2 && ((s[0] == '"' && s[n - 1] == '"') || (s[0] == '\'' && s[n - 1] == '\''))) {
+        s++;
+        n -= 2;
+    }
+    if (n >= 7 && strncmp(s, "file://", 7) == 0) {
+        s += 7;
+        n -= 7;
+        if (n >= 3 && s[0] == '/' && ((s[1] >= 'A' && s[1] <= 'Z') || (s[1] >= 'a' && s[1] <= 'z')) && s[2] == ':') {
+            s++;
+            n--;
+        }
+    }
+    out = (char *)malloc(n + 1);
+    if (!out) {
+        return NULL;
+    }
+    if (n > 0) {
+        memcpy(out, s, n);
+    }
+    out[n] = 0;
+    return out;
+}
+
 uint8_t *strand_read_file(const char *path, int64_t *out_len) {
+    char *cleaned;
     if (out_len) {
         *out_len = 0;
     }
+    cleaned = clean_user_path(path);
+    path = cleaned ? cleaned : path;
     if (!path) {
         return NULL;
     }
     FILE *fp = fopen(path, "rb");
+    free(cleaned);
     if (!fp) {
         return NULL;
     }

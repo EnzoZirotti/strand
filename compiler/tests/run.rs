@@ -89,15 +89,15 @@ fn programs_match_their_expected_output() {
         ("parallel_sum.strand", "100000\n"),
         ("table_edit.strand", "[\"name\", \"score\"]\n[\"ada\", \"11\"]\n[\"bea\", \"20\"]\n31\nname,score\nada,11\nbea,20\n\n3\n"),
         ("text_edit.strand", "jello\nAda\n"),
-        ("folder_snap.strand", "[\"a.txt\", \"file\"]\ntrue\nfalse\n"),
+        ("folder_snap.strand", "[\"name\", \"kind\"]\n[\"a.txt\", \"file\"]\ntrue\nfalse\n"),
         (
             "office.strand",
             "Hello Ada\nHello Ada\nHello Ada\n[\"name\", \"n\"]\n[\"ada\", \"1\"]\n[\"name\", \"n\"]\n[\"ada\", \"1\"]\n",
         ),
-        ("records.strand", "[\"pet\", \"name\", \"ada\"]\n[\"name\", \"n\"]\n[\"ada\", \"1\"]\nyes\n[\"a\", \"b\"]\n"),
+        ("records.strand", "[\"section\", \"key\", \"value\"]\n[\"pet\", \"name\", \"ada\"]\n[\"name\", \"n\"]\n[\"ada\", \"1\"]\nyes\n[\"a\", \"b\"]\n"),
         (
             "open_kinds.strand",
-            "hello\nprint(1)\n\nprint(8)\n\npub fn main() void {}\n\n[\"name\", \"n\"]\n[\"ada\", \"2\"]\n2\n[\"a\", \"b\"]\n[\"pet\", \"name\", \"ada\"]\n[\"name\"]\n[\"ada\"]\n[\"name\", \"n\"]\n[\"ada\", \"2\"]\n[\"name\", \"n\"]\n[\"ada\", \"2\"]\n[\"note.txt\", \"6\"]\ninside\nHello Ada\nHello Ada\nHello Ada\n3\n3\ncustom\nAda\n0\nname,n\nada,2\n\n",
+            "hello\nprint(1)\n\nprint(8)\n\npub fn main() void {}\n\n[\"name\", \"n\"]\n[\"ada\", \"2\"]\n2\n[\"a\", \"b\"]\n[\"section\", \"key\", \"value\"]\n[\"pet\", \"name\", \"ada\"]\n[\"name\"]\n[\"ada\"]\n[\"name\", \"n\"]\n[\"ada\", \"2\"]\n[\"name\", \"n\"]\n[\"ada\", \"2\"]\n[\"name\", \"size\"]\n[\"note.txt\", \"6\"]\ninside\nHello Ada\nHello Ada\nHello Ada\n3\n3\ncustom\nAda\n0\nname,n\nada,2\n\n",
         ),
         (
             "run_kinds.strand",
@@ -267,18 +267,18 @@ write_pdf('note.pdf', 'Hello Ada')
         ("table-csv", "open_csv('f.csv')", "name"),
         ("table-tsv", "open_tsv('f.tsv')", "name"),
         ("table-tab", "open_tab('f.tab')", "name"),
-        ("table-ini", "open_ini('f.ini')", "pet"),
+        ("table-ini", "open_ini('f.ini')", "section"),
         ("table-json", "open_json('f.json')", "name"),
         ("table-xlsx", "open_xlsx('sample.xlsx')", "name"),
         ("table-xlsx-name", "open_xlsx('sample.xlsx', 'sheet1')", "name"),
         ("table-xlsx-missing", "open_xlsx('sample.xlsx', 'Nope')", "name"),
         ("table-xlsm", "open_xlsm('sample.xlsm')", "name"),
-        ("table-zip", "open_zip('pack.zip')", "note.txt"),
-        ("table-jar", "open_jar('pack.jar')", "note.txt"),
-        ("table-war", "open_war('pack.war')", "note.txt"),
-        ("table-ear", "open_ear('pack.ear')", "note.txt"),
-        ("table-apk", "open_apk('pack.apk')", "note.txt"),
-        ("table-cbz", "open_cbz('pack.cbz')", "note.txt"),
+        ("table-zip", "open_zip('pack.zip')", "name"),
+        ("table-jar", "open_jar('pack.jar')", "name"),
+        ("table-war", "open_war('pack.war')", "name"),
+        ("table-ear", "open_ear('pack.ear')", "name"),
+        ("table-apk", "open_apk('pack.apk')", "name"),
+        ("table-cbz", "open_cbz('pack.cbz')", "name"),
         ("file-csv", "open_file('f.csv')", "name"),
     ] {
         src.push_str(&format!("show_cell('{label}', {call})\n"));
@@ -396,5 +396,94 @@ fn queries_sqlite() {
         stdout,
         "[\"name\", \"n\"]\n[\"ada\", \"2\"]\n"
     );
+    let _ = fs::remove_dir_all(&temp);
+}
+
+#[test]
+fn sources_share_one_table() {
+    let cc = match cc() {
+        Some(cc) => cc,
+        None => {
+            eprintln!("skipping run tests: clang is not installed");
+            return;
+        }
+    };
+    let _ = cc;
+    let temp = std::env::temp_dir().join(format!("strand-sources-{}", std::process::id()));
+    let _ = fs::remove_dir_all(&temp);
+    fs::create_dir_all(&temp).unwrap();
+    let exe = temp.join("sources.exe");
+    compile(&root().join("examples").join("sources.strand"), &exe);
+    let stdout = run(&exe, &temp);
+    assert_eq!(stdout, include_str!("sources.stdout").replace("\r\n", "\n"));
+    let _ = fs::remove_dir_all(&temp);
+}
+
+#[test]
+fn science_reshapes_and_summarizes() {
+    let cc = match cc() {
+        Some(cc) => cc,
+        None => {
+            eprintln!("skipping run tests: clang is not installed");
+            return;
+        }
+    };
+    let _ = cc;
+    let temp = std::env::temp_dir().join(format!("strand-science-{}", std::process::id()));
+    let _ = fs::remove_dir_all(&temp);
+    fs::create_dir_all(&temp).unwrap();
+    let exe = temp.join("science.exe");
+    compile(&root().join("examples").join("science.strand"), &exe);
+    let stdout = run(&exe, &temp);
+    assert_eq!(stdout, include_str!("science.stdout").replace("\r\n", "\n"));
+    let _ = fs::remove_dir_all(&temp);
+}
+
+#[test]
+fn open_file_reads_a_full_path() {
+    let cc = match cc() {
+        Some(cc) => cc,
+        None => {
+            eprintln!("skipping run tests: clang is not installed");
+            return;
+        }
+    };
+    let _ = cc;
+    let temp = std::env::temp_dir().join(format!("strand-path-{}", std::process::id()));
+    let _ = fs::remove_dir_all(&temp);
+    fs::create_dir_all(&temp).unwrap();
+    let csv = temp.join("box.csv");
+    fs::write(&csv, b"name,n\nada,2\n").unwrap();
+    let shown = csv.display().to_string();
+    let src = temp.join("open_path.strand");
+    fs::write(
+        &src,
+        format!("sheet = open_file(r'{shown}')\nprint(sheet[1, 0])\npath = r'\"{shown}\"'\nsheet2 = open_file(path)\nprint(sheet2['name'])\n"),
+    )
+    .unwrap();
+    let exe = temp.join("open_path.exe");
+    compile(&src, &exe);
+    let stdout = run(&exe, &temp);
+    assert_eq!(stdout, "ada\n[\"name\"]\n[\"ada\"]\n");
+    let _ = fs::remove_dir_all(&temp);
+}
+
+#[test]
+fn frame_uses_column_names() {
+    let cc = match cc() {
+        Some(cc) => cc,
+        None => {
+            eprintln!("skipping run tests: clang is not installed");
+            return;
+        }
+    };
+    let _ = cc;
+    let temp = std::env::temp_dir().join(format!("strand-frame-{}", std::process::id()));
+    let _ = fs::remove_dir_all(&temp);
+    fs::create_dir_all(&temp).unwrap();
+    let exe = temp.join("frame.exe");
+    compile(&root().join("examples").join("frame.strand"), &exe);
+    let stdout = run(&exe, &temp);
+    assert_eq!(stdout, include_str!("frame.stdout").replace("\r\n", "\n"));
     let _ = fs::remove_dir_all(&temp);
 }

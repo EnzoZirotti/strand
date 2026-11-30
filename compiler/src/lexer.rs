@@ -249,6 +249,20 @@ impl<'a> Lexer<'a> {
         Ok(self.token(TokenKind::String, span, &out))
     }
 
+    fn lex_raw_string(&mut self, span: Span, quote: u8) -> Result<Token> {
+        self.bump();
+        let mut out = String::new();
+        loop {
+            match self.bump() {
+                None => return Err(self.err(span, "unterminated string")),
+                Some(c) if c == quote => break,
+                Some(b'\n') => return Err(self.err(span, "unterminated string")),
+                Some(c) => out.push(c as char),
+            }
+        }
+        Ok(self.token(TokenKind::String, span, &out))
+    }
+
     fn hex_digit(&mut self, span: Span) -> Result<u8> {
         let c = self.bump().ok_or_else(|| self.err(span, "truncated hex escape"))?;
         match c {
@@ -340,6 +354,11 @@ pub fn lex(src: &str) -> Result<Vec<Token>> {
             b'0'..=b'9' => lx.lex_number(span)?,
             b'"' => lx.lex_string(span, b'"')?,
             b'\'' => lx.lex_string(span, b'\'')?,
+            b'r' | b'R' if matches!(lx.peek_at(1), Some(b'\'' | b'"')) => {
+                lx.bump();
+                let quote = lx.peek().unwrap();
+                lx.lex_raw_string(span, quote)?
+            }
             b'a'..=b'z' | b'A'..=b'Z' | b'_' => lx.lex_ident(span),
             b'+' => {
                 lx.bump();

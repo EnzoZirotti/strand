@@ -1147,6 +1147,13 @@ fn c_str(value: &str) -> String {
     format!("(const char *)({value})")
 }
 
+fn csv_col(table: &str, arg: &Expr, value: &str) -> String {
+    match &arg.ty {
+        Ty::Ptr(inner) if **inner == Ty::I8 => format!("strand_csv_header({table}, {})", c_str(value)),
+        _ => value.to_string(),
+    }
+}
+
 fn preset_c(name: &str, args: &[Expr], values: &[String]) -> Option<String> {
     let s = |i: usize| c_str(&values[i]);
     Some(match name {
@@ -1159,7 +1166,11 @@ fn preset_c(name: &str, args: &[Expr], values: &[String]) -> Option<String> {
         }
         "value_count" => {
             if args[0].ty == Ty::Table {
-                format!("strand_csv_count({})", values[0])
+                if values.len() == 1 {
+                    format!("strand_csv_count({})", values[0])
+                } else {
+                    format!("strand_csv_col_count({}, {})", values[0], csv_col(&values[0], &args[1], &values[1]))
+                }
             } else {
                 format!("strand_text_count({}, {})", s(0), s(1))
             }
@@ -1169,6 +1180,10 @@ fn preset_c(name: &str, args: &[Expr], values: &[String]) -> Option<String> {
         "text_upper" => format!("strand_text_upper({})", s(0)),
         "text_trim" => format!("strand_text_trim({})", s(0)),
         "html_text" => format!("strand_html_text({})", s(0)),
+        "table_parse" => match values.len() {
+            1 => format!("strand_table_from({}, NULL)", s(0)),
+            _ => format!("strand_table_from({}, {})", s(0), s(1)),
+        },
         "text_lines" => format!("strand_text_lines({})", s(0)),
         "text_find" => format!("strand_text_find({}, {})", s(0), s(1)),
         "text_count" => format!("strand_text_count({}, {})", s(0), s(1)),
@@ -1183,9 +1198,27 @@ fn preset_c(name: &str, args: &[Expr], values: &[String]) -> Option<String> {
         "bytes_find" => format!("strand_bytes_find({}, {})", values[0], s(1)),
         "bytes_slice" => format!("strand_bytes_slice({}, {}, {})", values[0], values[1], values[2]),
         "bytes_replace" => format!("strand_bytes_replace({}, {}, {})", values[0], s(1), s(2)),
-        "csv_min" => format!("strand_csv_min({})", values[0]),
-        "csv_max" => format!("strand_csv_max({})", values[0]),
-        "csv_mean" => format!("strand_csv_mean({})", values[0]),
+        "csv_min" => {
+            if values.len() == 1 {
+                format!("strand_csv_min({})", values[0])
+            } else {
+                format!("strand_csv_col_min({}, {})", values[0], csv_col(&values[0], &args[1], &values[1]))
+            }
+        }
+        "csv_max" => {
+            if values.len() == 1 {
+                format!("strand_csv_max({})", values[0])
+            } else {
+                format!("strand_csv_col_max({}, {})", values[0], csv_col(&values[0], &args[1], &values[1]))
+            }
+        }
+        "csv_mean" => {
+            if values.len() == 1 {
+                format!("strand_csv_mean({})", values[0])
+            } else {
+                format!("strand_csv_col_mean({}, {})", values[0], csv_col(&values[0], &args[1], &values[1]))
+            }
+        }
         "csv_count" => format!("strand_csv_count({})", values[0]),
         "csv_text" => format!("strand_csv_text({})", values[0]),
         "tsv_text" => format!("strand_tsv_text({})", values[0]),
@@ -1194,19 +1227,113 @@ fn preset_c(name: &str, args: &[Expr], values: &[String]) -> Option<String> {
         "csv_add_row" => format!("strand_csv_add_row({})", values[0]),
         "csv_add_col" => format!("strand_csv_add_col({})", values[0]),
         "csv_clear" => format!("strand_csv_clear({})", values[0]),
-        "csv_sort" => format!("strand_csv_sort({}, {})", values[0], values[1]),
-        "csv_sort_num" => format!("strand_csv_sort_num({}, {})", values[0], values[1]),
-        "csv_unique" => format!("strand_csv_unique({}, {})", values[0], values[1]),
+        "csv_sort" => format!("strand_csv_sort({}, {})", values[0], csv_col(&values[0], &args[1], &values[1])),
+        "csv_sort_num" => format!("strand_csv_sort_num({}, {})", values[0], csv_col(&values[0], &args[1], &values[1])),
+        "csv_unique" => format!("strand_csv_unique({}, {})", values[0], csv_col(&values[0], &args[1], &values[1])),
         "csv_drop_row" => format!("strand_csv_drop_row({}, {})", values[0], values[1]),
-        "csv_drop_col" => format!("strand_csv_drop_col({}, {})", values[0], values[1]),
+        "csv_drop_col" => format!("strand_csv_drop_col({}, {})", values[0], csv_col(&values[0], &args[1], &values[1])),
         "csv_header" => format!("strand_csv_header({}, {})", values[0], s(1)),
         "csv_set" => format!("strand_csv_set({}, {}, {}, {})", values[0], values[1], values[2], s(3)),
         "csv_set_num" => format!("strand_csv_set_num({}, {}, {}, {})", values[0], values[1], values[2], values[3]),
-        "csv_select_eq" => format!("strand_csv_select_eq({}, {}, {})", values[0], values[1], s(2)),
-        "csv_select_num" => format!("strand_csv_select_num({}, {}, {}, {})", values[0], values[1], s(2), values[3]),
-        "csv_scale_col" => format!("strand_csv_scale_col({}, {}, {})", values[0], values[1], values[2]),
-        "csv_add_col_num" => format!("strand_csv_add_col_num({}, {}, {})", values[0], values[1], values[2]),
-        "csv_group_sum" => format!("strand_csv_group_sum({}, {}, {})", values[0], values[1], values[2]),
+        "csv_select_eq" => format!("strand_csv_select_eq({}, {}, {})", values[0], csv_col(&values[0], &args[1], &values[1]), s(2)),
+        "csv_select_ne" => format!("strand_csv_select_ne({}, {}, {})", values[0], csv_col(&values[0], &args[1], &values[1]), s(2)),
+        "csv_select_num" => format!("strand_csv_select_num({}, {}, {}, {})", values[0], csv_col(&values[0], &args[1], &values[1]), s(2), values[3]),
+        "csv_scale_col" => format!("strand_csv_scale_col({}, {}, {})", values[0], csv_col(&values[0], &args[1], &values[1]), values[2]),
+        "csv_add_col_num" => format!("strand_csv_add_col_num({}, {}, {})", values[0], csv_col(&values[0], &args[1], &values[1]), values[2]),
+        "csv_group_sum" => format!("strand_csv_group_sum({}, {}, {})", values[0], csv_col(&values[0], &args[1], &values[1]), csv_col(&values[0], &args[2], &values[2])),
+        "csv_group_mean" => format!("strand_csv_group_mean({}, {}, {})", values[0], csv_col(&values[0], &args[1], &values[1]), csv_col(&values[0], &args[2], &values[2])),
+        "csv_group_min" => format!("strand_csv_group_min({}, {}, {})", values[0], csv_col(&values[0], &args[1], &values[1]), csv_col(&values[0], &args[2], &values[2])),
+        "csv_group_max" => format!("strand_csv_group_max({}, {}, {})", values[0], csv_col(&values[0], &args[1], &values[1]), csv_col(&values[0], &args[2], &values[2])),
+        "csv_group_count" => format!("strand_csv_group_count({}, {})", values[0], csv_col(&values[0], &args[1], &values[1])),
+        "csv_column" => format!("strand_csv_column({}, {})", values[0], s(1)),
+        "csv_pick" => {
+            let names = values[1..].iter().map(|value| c_str(value)).collect::<Vec<_>>().join(", ");
+            format!("strand_csv_pick({}, {}, (const char *[]){{{names}}})", values[0], values.len() - 1)
+        }
+        "csv_median" => format!("strand_csv_median({}, {})", values[0], if values.len() == 1 { "-1".into() } else { csv_col(&values[0], &args[1], &values[1]) }),
+        "csv_stdev" => format!("strand_csv_stdev({}, {})", values[0], if values.len() == 1 { "-1".into() } else { csv_col(&values[0], &args[1], &values[1]) }),
+        "csv_var" => format!("strand_csv_var({}, {})", values[0], if values.len() == 1 { "-1".into() } else { csv_col(&values[0], &args[1], &values[1]) }),
+        "csv_quantile" => {
+            if values.len() == 2 {
+                format!("strand_csv_quantile({}, -1, {})", values[0], values[1])
+            } else {
+                format!("strand_csv_quantile({}, {}, {})", values[0], csv_col(&values[0], &args[1], &values[1]), values[2])
+            }
+        }
+        "csv_corr" => format!("strand_csv_corr({}, {}, {})", values[0], csv_col(&values[0], &args[1], &values[1]), csv_col(&values[0], &args[2], &values[2])),
+        "csv_counts" => format!("strand_csv_counts({}, {})", values[0], csv_col(&values[0], &args[1], &values[1])),
+        "csv_describe" => format!("strand_csv_describe({}, {})", values[0], if values.len() == 1 { "-1".into() } else { csv_col(&values[0], &args[1], &values[1]) }),
+        "csv_drop_na" => format!("strand_csv_drop_na({}, {})", values[0], if values.len() == 1 { "-1".into() } else { csv_col(&values[0], &args[1], &values[1]) }),
+        "csv_fill" => format!("strand_csv_fill({}, {}, {})", values[0], csv_col(&values[0], &args[1], &values[1]), s(2)),
+        "csv_rename" => format!("strand_csv_rename({}, {}, {})", values[0], s(1), s(2)),
+        "csv_head" => format!("strand_csv_head({}, {})", values[0], values[1]),
+        "csv_tail" => format!("strand_csv_tail({}, {})", values[0], values[1]),
+        "csv_top" => format!("strand_csv_top({}, {}, {})", values[0], csv_col(&values[0], &args[1], &values[1]), values[2]),
+        "csv_bottom" => format!("strand_csv_bottom({}, {}, {})", values[0], csv_col(&values[0], &args[1], &values[1]), values[2]),
+        "csv_between" => format!("strand_csv_between({}, {}, {}, {})", values[0], csv_col(&values[0], &args[1], &values[1]), values[2], values[3]),
+        "csv_join" => format!("strand_csv_join({}, {}, {}, 1)", values[0], values[1], s(2)),
+        "csv_left_join" => format!("strand_csv_join({}, {}, {}, 0)", values[0], values[1], s(2)),
+        "csv_right_join" => format!("strand_csv_join({}, {}, {}, 2)", values[0], values[1], s(2)),
+        "csv_outer_join" => format!("strand_csv_join({}, {}, {}, 3)", values[0], values[1], s(2)),
+        "csv_anti_join" => format!("strand_csv_join({}, {}, {}, 4)", values[0], values[1], s(2)),
+        "csv_pivot" => format!("strand_csv_pivot({}, {}, {}, {})", values[0], csv_col(&values[0], &args[1], &values[1]), csv_col(&values[0], &args[2], &values[2]), csv_col(&values[0], &args[3], &values[3])),
+        "csv_melt" => format!("strand_csv_melt({}, {})", values[0], csv_col(&values[0], &args[1], &values[1])),
+        "csv_transpose" => format!("strand_csv_transpose({})", values[0]),
+        "csv_dummies" => format!("strand_csv_dummies({}, {})", values[0], csv_col(&values[0], &args[1], &values[1])),
+        "csv_bin" => format!("strand_csv_bin({}, {}, {}, {})", values[0], csv_col(&values[0], &args[1], &values[1]), values[2], s(3)),
+        "csv_qcut" => format!("strand_csv_qcut({}, {}, {}, {})", values[0], csv_col(&values[0], &args[1], &values[1]), values[2], s(3)),
+        "csv_replace" => format!("strand_csv_replace({}, {}, {}, {})", values[0], csv_col(&values[0], &args[1], &values[1]), s(2), s(3)),
+        "csv_lower_col" => format!("strand_csv_lower_col({}, {})", values[0], csv_col(&values[0], &args[1], &values[1])),
+        "csv_upper_col" => format!("strand_csv_upper_col({}, {})", values[0], csv_col(&values[0], &args[1], &values[1])),
+        "csv_trim_col" => format!("strand_csv_trim_col({}, {})", values[0], csv_col(&values[0], &args[1], &values[1])),
+        "csv_select_has" => format!("strand_csv_select_has({}, {}, {})", values[0], csv_col(&values[0], &args[1], &values[1]), s(2)),
+        "csv_select_starts" => format!("strand_csv_select_starts({}, {}, {})", values[0], csv_col(&values[0], &args[1], &values[1]), s(2)),
+        "csv_select_ends" => format!("strand_csv_select_ends({}, {}, {})", values[0], csv_col(&values[0], &args[1], &values[1]), s(2)),
+        "csv_select_in" => {
+            let names = values[2..].iter().map(|value| c_str(value)).collect::<Vec<_>>().join(", ");
+            format!("strand_csv_select_in({}, {}, {}, (const char *[]){{{names}}})", values[0], csv_col(&values[0], &args[1], &values[1]), values.len() - 2)
+        }
+        "csv_shift" => format!("strand_csv_shift({}, {}, {}, {})", values[0], csv_col(&values[0], &args[1], &values[1]), values[2], s(3)),
+        "csv_diff" => format!("strand_csv_diff({}, {}, {})", values[0], csv_col(&values[0], &args[1], &values[1]), s(2)),
+        "csv_pct" => format!("strand_csv_pct({}, {}, {})", values[0], csv_col(&values[0], &args[1], &values[1]), s(2)),
+        "csv_fill_down" => format!("strand_csv_fill_down({}, {})", values[0], csv_col(&values[0], &args[1], &values[1])),
+        "csv_fill_up" => format!("strand_csv_fill_up({}, {})", values[0], csv_col(&values[0], &args[1], &values[1])),
+        "csv_coalesce" => format!("strand_csv_coalesce({}, {}, {}, {})", values[0], csv_col(&values[0], &args[1], &values[1]), csv_col(&values[0], &args[2], &values[2]), s(3)),
+        "csv_nunique" => format!("strand_csv_nunique({}, {})", values[0], csv_col(&values[0], &args[1], &values[1])),
+        "csv_names" => format!("strand_csv_names({})", values[0]),
+        "csv_mode" => format!("(int8_t *)strand_csv_mode({}, {})", values[0], csv_col(&values[0], &args[1], &values[1])),
+        "csv_prod" => format!("strand_csv_prod({}, {})", values[0], csv_col(&values[0], &args[1], &values[1])),
+        "csv_sem" => format!("strand_csv_sem({}, {})", values[0], csv_col(&values[0], &args[1], &values[1])),
+        "csv_mad" => format!("strand_csv_mad({}, {})", values[0], csv_col(&values[0], &args[1], &values[1])),
+        "csv_skew" => format!("strand_csv_skew({}, {})", values[0], csv_col(&values[0], &args[1], &values[1])),
+        "csv_kurtosis" => format!("strand_csv_kurtosis({}, {})", values[0], csv_col(&values[0], &args[1], &values[1])),
+        "csv_cov" => format!("strand_csv_cov({}, {}, {})", values[0], csv_col(&values[0], &args[1], &values[1]), csv_col(&values[0], &args[2], &values[2])),
+        "csv_log_col" => format!("strand_csv_log_col({}, {})", values[0], csv_col(&values[0], &args[1], &values[1])),
+        "csv_log10_col" => format!("strand_csv_log10_col({}, {})", values[0], csv_col(&values[0], &args[1], &values[1])),
+        "csv_exp_col" => format!("strand_csv_exp_col({}, {})", values[0], csv_col(&values[0], &args[1], &values[1])),
+        "csv_sqrt_col" => format!("strand_csv_sqrt_col({}, {})", values[0], csv_col(&values[0], &args[1], &values[1])),
+        "csv_pow_col" => format!("strand_csv_pow_col({}, {}, {})", values[0], csv_col(&values[0], &args[1], &values[1]), values[2]),
+        "csv_zscore" => format!("strand_csv_zscore({}, {}, {})", values[0], csv_col(&values[0], &args[1], &values[1]), s(2)),
+        "csv_minmax" => format!("strand_csv_minmax({}, {}, {})", values[0], csv_col(&values[0], &args[1], &values[1]), s(2)),
+        "csv_percent_rank" => format!("strand_csv_percent_rank({}, {}, {})", values[0], csv_col(&values[0], &args[1], &values[1]), s(2)),
+        "csv_dense_rank" => format!("strand_csv_dense_rank({}, {}, {})", values[0], csv_col(&values[0], &args[1], &values[1]), s(2)),
+        "csv_row_number" => format!("strand_csv_row_number({}, {}, {})", values[0], csv_col(&values[0], &args[1], &values[1]), s(2)),
+        "csv_ntile" => format!("strand_csv_ntile({}, {}, {}, {})", values[0], csv_col(&values[0], &args[1], &values[1]), values[2], s(3)),
+        "csv_rolling_mean" => format!("strand_csv_rolling_mean({}, {}, {}, {})", values[0], csv_col(&values[0], &args[1], &values[1]), values[2], s(3)),
+        "csv_rolling_sum" => format!("strand_csv_rolling_sum({}, {}, {}, {})", values[0], csv_col(&values[0], &args[1], &values[1]), values[2], s(3)),
+        "csv_cumprod" => format!("strand_csv_cumprod({}, {}, {})", values[0], csv_col(&values[0], &args[1], &values[1]), s(2)),
+        "csv_cummin" => format!("strand_csv_cummin({}, {}, {})", values[0], csv_col(&values[0], &args[1], &values[1]), s(2)),
+        "csv_cummax" => format!("strand_csv_cummax({}, {}, {})", values[0], csv_col(&values[0], &args[1], &values[1]), s(2)),
+        "csv_sample" => format!("strand_csv_sample({}, {}, {})", values[0], values[1], values[2]),
+        "csv_corr_matrix" => format!("strand_csv_corr_matrix({})", values[0]),
+        "csv_outliers" => format!("strand_csv_outliers({}, {})", values[0], csv_col(&values[0], &args[1], &values[1])),
+        "csv_group_nunique" => format!("strand_csv_group_nunique({}, {}, {})", values[0], csv_col(&values[0], &args[1], &values[1]), csv_col(&values[0], &args[2], &values[2])),
+        "csv_calc" => format!("strand_csv_calc({}, {}, {}, {}, {})", values[0], csv_col(&values[0], &args[1], &values[1]), s(2), csv_col(&values[0], &args[3], &values[3]), s(4)),
+        "csv_cumsum" => format!("strand_csv_cumsum({}, {}, {})", values[0], csv_col(&values[0], &args[1], &values[1]), s(2)),
+        "csv_rank" => format!("strand_csv_rank({}, {}, {})", values[0], csv_col(&values[0], &args[1], &values[1]), s(2)),
+        "csv_clip" => format!("strand_csv_clip({}, {}, {}, {})", values[0], csv_col(&values[0], &args[1], &values[1]), values[2], values[3]),
+        "csv_round_col" => format!("strand_csv_round_col({}, {}, {})", values[0], csv_col(&values[0], &args[1], &values[1]), values[2]),
+        "csv_abs_col" => format!("strand_csv_abs_col({}, {})", values[0], csv_col(&values[0], &args[1], &values[1])),
         "csv_append" => format!("strand_csv_append({}, {})", values[0], values[1]),
         "csv_hstack" => format!("strand_csv_hstack({}, {})", values[0], values[1]),
         "open_type" => format!(
@@ -1385,7 +1512,13 @@ fn builtin_text(name: &str, args: &[Expr], values: &[String]) -> String {
         "csv_cols" => format!("strand_csv_cols({})", values[0]),
         "csv_at" => format!("strand_csv_at({}, {}, {})", values[0], values[1], values[2]),
         "csv_num" => format!("strand_csv_num({}, {}, {})", values[0], values[1], values[2]),
-        "csv_sum" => format!("strand_csv_sum({})", values[0]),
+        "csv_sum" => {
+            if values.len() == 1 {
+                format!("strand_csv_sum({})", values[0])
+            } else {
+                format!("strand_csv_col_sum({}, {})", values[0], csv_col(&values[0], &args[1], &values[1]))
+            }
+        }
         "csv_free" => format!("strand_csv_free({})", values[0]),
         _ => "0".into(),
     }

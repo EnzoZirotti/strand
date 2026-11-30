@@ -562,6 +562,8 @@ mod tests {
         let tokens = lexer::lex("fn main() -> i32 {\n  var n: i64 = 1_000\n  var p = 0..n\n}\n").unwrap();
         assert!(tokens.iter().any(|tok| tok.text == "1000"));
         assert!(tokens.iter().any(|tok| tok.kind == lexer::TokenKind::DotDot));
+        let raw = lexer::lex(r"open_file(r'C:\Users\ada\notes.txt')").unwrap();
+        assert!(raw.iter().any(|tok| tok.text == r"C:\Users\ada\notes.txt"));
     }
 
     #[test]

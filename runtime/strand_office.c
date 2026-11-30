@@ -1440,6 +1440,7 @@ void *strand_list_zip(const char *path) {
         return NULL;
     }
     Buf csv = {0};
+    buf_str(&csv, "name,size\n");
     for (int64_t i = 0; i < zip->count; i++) {
         size_t n = strlen(zip->items[i].name);
         if (n > 0 && zip->items[i].name[n - 1] == '/') {

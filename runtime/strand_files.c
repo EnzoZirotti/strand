@@ -804,13 +804,17 @@ int64_t strand_replace_file(const char *path, const char *find, const char *repl
     return wrote;
 }
 
-static void *one_col(char **cells, int64_t n) {
-    StrandCsv *csv = csv_blank(n, 1);
+static void *one_col(const char *title, char **cells, int64_t n) {
+    int headed = title && title[0];
+    StrandCsv *csv = csv_blank(n + (headed ? 1 : 0), 1);
     if (!csv) {
         return NULL;
     }
+    if (headed) {
+        csv_store(csv, 0, 0, title);
+    }
     for (int64_t i = 0; i < n; i++) {
-        csv_store(csv, i, 0, cells[i]);
+        csv_store(csv, i + (headed ? 1 : 0), 0, cells[i]);
     }
     return csv;
 }
@@ -841,7 +845,7 @@ void *strand_text_lines(const char *text) {
             p++;
         }
     }
-    void *table = one_col(cells, count);
+    void *table = one_col("line", cells, count);
     for (int64_t i = 0; i < count; i++) {
         strand_data_free(cells[i]);
     }
@@ -854,7 +858,7 @@ void *strand_text_split(const char *text, const char *sep) {
     sep = cstr(sep);
     if (sep[0] == 0) {
         char *only = text_dup(text);
-        void *table = one_col(&only, 1);
+        void *table = one_col("part", &only, 1);
         strand_data_free(only);
         return table;
     }
@@ -882,7 +886,7 @@ void *strand_text_split(const char *text, const char *sep) {
         }
         cells[count++] = copy;
         if (!found) {
-            void *table = one_col(cells, count);
+            void *table = one_col("part", cells, count);
             for (int64_t i = 0; i < count; i++) {
                 strand_data_free(cells[i]);
             }
@@ -1054,7 +1058,11 @@ char *strand_ini_text(const void *table) {
     }
     Buf b = {0};
     const char *section = NULL;
-    for (int64_t r = 0; r < csv->rows; r++) {
+    int64_t start = 0;
+    if (csv->rows > 0 && strcmp(cell_at(csv, 0, 0), "section") == 0 && strcmp(cell_at(csv, 0, 1), "key") == 0 && strcmp(cell_at(csv, 0, 2), "value") == 0) {
+        start = 1;
+    }
+    for (int64_t r = start; r < csv->rows; r++) {
         const char *sec = cell_at(csv, r, 0);
         if (!section || strcmp(section, sec) != 0) {
             if (!buf_ch(&b, '[') || !buf_str(&b, sec) || !buf_str(&b, "]\n")) {
@@ -1254,8 +1262,7 @@ static char *trim_copy(const char *s, int64_t n) {
     return text_new(s, n);
 }
 
-void *strand_open_ini_enc(const char *path, const char *encoding) {
-    char *text = strand_open_text_enc(path, encoding);
+static void *ini_table(const char *text) {
     if (!text) {
         return NULL;
     }
@@ -1329,13 +1336,17 @@ void *strand_open_ini_enc(const char *path, const char *encoding) {
         count++;
     }
     strand_data_free(section);
-    strand_data_free(text);
-    StrandCsv *csv = failed ? NULL : csv_blank(count, 3);
+    StrandCsv *csv = failed ? NULL : csv_blank(count + 1, 3);
+    if (csv) {
+        csv_store(csv, 0, 0, "section");
+        csv_store(csv, 0, 1, "key");
+        csv_store(csv, 0, 2, "value");
+    }
     for (int64_t i = 0; i < count; i++) {
         if (csv) {
-            csv_store(csv, i, 0, secs[i]);
-            csv_store(csv, i, 1, keys[i]);
-            csv_store(csv, i, 2, vals[i]);
+            csv_store(csv, i + 1, 0, secs[i]);
+            csv_store(csv, i + 1, 1, keys[i]);
+            csv_store(csv, i + 1, 2, vals[i]);
         }
         strand_data_free(secs[i]);
         strand_data_free(keys[i]);
@@ -1345,6 +1356,16 @@ void *strand_open_ini_enc(const char *path, const char *encoding) {
     free(keys);
     free(vals);
     return csv;
+}
+
+void *strand_open_ini_enc(const char *path, const char *encoding) {
+    char *text = strand_open_text_enc(path, encoding);
+    if (!text) {
+        return NULL;
+    }
+    void *table = ini_table(text);
+    strand_data_free(text);
+    return table;
 }
 
 void *strand_open_ini(const char *path) {
@@ -1479,15 +1500,13 @@ static char *js_value(Js *j, int *nested) {
     return js_literal(j);
 }
 
-void *strand_open_json_enc(const char *path, const char *encoding) {
-    char *text = strand_open_text_enc(path, encoding);
+static void *json_array(const char *text, int64_t n) {
     if (!text) {
         return NULL;
     }
-    Js j = {text, strand_data_len(text), 0};
+    Js j = {text, n, 0};
     js_skip(&j);
     if (j.i >= j.n || j.s[j.i] != '[') {
-        strand_data_free(text);
         return NULL;
     }
     j.i++;
@@ -1501,7 +1520,6 @@ void *strand_open_json_enc(const char *path, const char *encoding) {
     int failed = 0;
     js_skip(&j);
     if (j.i < j.n && j.s[j.i] == ']') {
-        strand_data_free(text);
         return csv_blank(0, 0);
     }
     while (!failed && j.i < j.n && j.s[j.i] != ']') {
@@ -1661,7 +1679,6 @@ void *strand_open_json_enc(const char *path, const char *encoding) {
             js_skip(&j);
         }
     }
-    strand_data_free(text);
     if (failed || j.i >= j.n || j.s[j.i] != ']') {
         failed = 1;
     }
@@ -1701,8 +1718,376 @@ void *strand_open_json_enc(const char *path, const char *encoding) {
     return csv;
 }
 
+void *strand_open_json_enc(const char *path, const char *encoding) {
+    char *text = strand_open_text_enc(path, encoding);
+    if (!text) {
+        return NULL;
+    }
+    void *table = json_array(text, strand_data_len(text));
+    strand_data_free(text);
+    return table;
+}
+
 void *strand_open_json(const char *path) {
     return strand_open_json_enc(path, NULL);
+}
+
+static void *json_wrapped(const char *text, int lines) {
+    Buf b = {0};
+    if (!buf_ch(&b, '[')) {
+        buf_free(&b);
+        return NULL;
+    }
+    if (lines) {
+        int first = 1;
+        const char *p = text;
+        while (*p) {
+            while (*p == ' ' || *p == '\t' || *p == '\r' || *p == '\n') {
+                p++;
+            }
+            if (!*p) {
+                break;
+            }
+            const char *end = p;
+            while (*end && *end != '\n' && *end != '\r') {
+                end++;
+            }
+            if (!first && !buf_ch(&b, ',')) {
+                buf_free(&b);
+                return NULL;
+            }
+            first = 0;
+            if (!buf_add(&b, p, (size_t)(end - p))) {
+                buf_free(&b);
+                return NULL;
+            }
+            p = end;
+        }
+    } else if (!buf_str(&b, text)) {
+        buf_free(&b);
+        return NULL;
+    }
+    if (!buf_ch(&b, ']')) {
+        buf_free(&b);
+        return NULL;
+    }
+    char *wrapped = buf_finish(&b);
+    if (!wrapped) {
+        return NULL;
+    }
+    void *table = json_array(wrapped, strand_data_len(wrapped));
+    strand_data_free(wrapped);
+    return table;
+}
+
+static void *table_json(const char *text) {
+    const char *s = text ? text : "";
+    while (*s == ' ' || *s == '\t' || *s == '\n' || *s == '\r') {
+        s++;
+    }
+    if (*s == '[') {
+        return json_array(s, (int64_t)strlen(s));
+    }
+    if (*s != '{') {
+        return NULL;
+    }
+    const char *nl = strchr(s, '\n');
+    int lines = 0;
+    if (nl) {
+        const char *q = nl + 1;
+        while (*q == ' ' || *q == '\t' || *q == '\r' || *q == '\n') {
+            q++;
+        }
+        lines = *q == '{';
+    }
+    return json_wrapped(s, lines);
+}
+
+static int tag_at(const char *s, const char *end, const char *name, int open_only) {
+    size_t n;
+    char c;
+    if (s >= end || *s != '<') {
+        return 0;
+    }
+    s++;
+    if (s < end && *s == '/') {
+        if (open_only) {
+            return 0;
+        }
+        s++;
+    }
+    n = strlen(name);
+    if ((size_t)(end - s) <= n) {
+        return 0;
+    }
+    for (size_t i = 0; i < n; i++) {
+        if (tolower((unsigned char)s[i]) != name[i]) {
+            return 0;
+        }
+    }
+    c = s[n];
+    return c == '>' || c == ' ' || c == '\t' || c == '\n' || c == '\r' || c == '/';
+}
+
+static const char *find_open(const char *s, const char *end, const char *name) {
+    for (; s < end; s++) {
+        if (tag_at(s, end, name, 1)) {
+            return s;
+        }
+    }
+    return NULL;
+}
+
+static int entity_ch(const char **pp, const char *end, char *out) {
+    const char *s = *pp;
+    int hex = 0;
+    unsigned value = 0;
+    if (s >= end || *s != '&') {
+        return 0;
+    }
+    if ((size_t)(end - s) >= 5 && strncmp(s, "&amp;", 5) == 0) { *out = '&'; *pp = s + 5; return 1; }
+    if ((size_t)(end - s) >= 4 && strncmp(s, "&lt;", 4) == 0) { *out = '<'; *pp = s + 4; return 1; }
+    if ((size_t)(end - s) >= 4 && strncmp(s, "&gt;", 4) == 0) { *out = '>'; *pp = s + 4; return 1; }
+    if ((size_t)(end - s) >= 6 && strncmp(s, "&quot;", 6) == 0) { *out = '"'; *pp = s + 6; return 1; }
+    if ((size_t)(end - s) >= 6 && strncmp(s, "&nbsp;", 6) == 0) { *out = ' '; *pp = s + 6; return 1; }
+    if ((size_t)(end - s) >= 5 && strncmp(s, "&#39;", 5) == 0) { *out = '\''; *pp = s + 5; return 1; }
+    if (s + 3 >= end || s[1] != '#') {
+        return 0;
+    }
+    s += 2;
+    if (s < end && (*s == 'x' || *s == 'X')) {
+        hex = 1;
+        s++;
+    }
+    if (s >= end || *s == ';') {
+        return 0;
+    }
+    while (s < end && *s != ';') {
+        unsigned digit;
+        if (*s >= '0' && *s <= '9') digit = (unsigned)(*s - '0');
+        else if (hex && *s >= 'a' && *s <= 'f') digit = (unsigned)(*s - 'a' + 10);
+        else if (hex && *s >= 'A' && *s <= 'F') digit = (unsigned)(*s - 'A' + 10);
+        else return 0;
+        value = hex ? (value << 4) + digit : value * 10 + digit;
+        if (value > 0x7F) return 0;
+        s++;
+    }
+    if (s >= end || *s != ';') {
+        return 0;
+    }
+    *out = (char)value;
+    *pp = s + 1;
+    return 1;
+}
+
+static char *html_plain(const char *start, const char *end) {
+    Buf b = {0};
+    int space = 1;
+    const char *p = start;
+    while (p < end) {
+        char ch;
+        if (*p == '<') {
+            const char *gt = memchr(p, '>', (size_t)(end - p));
+            if (!gt) {
+                break;
+            }
+            p = gt + 1;
+            continue;
+        }
+        if (!entity_ch(&p, end, &ch)) {
+            ch = *p++;
+        }
+        if (ch == '\n' || ch == '\r' || ch == '\t' || ch == ' ') {
+            if (!space && !buf_ch(&b, ' ')) {
+                buf_free(&b);
+                return NULL;
+            }
+            space = 1;
+            continue;
+        }
+        space = 0;
+        if (!buf_ch(&b, ch)) {
+            buf_free(&b);
+            return NULL;
+        }
+    }
+    if (b.len > 0 && b.data[b.len - 1] == ' ') {
+        b.len--;
+        b.data[b.len] = 0;
+    }
+    char *out = text_new(b.data ? b.data : "", (int64_t)b.len);
+    buf_free(&b);
+    return out;
+}
+
+void *strand_table_html(const char *text) {
+    const char *table;
+    const char *end;
+    const char *close;
+    const char *p;
+    char ***rows = NULL;
+    int64_t *widths = NULL;
+    int64_t nrows = 0;
+    int64_t rcap = 0;
+    int64_t ncols = 0;
+    int failed = 0;
+    text = cstr(text);
+    end = text + strlen(text);
+    table = find_open(text, end, "table");
+    if (!table) {
+        return NULL;
+    }
+    close = end;
+    for (p = table + 1; p < end; p++) {
+        if (p[0] == '<' && p + 1 < end && p[1] == '/' && tag_at(p, end, "table", 0)) {
+            close = p;
+            break;
+        }
+    }
+    p = table;
+    while (!failed && p < close) {
+        const char *tr = find_open(p, close, "tr");
+        const char *tr_end;
+        const char *cell_stop;
+        char **cells = NULL;
+        int64_t cn = 0;
+        int64_t cc = 0;
+        const char *c;
+        if (!tr) {
+            break;
+        }
+        tr_end = find_open(tr + 1, close, "tr");
+        cell_stop = tr_end ? tr_end : close;
+        for (const char *s = tr + 1; s < cell_stop; s++) {
+            if (s[0] == '<' && s + 1 < cell_stop && s[1] == '/' && tag_at(s, cell_stop, "tr", 0)) {
+                cell_stop = s;
+                break;
+            }
+        }
+        c = tr;
+        while (c < cell_stop) {
+            const char *td = NULL;
+            const char *gt;
+            const char *next;
+            char *plain;
+            for (const char *s = c; s < cell_stop; s++) {
+                if (tag_at(s, cell_stop, "td", 1) || tag_at(s, cell_stop, "th", 1)) {
+                    td = s;
+                    break;
+                }
+            }
+            if (!td) {
+                break;
+            }
+            gt = memchr(td, '>', (size_t)(cell_stop - td));
+            if (!gt || gt >= cell_stop) {
+                break;
+            }
+            next = cell_stop;
+            for (const char *s = gt + 1; s < cell_stop; s++) {
+                if (tag_at(s, cell_stop, "td", 1) || tag_at(s, cell_stop, "th", 1)) {
+                    next = s;
+                    break;
+                }
+            }
+            plain = html_plain(gt + 1, next);
+            if (!plain || (cn + 1 > cc && !(cells = (char **)realloc(cells, (size_t)(cc = cc ? cc * 2 : 4) * sizeof(char *))))) {
+                strand_data_free(plain);
+                failed = 1;
+                break;
+            }
+            cells[cn++] = plain;
+            c = next;
+        }
+        if (failed) {
+            for (int64_t i = 0; i < cn; i++) strand_data_free(cells[i]);
+            free(cells);
+            break;
+        }
+        if (cn > ncols) {
+            ncols = cn;
+        }
+        if (nrows + 1 > rcap) {
+            int64_t next_cap = rcap ? rcap * 2 : 4;
+            rows = (char ***)realloc(rows, (size_t)next_cap * sizeof(char **));
+            widths = (int64_t *)realloc(widths, (size_t)next_cap * sizeof(int64_t));
+            rcap = next_cap;
+        }
+        if (!rows || !widths) {
+            failed = 1;
+            break;
+        }
+        rows[nrows] = cells;
+        widths[nrows] = cn;
+        nrows++;
+        p = cell_stop;
+    }
+    StrandCsv *csv = failed ? NULL : csv_blank(nrows, ncols);
+    for (int64_t r = 0; r < nrows; r++) {
+        for (int64_t c = 0; c < widths[r]; c++) {
+            if (csv) {
+                csv_store(csv, r, c, rows[r][c]);
+            }
+            strand_data_free(rows[r][c]);
+        }
+        free(rows[r]);
+    }
+    free(rows);
+    free(widths);
+    return csv;
+}
+
+static void kind_copy(char *dst, const char *kind) {
+    size_t i = 0;
+    for (; kind[i] && i < 14; i++) {
+        dst[i] = (char)tolower((unsigned char)kind[i]);
+    }
+    dst[i] = 0;
+}
+
+void *strand_table_from(const char *text, const char *kind) {
+    char mode[16];
+    int chosen = kind && kind[0];
+    text = cstr(text);
+    if ((unsigned char)text[0] == 0xEF && (unsigned char)text[1] == 0xBB && (unsigned char)text[2] == 0xBF) {
+        text += 3;
+    }
+    while (*text == ' ' || *text == '\t' || *text == '\n' || *text == '\r') {
+        text++;
+    }
+    if (chosen) {
+        kind_copy(mode, kind);
+        if (!strcmp(mode, "tab")) strcpy(mode, "tsv");
+        else if (!strcmp(mode, "htm") || !strcmp(mode, "xhtml")) strcpy(mode, "html");
+        else if (!strcmp(mode, "jsonl") || !strcmp(mode, "ndjson")) strcpy(mode, "json");
+        else if (!strcmp(mode, "text")) strcpy(mode, "lines");
+    } else if (*text == '<') {
+        strcpy(mode, "html");
+    } else if (*text == '{' || *text == '[') {
+        const char *q = text + 1;
+        while (*q == ' ' || *q == '\t' || *q == '\n' || *q == '\r') q++;
+        int json = *text == '{' || *q == '{' || *q == '"' || *q == '[' || *q == ']' || *q == '-' || (*q >= '0' && *q <= '9') || *q == 't' || *q == 'f' || *q == 'n';
+        strcpy(mode, json ? "json" : "ini");
+    } else {
+        const char *nl = text;
+        int tab = 0, comma = 0, eq = 0;
+        while (*nl && *nl != '\n' && *nl != '\r') nl++;
+        for (const char *p = text; p < nl; p++) {
+            if (*p == '\t') tab = 1;
+            else if (*p == ',') comma = 1;
+            else if (*p == '=') eq = 1;
+        }
+        strcpy(mode, tab ? "tsv" : comma ? "csv" : eq ? "ini" : "lines");
+    }
+    if (!strcmp(mode, "csv")) return strand_table_parse(text, (int64_t)strlen(text), ',');
+    if (!strcmp(mode, "tsv")) return strand_table_parse(text, (int64_t)strlen(text), '\t');
+    if (!strcmp(mode, "json")) return table_json(text);
+    if (!strcmp(mode, "ini")) return ini_table(text);
+    if (!strcmp(mode, "html")) {
+        void *table = strand_table_html(text);
+        if (table || chosen) return table;
+    }
+    return strand_text_lines(text);
 }
 
 void strand_csv_set(void *table, int64_t row, int64_t col, const char *text) {
@@ -1899,11 +2284,12 @@ static void *sorted_copy(const void *table, int64_t col, int numeric) {
         free(tmp);
         return NULL;
     }
+    int64_t start = row0_is_header(csv) ? 1 : 0;
     for (int64_t i = 0; i < n; i++) {
         order[i] = i;
     }
-    for (int64_t width = 1; width < n; width *= 2) {
-        for (int64_t lo = 0; lo < n; lo += width * 2) {
+    for (int64_t width = 1; width < n - start; width *= 2) {
+        for (int64_t lo = start; lo < n; lo += width * 2) {
             int64_t mid = lo + width;
             int64_t hi = mid + width;
             if (mid > n) mid = n;
@@ -1934,10 +2320,14 @@ void *strand_csv_unique(const void *table, int64_t col) {
     if (!which) {
         return NULL;
     }
+    int64_t start = row0_is_header(csv) ? 1 : 0;
     int64_t n = 0;
-    for (int64_t r = 0; r < csv->rows; r++) {
+    if (start == 1) {
+        which[n++] = 0;
+    }
+    for (int64_t r = start; r < csv->rows; r++) {
         int seen = 0;
-        for (int64_t k = 0; k < n; k++) {
+        for (int64_t k = start; k < n; k++) {
             if (strcmp(cell_at(csv, which[k], col), cell_at(csv, r, col)) == 0) {
                 seen = 1;
                 break;
@@ -1959,8 +2349,12 @@ void *strand_csv_select_eq(const void *table, int64_t col, const char *text) {
         return NULL;
     }
     int64_t *which = (int64_t *)malloc((size_t)(csv->rows > 0 ? csv->rows : 1) * sizeof(int64_t));
+    int64_t start = row0_is_header(csv) ? 1 : 0;
     int64_t n = 0;
-    for (int64_t r = 0; r < csv->rows; r++) {
+    if (start == 1) {
+        which[n++] = 0;
+    }
+    for (int64_t r = start; r < csv->rows; r++) {
         if (strcmp(cell_at(csv, r, col), text) == 0) {
             which[n++] = r;
         }
@@ -1988,8 +2382,12 @@ void *strand_csv_select_num(const void *table, int64_t col, const char *op, doub
         return NULL;
     }
     int64_t *which = (int64_t *)malloc((size_t)(csv->rows > 0 ? csv->rows : 1) * sizeof(int64_t));
+    int64_t start = row0_is_header(csv) ? 1 : 0;
     int64_t n = 0;
-    for (int64_t r = 0; r < csv->rows; r++) {
+    if (start == 1) {
+        which[n++] = 0;
+    }
+    for (int64_t r = start; r < csv->rows; r++) {
         if (num_op(op, csv->nums[r * csv->cols + col], value)) {
             which[n++] = r;
         }
@@ -2120,7 +2518,8 @@ void *strand_csv_group_sum(const void *table, int64_t key_col, int64_t num_col) 
         free(sums);
         return NULL;
     }
-    for (int64_t r = 0; r < csv->rows; r++) {
+    int64_t r0 = row0_is_header(csv) ? 1 : 0;
+    for (int64_t r = r0; r < csv->rows; r++) {
         const char *key = cell_at(csv, r, key_col);
         int64_t slot = -1;
         for (int64_t k = 0; k < n; k++) {
@@ -2165,6 +2564,2049 @@ int64_t strand_csv_header(const void *table, const char *name) {
         }
     }
     return -1;
+}
+
+static int64_t data_origin(const StrandCsv *csv) {
+    return row0_is_header(csv) ? 1 : 0;
+}
+
+static int cell_finite(const StrandCsv *csv, int64_t row, int64_t col, double *out) {
+    if (!csv || col < 0 || col >= csv->cols || row < 0 || row >= csv->rows) {
+        return 0;
+    }
+    double value = csv->nums[row * csv->cols + col];
+    if (!isfinite(value)) {
+        return 0;
+    }
+    if (out) {
+        *out = value;
+    }
+    return 1;
+}
+
+static double *gather_nums(const StrandCsv *csv, int64_t col, int64_t *n_out) {
+    int64_t cap = csv->rows * (col < 0 ? (csv->cols > 0 ? csv->cols : 1) : 1);
+    if (cap < 1) {
+        cap = 1;
+    }
+    double *vals = (double *)malloc((size_t)cap * sizeof(double));
+    int64_t n = 0;
+    if (!vals) {
+        *n_out = 0;
+        return NULL;
+    }
+    for (int64_t r = data_origin(csv); r < csv->rows; r++) {
+        if (col < 0) {
+            for (int64_t c = 0; c < csv->cols; c++) {
+                double value;
+                if (cell_finite(csv, r, c, &value)) {
+                    vals[n++] = value;
+                }
+            }
+        } else {
+            double value;
+            if (cell_finite(csv, r, col, &value)) {
+                vals[n++] = value;
+            }
+        }
+    }
+    *n_out = n;
+    return vals;
+}
+
+static int cmp_double(const void *a, const void *b) {
+    double x = *(const double *)a;
+    double y = *(const double *)b;
+    if (x < y) return -1;
+    if (x > y) return 1;
+    return 0;
+}
+
+static double median_of(double *vals, int64_t n) {
+    if (n <= 0) {
+        return NAN;
+    }
+    qsort(vals, (size_t)n, sizeof(double), cmp_double);
+    if (n % 2) {
+        return vals[n / 2];
+    }
+    return (vals[n / 2 - 1] + vals[n / 2]) / 2.0;
+}
+
+static double stdev_of(const double *vals, int64_t n) {
+    if (n < 2) {
+        return NAN;
+    }
+    double mean = 0;
+    for (int64_t i = 0; i < n; i++) {
+        mean += vals[i];
+    }
+    mean /= (double)n;
+    double acc = 0;
+    for (int64_t i = 0; i < n; i++) {
+        double d = vals[i] - mean;
+        acc += d * d;
+    }
+    return sqrt(acc / (double)(n - 1));
+}
+
+static int col_in(const StrandCsv *csv, int64_t col) {
+    return csv && (col < 0 || col < csv->cols);
+}
+
+static void store_num(StrandCsv *csv, int64_t row, int64_t col, double value) {
+    char tmp[64];
+    format_num(tmp, sizeof(tmp), value);
+    csv_store(csv, row, col, tmp);
+}
+
+static void *copy_cols(const StrandCsv *csv, const int64_t *cols, int64_t n) {
+    StrandCsv *dst = csv_blank(csv->rows, n);
+    if (!dst) {
+        return NULL;
+    }
+    for (int64_t r = 0; r < csv->rows; r++) {
+        for (int64_t c = 0; c < n; c++) {
+            csv_store(dst, r, c, cell_at(csv, r, cols[c]));
+        }
+    }
+    return dst;
+}
+
+void *strand_csv_columns(const void *table, int64_t n, const int64_t *cols) {
+    StrandCsv *csv = live(table);
+    if (!csv || n <= 0 || !cols) {
+        return NULL;
+    }
+    for (int64_t i = 0; i < n; i++) {
+        if (cols[i] < 0 || cols[i] >= csv->cols) {
+            return NULL;
+        }
+    }
+    return copy_cols(csv, cols, n);
+}
+
+void *strand_csv_column(const void *table, const char *name) {
+    int64_t col = strand_csv_header(table, name);
+    return strand_csv_columns(table, 1, &col);
+}
+
+void *strand_csv_pick(const void *table, int64_t n, const char *const *names) {
+    int64_t cols[64];
+    if (n <= 0 || n > 64 || !names) {
+        return NULL;
+    }
+    for (int64_t i = 0; i < n; i++) {
+        cols[i] = strand_csv_header(table, names[i]);
+    }
+    return strand_csv_columns(table, n, cols);
+}
+
+static double *nums_for(const void *table, int64_t col, int64_t *n_out) {
+    StrandCsv *csv = live(table);
+    if (!col_in(csv, col) || (col >= 0 && col >= csv->cols)) {
+        *n_out = 0;
+        return NULL;
+    }
+    return gather_nums(csv, col, n_out);
+}
+
+double strand_csv_col_sum(const void *table, int64_t col) {
+    int64_t n = 0;
+    double *vals = nums_for(table, col, &n);
+    double sum = 0;
+    for (int64_t i = 0; i < n; i++) {
+        sum += vals[i];
+    }
+    free(vals);
+    return sum;
+}
+
+double strand_csv_col_min(const void *table, int64_t col) {
+    int64_t n = 0;
+    double *vals = nums_for(table, col, &n);
+    double value = NAN;
+    for (int64_t i = 0; i < n; i++) {
+        if (!isfinite(value) || vals[i] < value) {
+            value = vals[i];
+        }
+    }
+    free(vals);
+    return value;
+}
+
+double strand_csv_col_max(const void *table, int64_t col) {
+    int64_t n = 0;
+    double *vals = nums_for(table, col, &n);
+    double value = NAN;
+    for (int64_t i = 0; i < n; i++) {
+        if (!isfinite(value) || vals[i] > value) {
+            value = vals[i];
+        }
+    }
+    free(vals);
+    return value;
+}
+
+double strand_csv_col_mean(const void *table, int64_t col) {
+    int64_t n = 0;
+    double *vals = nums_for(table, col, &n);
+    double sum = 0;
+    for (int64_t i = 0; i < n; i++) {
+        sum += vals[i];
+    }
+    free(vals);
+    return n == 0 ? NAN : sum / (double)n;
+}
+
+int64_t strand_csv_col_count(const void *table, int64_t col) {
+    StrandCsv *csv = live(table);
+    if (!csv || col < 0 || col >= csv->cols) {
+        return 0;
+    }
+    int64_t n = 0;
+    for (int64_t r = data_origin(csv); r < csv->rows; r++) {
+        if (cell_at(csv, r, col)[0] != 0) {
+            n++;
+        }
+    }
+    return n;
+}
+
+double strand_csv_median(const void *table, int64_t col) {
+    int64_t n = 0;
+    double *vals = nums_for(table, col, &n);
+    double value = median_of(vals, n);
+    free(vals);
+    return value;
+}
+
+double strand_csv_stdev(const void *table, int64_t col) {
+    int64_t n = 0;
+    double *vals = nums_for(table, col, &n);
+    double value = stdev_of(vals, n);
+    free(vals);
+    return value;
+}
+
+double strand_csv_var(const void *table, int64_t col) {
+    int64_t n = 0;
+    double *vals = nums_for(table, col, &n);
+    double value = stdev_of(vals, n);
+    free(vals);
+    return isfinite(value) ? value * value : NAN;
+}
+
+double strand_csv_quantile(const void *table, int64_t col, double q) {
+    int64_t n = 0;
+    double *vals = nums_for(table, col, &n);
+    double value = NAN;
+    if (vals && n > 0) {
+        if (q < 0) q = 0;
+        if (q > 1) q = 1;
+        qsort(vals, (size_t)n, sizeof(double), cmp_double);
+        if (n == 1) {
+            value = vals[0];
+        } else {
+            double pos = q * (double)(n - 1);
+            int64_t lo = (int64_t)pos;
+            double frac = pos - (double)lo;
+            if (lo >= n - 1) {
+                value = vals[n - 1];
+            } else {
+                value = vals[lo] * (1.0 - frac) + vals[lo + 1] * frac;
+            }
+        }
+    }
+    free(vals);
+    return value;
+}
+
+double strand_csv_corr(const void *table, int64_t a, int64_t b) {
+    StrandCsv *csv = live(table);
+    if (!csv || a < 0 || b < 0 || a >= csv->cols || b >= csv->cols) {
+        return NAN;
+    }
+    double sx = 0, sy = 0, sxx = 0, syy = 0, sxy = 0;
+    int64_t n = 0;
+    for (int64_t r = data_origin(csv); r < csv->rows; r++) {
+        double x, y;
+        if (!cell_finite(csv, r, a, &x) || !cell_finite(csv, r, b, &y)) {
+            continue;
+        }
+        sx += x;
+        sy += y;
+        sxx += x * x;
+        syy += y * y;
+        sxy += x * y;
+        n++;
+    }
+    if (n < 2) {
+        return NAN;
+    }
+    double num = (double)n * sxy - sx * sy;
+    double denx = (double)n * sxx - sx * sx;
+    double deny = (double)n * syy - sy * sy;
+    if (denx <= 0 || deny <= 0) {
+        return NAN;
+    }
+    return num / sqrt(denx * deny);
+}
+
+void *strand_csv_counts(const void *table, int64_t col) {
+    StrandCsv *csv = live(table);
+    if (!csv || col < 0 || col >= csv->cols) {
+        return NULL;
+    }
+    int64_t *which = (int64_t *)malloc((size_t)(csv->rows > 0 ? csv->rows : 1) * sizeof(int64_t));
+    int64_t *hits = (int64_t *)malloc((size_t)(csv->rows > 0 ? csv->rows : 1) * sizeof(int64_t));
+    int64_t n = 0;
+    if (!which || !hits) {
+        free(which);
+        free(hits);
+        return NULL;
+    }
+    for (int64_t r = data_origin(csv); r < csv->rows; r++) {
+        const char *text = cell_at(csv, r, col);
+        int64_t slot = -1;
+        for (int64_t k = 0; k < n; k++) {
+            if (strcmp(cell_at(csv, which[k], col), text) == 0) {
+                slot = k;
+                break;
+            }
+        }
+        if (slot < 0) {
+            which[n] = r;
+            hits[n] = 1;
+            n++;
+        } else {
+            hits[slot]++;
+        }
+    }
+    StrandCsv *dst = csv_blank(n + 1, 2);
+    if (dst) {
+        const char *title = data_origin(csv) == 1 ? cell_at(csv, 0, col) : "value";
+        csv_store(dst, 0, 0, title);
+        csv_store(dst, 0, 1, "n");
+        for (int64_t i = 0; i < n; i++) {
+            csv_store(dst, i + 1, 0, cell_at(csv, which[i], col));
+            store_num(dst, i + 1, 1, (double)hits[i]);
+        }
+    }
+    free(which);
+    free(hits);
+    return dst;
+}
+
+void *strand_csv_describe(const void *table, int64_t col) {
+    int64_t n = 0;
+    double *vals = nums_for(table, col, &n);
+    StrandCsv *dst = csv_blank(7, 2);
+    if (!dst) {
+        free(vals);
+        return NULL;
+    }
+    const char *labels[] = {"count", "min", "max", "mean", "median", "stdev"};
+    csv_store(dst, 0, 0, "stat");
+    csv_store(dst, 0, 1, "value");
+    for (int i = 0; i < 6; i++) {
+        csv_store(dst, i + 1, 0, labels[i]);
+    }
+    store_num(dst, 1, 1, (double)n);
+    double minv = NAN, maxv = NAN, sum = 0;
+    for (int64_t i = 0; i < n; i++) {
+        sum += vals[i];
+        if (!isfinite(minv) || vals[i] < minv) minv = vals[i];
+        if (!isfinite(maxv) || vals[i] > maxv) maxv = vals[i];
+    }
+    store_num(dst, 2, 1, minv);
+    store_num(dst, 3, 1, maxv);
+    store_num(dst, 4, 1, n == 0 ? NAN : sum / (double)n);
+    store_num(dst, 5, 1, median_of(vals, n));
+    store_num(dst, 6, 1, stdev_of(vals, n));
+    free(vals);
+    return dst;
+}
+
+static void *keep_rows(const StrandCsv *csv, const int64_t *which, int64_t n) {
+    return rows_table(csv, which, n, csv->cols);
+}
+
+void *strand_csv_drop_na(const void *table, int64_t col) {
+    StrandCsv *csv = live(table);
+    if (!csv || (col >= 0 && col >= csv->cols)) {
+        return NULL;
+    }
+    int64_t *which = (int64_t *)malloc((size_t)(csv->rows > 0 ? csv->rows : 1) * sizeof(int64_t));
+    if (!which) {
+        return NULL;
+    }
+    int64_t start = data_origin(csv);
+    int64_t n = 0;
+    if (start == 1) {
+        which[n++] = 0;
+    }
+    for (int64_t r = start; r < csv->rows; r++) {
+        int empty = 0;
+        if (col < 0) {
+            for (int64_t c = 0; c < csv->cols; c++) {
+                if (cell_at(csv, r, c)[0] == 0) {
+                    empty = 1;
+                }
+            }
+        } else if (cell_at(csv, r, col)[0] == 0) {
+            empty = 1;
+        }
+        if (!empty) {
+            which[n++] = r;
+        }
+    }
+    void *out = keep_rows(csv, which, n);
+    free(which);
+    return out;
+}
+
+void strand_csv_fill(void *table, int64_t col, const char *text) {
+    StrandCsv *csv = live(table);
+    text = cstr(text);
+    if (!csv || col < 0 || col >= csv->cols) {
+        return;
+    }
+    for (int64_t r = data_origin(csv); r < csv->rows; r++) {
+        if (cell_at(csv, r, col)[0] == 0) {
+            csv_store(csv, r, col, text);
+        }
+    }
+}
+
+void strand_csv_rename(void *table, const char *old_name, const char *new_name) {
+    StrandCsv *csv = live(table);
+    int64_t col = strand_csv_header(table, old_name);
+    if (!csv || col < 0) {
+        return;
+    }
+    csv_store(csv, 0, col, cstr(new_name));
+}
+
+static void *slice_ends(const void *table, int64_t n, int from_end) {
+    StrandCsv *csv = live(table);
+    if (!csv || n < 0) {
+        return NULL;
+    }
+    int64_t start = data_origin(csv);
+    int64_t data = csv->rows - start;
+    if (n > data) {
+        n = data;
+    }
+    int64_t *which = (int64_t *)malloc((size_t)(n + start + 1) * sizeof(int64_t));
+    if (!which) {
+        return NULL;
+    }
+    int64_t count = 0;
+    if (start == 1) {
+        which[count++] = 0;
+    }
+    int64_t begin = from_end ? csv->rows - n : start;
+    for (int64_t i = 0; i < n; i++) {
+        which[count++] = begin + i;
+    }
+    void *out = keep_rows(csv, which, count);
+    free(which);
+    return out;
+}
+
+void *strand_csv_head(const void *table, int64_t n) {
+    return slice_ends(table, n, 0);
+}
+
+void *strand_csv_tail(const void *table, int64_t n) {
+    return slice_ends(table, n, 1);
+}
+
+typedef struct {
+    double value;
+    int64_t row;
+} Ranked;
+
+static int cmp_ranked_desc(const void *a, const void *b) {
+    const Ranked *x = (const Ranked *)a;
+    const Ranked *y = (const Ranked *)b;
+    if (x->value > y->value) return -1;
+    if (x->value < y->value) return 1;
+    if (x->row < y->row) return -1;
+    if (x->row > y->row) return 1;
+    return 0;
+}
+
+static int cmp_ranked_asc(const void *a, const void *b) {
+    return cmp_ranked_desc(b, a);
+}
+
+static void *extreme_rows(const void *table, int64_t col, int64_t n, int descending) {
+    StrandCsv *csv = live(table);
+    if (!csv || col < 0 || col >= csv->cols || n < 0) {
+        return NULL;
+    }
+    Ranked *items = (Ranked *)malloc((size_t)(csv->rows > 0 ? csv->rows : 1) * sizeof(Ranked));
+    if (!items) {
+        return NULL;
+    }
+    int64_t m = 0;
+    int64_t start = data_origin(csv);
+    for (int64_t r = start; r < csv->rows; r++) {
+        double value;
+        if (cell_finite(csv, r, col, &value)) {
+            items[m].value = value;
+            items[m].row = r;
+            m++;
+        }
+    }
+    qsort(items, (size_t)m, sizeof(Ranked), descending ? cmp_ranked_desc : cmp_ranked_asc);
+    if (n > m) {
+        n = m;
+    }
+    int64_t *which = (int64_t *)malloc((size_t)(n + start + 1) * sizeof(int64_t));
+    if (!which) {
+        free(items);
+        return NULL;
+    }
+    int64_t count = 0;
+    if (start == 1) {
+        which[count++] = 0;
+    }
+    for (int64_t i = 0; i < n; i++) {
+        which[count++] = items[i].row;
+    }
+    void *out = keep_rows(csv, which, count);
+    free(which);
+    free(items);
+    return out;
+}
+
+void *strand_csv_top(const void *table, int64_t col, int64_t n) {
+    return extreme_rows(table, col, n, 1);
+}
+
+void *strand_csv_bottom(const void *table, int64_t col, int64_t n) {
+    return extreme_rows(table, col, n, 0);
+}
+
+void *strand_csv_select_ne(const void *table, int64_t col, const char *text) {
+    StrandCsv *csv = live(table);
+    text = cstr(text);
+    if (!csv || col < 0 || col >= csv->cols) {
+        return NULL;
+    }
+    int64_t *which = (int64_t *)malloc((size_t)(csv->rows > 0 ? csv->rows : 1) * sizeof(int64_t));
+    if (!which) {
+        return NULL;
+    }
+    int64_t start = data_origin(csv);
+    int64_t n = 0;
+    if (start == 1) {
+        which[n++] = 0;
+    }
+    for (int64_t r = start; r < csv->rows; r++) {
+        if (strcmp(cell_at(csv, r, col), text) != 0) {
+            which[n++] = r;
+        }
+    }
+    void *out = keep_rows(csv, which, n);
+    free(which);
+    return out;
+}
+
+void *strand_csv_between(const void *table, int64_t col, double lo, double hi) {
+    StrandCsv *csv = live(table);
+    if (!csv || col < 0 || col >= csv->cols) {
+        return NULL;
+    }
+    int64_t *which = (int64_t *)malloc((size_t)(csv->rows > 0 ? csv->rows : 1) * sizeof(int64_t));
+    if (!which) {
+        return NULL;
+    }
+    int64_t start = data_origin(csv);
+    int64_t n = 0;
+    if (start == 1) {
+        which[n++] = 0;
+    }
+    for (int64_t r = start; r < csv->rows; r++) {
+        double value;
+        if (cell_finite(csv, r, col, &value) && value >= lo && value <= hi) {
+            which[n++] = r;
+        }
+    }
+    void *out = keep_rows(csv, which, n);
+    free(which);
+    return out;
+}
+
+void *strand_csv_join(const void *left, const void *right, const char *key, int mode) {
+    StrandCsv *a = live(left);
+    StrandCsv *b = live(right);
+    key = cstr(key);
+    if (!a || !b) {
+        return NULL;
+    }
+    int64_t ka = strand_csv_header(a, key);
+    int64_t kb = strand_csv_header(b, key);
+    if (ka < 0 || kb < 0) {
+        return NULL;
+    }
+    int64_t a0 = data_origin(a);
+    int64_t b0 = data_origin(b);
+    int64_t out_cols = a->cols + b->cols - 1;
+    if (out_cols < 1) {
+        return NULL;
+    }
+    int want_match = mode != 4;
+    int want_left = mode == 0 || mode == 3 || mode == 4;
+    int want_right = mode == 2 || mode == 3;
+    int64_t matches = 0;
+    for (int64_t r = a0; r < a->rows; r++) {
+        int64_t hits = 0;
+        for (int64_t s = b0; s < b->rows; s++) {
+            if (strcmp(cell_at(a, r, ka), cell_at(b, s, kb)) == 0) {
+                hits++;
+            }
+        }
+        if (hits == 0) {
+            if (want_left) {
+                matches++;
+            }
+        } else if (want_match) {
+            matches += hits;
+        }
+    }
+    if (want_right) {
+        for (int64_t s = b0; s < b->rows; s++) {
+            int hit = 0;
+            for (int64_t r = a0; r < a->rows; r++) {
+                if (strcmp(cell_at(a, r, ka), cell_at(b, s, kb)) == 0) {
+                    hit = 1;
+                    break;
+                }
+            }
+            if (!hit) {
+                matches++;
+            }
+        }
+    }
+    StrandCsv *dst = csv_blank(matches + 1, out_cols);
+    if (!dst) {
+        return NULL;
+    }
+    int64_t dc = 0;
+    for (int64_t c = 0; c < a->cols; c++) {
+        csv_store(dst, 0, dc++, cell_at(a, 0, c));
+    }
+    for (int64_t c = 0; c < b->cols; c++) {
+        if (c != kb) {
+            csv_store(dst, 0, dc++, cell_at(b, 0, c));
+        }
+    }
+    int64_t row = 1;
+    for (int64_t r = a0; r < a->rows; r++) {
+        int64_t hits = 0;
+        for (int64_t s = b0; s < b->rows; s++) {
+            if (strcmp(cell_at(a, r, ka), cell_at(b, s, kb)) != 0) {
+                continue;
+            }
+            hits++;
+            if (!want_match) {
+                continue;
+            }
+            dc = 0;
+            for (int64_t c = 0; c < a->cols; c++) {
+                csv_store(dst, row, dc++, cell_at(a, r, c));
+            }
+            for (int64_t c = 0; c < b->cols; c++) {
+                if (c != kb) {
+                    csv_store(dst, row, dc++, cell_at(b, s, c));
+                }
+            }
+            row++;
+        }
+        if (hits == 0 && want_left) {
+            dc = 0;
+            for (int64_t c = 0; c < a->cols; c++) {
+                csv_store(dst, row, dc++, cell_at(a, r, c));
+            }
+            for (int64_t c = 0; c < b->cols; c++) {
+                if (c != kb) {
+                    csv_store(dst, row, dc++, "");
+                }
+            }
+            row++;
+        }
+    }
+    if (want_right) {
+        for (int64_t s = b0; s < b->rows; s++) {
+            int hit = 0;
+            for (int64_t r = a0; r < a->rows; r++) {
+                if (strcmp(cell_at(a, r, ka), cell_at(b, s, kb)) == 0) {
+                    hit = 1;
+                    break;
+                }
+            }
+            if (hit) {
+                continue;
+            }
+            dc = 0;
+            for (int64_t c = 0; c < a->cols; c++) {
+                csv_store(dst, row, dc++, c == ka ? cell_at(b, s, kb) : "");
+            }
+            for (int64_t c = 0; c < b->cols; c++) {
+                if (c != kb) {
+                    csv_store(dst, row, dc++, cell_at(b, s, c));
+                }
+            }
+            row++;
+        }
+    }
+    return dst;
+}
+
+static int64_t ensure_named(StrandCsv *csv, const char *name) {
+    int headed = row0_is_header(csv);
+    int64_t col = headed ? strand_csv_header(csv, name) : -1;
+    if (col >= 0) {
+        return col;
+    }
+    int64_t before = csv->cols;
+    strand_csv_add_col(csv);
+    if (csv->cols != before + 1) {
+        return -1;
+    }
+    if (headed && csv->rows > 0) {
+        csv_store(csv, 0, before, cstr(name));
+    }
+    return before;
+}
+
+void strand_csv_calc(void *table, int64_t left, const char *op, int64_t right, const char *into) {
+    StrandCsv *csv = live(table);
+    op = cstr(op);
+    if (!csv || left < 0 || right < 0 || left >= csv->cols || right >= csv->cols) {
+        return;
+    }
+    int64_t dest = ensure_named(csv, into);
+    if (dest < 0) {
+        return;
+    }
+    for (int64_t r = data_origin(csv); r < csv->rows; r++) {
+        double a, b;
+        if (!cell_finite(csv, r, left, &a) || !cell_finite(csv, r, right, &b)) {
+            csv_store(csv, r, dest, "");
+            continue;
+        }
+        double value = NAN;
+        if (strcmp(op, "+") == 0) value = a + b;
+        else if (strcmp(op, "-") == 0) value = a - b;
+        else if (strcmp(op, "*") == 0) value = a * b;
+        else if (strcmp(op, "/") == 0 && b != 0) value = a / b;
+        store_num(csv, r, dest, value);
+    }
+}
+
+void strand_csv_cumsum(void *table, int64_t col, const char *into) {
+    StrandCsv *csv = live(table);
+    if (!csv || col < 0 || col >= csv->cols) {
+        return;
+    }
+    int64_t dest = ensure_named(csv, into);
+    if (dest < 0) {
+        return;
+    }
+    double run = 0;
+    for (int64_t r = data_origin(csv); r < csv->rows; r++) {
+        double value;
+        if (!cell_finite(csv, r, col, &value)) {
+            csv_store(csv, r, dest, "");
+            continue;
+        }
+        run += value;
+        store_num(csv, r, dest, run);
+    }
+}
+
+void strand_csv_rank(void *table, int64_t col, const char *into) {
+    StrandCsv *csv = live(table);
+    if (!csv || col < 0 || col >= csv->cols) {
+        return;
+    }
+    int64_t dest = ensure_named(csv, into);
+    if (dest < 0) {
+        return;
+    }
+    int64_t start = data_origin(csv);
+    for (int64_t r = start; r < csv->rows; r++) {
+        double value;
+        if (!cell_finite(csv, r, col, &value)) {
+            csv_store(csv, r, dest, "");
+            continue;
+        }
+        int64_t rank = 1;
+        for (int64_t k = start; k < csv->rows; k++) {
+            double other;
+            if (cell_finite(csv, k, col, &other) && other > value) {
+                rank++;
+            }
+        }
+        store_num(csv, r, dest, (double)rank);
+    }
+}
+
+void strand_csv_clip(void *table, int64_t col, double lo, double hi) {
+    StrandCsv *csv = live(table);
+    if (!csv || col < 0 || col >= csv->cols) {
+        return;
+    }
+    for (int64_t r = data_origin(csv); r < csv->rows; r++) {
+        double value;
+        if (!cell_finite(csv, r, col, &value)) {
+            continue;
+        }
+        if (value < lo) value = lo;
+        if (value > hi) value = hi;
+        store_num(csv, r, col, value);
+    }
+}
+
+void strand_csv_round_col(void *table, int64_t col, int64_t digits) {
+    StrandCsv *csv = live(table);
+    if (!csv || col < 0 || col >= csv->cols) {
+        return;
+    }
+    if (digits < 0) digits = 0;
+    if (digits > 8) digits = 8;
+    double scale = 1;
+    for (int64_t i = 0; i < digits; i++) {
+        scale *= 10;
+    }
+    for (int64_t r = data_origin(csv); r < csv->rows; r++) {
+        double value;
+        if (!cell_finite(csv, r, col, &value)) {
+            continue;
+        }
+        store_num(csv, r, col, round(value * scale) / scale);
+    }
+}
+
+void strand_csv_abs_col(void *table, int64_t col) {
+    StrandCsv *csv = live(table);
+    if (!csv || col < 0 || col >= csv->cols) {
+        return;
+    }
+    for (int64_t r = data_origin(csv); r < csv->rows; r++) {
+        double value;
+        if (!cell_finite(csv, r, col, &value)) {
+            continue;
+        }
+        store_num(csv, r, col, fabs(value));
+    }
+}
+
+static char *dup_text(const char *text) {
+    text = cstr(text);
+    size_t n = strlen(text);
+    char *out = (char *)malloc(n + 1);
+    if (out) {
+        memcpy(out, text, n + 1);
+    }
+    return out;
+}
+
+static int key_seen(const StrandCsv *csv, const int64_t *which, int64_t n, int64_t col, const char *text) {
+    for (int64_t i = 0; i < n; i++) {
+        if (strcmp(cell_at(csv, which[i], col), text) == 0) {
+            return 1;
+        }
+    }
+    return 0;
+}
+
+void *strand_csv_pivot(const void *table, int64_t row_col, int64_t col_col, int64_t val_col) {
+    StrandCsv *csv = live(table);
+    if (!csv || row_col < 0 || col_col < 0 || val_col < 0 || row_col >= csv->cols || col_col >= csv->cols || val_col >= csv->cols) {
+        return NULL;
+    }
+    int64_t *rows = (int64_t *)malloc((size_t)(csv->rows > 0 ? csv->rows : 1) * sizeof(int64_t));
+    int64_t *cols = (int64_t *)malloc((size_t)(csv->rows > 0 ? csv->rows : 1) * sizeof(int64_t));
+    if (!rows || !cols) {
+        free(rows);
+        free(cols);
+        return NULL;
+    }
+    int64_t nr = 0, nc = 0;
+    int64_t start = data_origin(csv);
+    for (int64_t r = start; r < csv->rows; r++) {
+        if (!key_seen(csv, rows, nr, row_col, cell_at(csv, r, row_col))) {
+            rows[nr++] = r;
+        }
+        if (nc < 64 && !key_seen(csv, cols, nc, col_col, cell_at(csv, r, col_col))) {
+            cols[nc++] = r;
+        }
+    }
+    StrandCsv *dst = csv_blank(nr + 1, nc + 1);
+    if (!dst) {
+        free(rows);
+        free(cols);
+        return NULL;
+    }
+    csv_store(dst, 0, 0, cell_at(csv, 0, row_col));
+    for (int64_t c = 0; c < nc; c++) {
+        csv_store(dst, 0, c + 1, cell_at(csv, cols[c], col_col));
+    }
+    for (int64_t i = 0; i < nr; i++) {
+        csv_store(dst, i + 1, 0, cell_at(csv, rows[i], row_col));
+        for (int64_t c = 0; c < nc; c++) {
+            double sum = 0;
+            int any = 0;
+            const char *row_key = cell_at(csv, rows[i], row_col);
+            const char *col_key = cell_at(csv, cols[c], col_col);
+            for (int64_t r = start; r < csv->rows; r++) {
+                double value;
+                if (strcmp(cell_at(csv, r, row_col), row_key) == 0 && strcmp(cell_at(csv, r, col_col), col_key) == 0 && cell_finite(csv, r, val_col, &value)) {
+                    sum += value;
+                    any = 1;
+                }
+            }
+            if (any) {
+                store_num(dst, i + 1, c + 1, sum);
+            }
+        }
+    }
+    free(rows);
+    free(cols);
+    return dst;
+}
+
+void *strand_csv_melt(const void *table, int64_t id_col) {
+    StrandCsv *csv = live(table);
+    if (!csv || id_col < 0 || id_col >= csv->cols || csv->cols < 2) {
+        return NULL;
+    }
+    int64_t start = data_origin(csv);
+    int64_t wide = csv->cols - 1;
+    int64_t data = csv->rows - start;
+    StrandCsv *dst = csv_blank(data * wide + 1, 3);
+    if (!dst) {
+        return NULL;
+    }
+    csv_store(dst, 0, 0, cell_at(csv, 0, id_col));
+    csv_store(dst, 0, 1, "variable");
+    csv_store(dst, 0, 2, "value");
+    int64_t row = 1;
+    for (int64_t r = start; r < csv->rows; r++) {
+        for (int64_t c = 0; c < csv->cols; c++) {
+            if (c == id_col) {
+                continue;
+            }
+            csv_store(dst, row, 0, cell_at(csv, r, id_col));
+            csv_store(dst, row, 1, cell_at(csv, 0, c));
+            csv_store(dst, row, 2, cell_at(csv, r, c));
+            row++;
+        }
+    }
+    return dst;
+}
+
+void *strand_csv_transpose(const void *table) {
+    StrandCsv *csv = live(table);
+    if (!csv || csv->rows <= 0 || csv->cols <= 0) {
+        return NULL;
+    }
+    StrandCsv *dst = csv_blank(csv->cols, csv->rows);
+    if (!dst) {
+        return NULL;
+    }
+    for (int64_t r = 0; r < csv->rows; r++) {
+        for (int64_t c = 0; c < csv->cols; c++) {
+            csv_store(dst, c, r, cell_at(csv, r, c));
+        }
+    }
+    return dst;
+}
+
+void *strand_csv_dummies(const void *table, int64_t col) {
+    StrandCsv *csv = live(table);
+    if (!csv || col < 0 || col >= csv->cols) {
+        return NULL;
+    }
+    int64_t *which = (int64_t *)malloc((size_t)(csv->rows > 0 ? csv->rows : 1) * sizeof(int64_t));
+    if (!which) {
+        return NULL;
+    }
+    int64_t n = 0;
+    int64_t start = data_origin(csv);
+    for (int64_t r = start; r < csv->rows && n < 64; r++) {
+        if (!key_seen(csv, which, n, col, cell_at(csv, r, col))) {
+            which[n++] = r;
+        }
+    }
+    StrandCsv *dst = csv_blank(csv->rows, csv->cols + n);
+    if (!dst) {
+        free(which);
+        return NULL;
+    }
+    for (int64_t r = 0; r < csv->rows; r++) {
+        for (int64_t c = 0; c < csv->cols; c++) {
+            csv_store(dst, r, c, cell_at(csv, r, c));
+        }
+    }
+    for (int64_t i = 0; i < n; i++) {
+        const char *name = cell_at(csv, which[i], col);
+        csv_store(dst, 0, csv->cols + i, name[0] ? name : "blank");
+        for (int64_t r = start; r < csv->rows; r++) {
+            store_num(dst, r, csv->cols + i, strcmp(cell_at(csv, r, col), name) == 0 ? 1 : 0);
+        }
+    }
+    free(which);
+    return dst;
+}
+
+static void write_bins(StrandCsv *csv, int64_t col, int64_t bins, const char *into, int quantiles) {
+    if (!csv || col < 0 || col >= csv->cols || bins <= 0) {
+        return;
+    }
+    if (bins > 1000) {
+        bins = 1000;
+    }
+    int64_t n = 0;
+    double *vals = gather_nums(csv, col, &n);
+    int64_t dest = ensure_named(csv, into);
+    if (dest < 0) {
+        free(vals);
+        return;
+    }
+    double minv = NAN, maxv = NAN;
+    if (vals && n > 0) {
+        qsort(vals, (size_t)n, sizeof(double), cmp_double);
+        minv = vals[0];
+        maxv = vals[n - 1];
+    }
+    int64_t start = data_origin(csv);
+    for (int64_t r = start; r < csv->rows; r++) {
+        double value;
+        if (!cell_finite(csv, r, col, &value) || n <= 0) {
+            csv_store(csv, r, dest, "");
+            continue;
+        }
+        int64_t bin = 0;
+        if (quantiles) {
+            int64_t rank = 0;
+            for (int64_t i = 0; i < n; i++) {
+                if (vals[i] < value) {
+                    rank++;
+                }
+            }
+            bin = n == 1 ? 0 : rank * bins / n;
+        } else if (maxv > minv) {
+            bin = (int64_t)((value - minv) / (maxv - minv) * (double)bins);
+        }
+        if (bin >= bins) {
+            bin = bins - 1;
+        }
+        if (bin < 0) {
+            bin = 0;
+        }
+        store_num(csv, r, dest, (double)bin);
+    }
+    free(vals);
+}
+
+void strand_csv_bin(void *table, int64_t col, int64_t bins, const char *into) {
+    write_bins(live(table), col, bins, into, 0);
+}
+
+void strand_csv_qcut(void *table, int64_t col, int64_t bins, const char *into) {
+    write_bins(live(table), col, bins, into, 1);
+}
+
+void strand_csv_replace(void *table, int64_t col, const char *find, const char *repl) {
+    StrandCsv *csv = live(table);
+    find = cstr(find);
+    repl = cstr(repl);
+    if (!csv || col < 0 || col >= csv->cols) {
+        return;
+    }
+    for (int64_t r = data_origin(csv); r < csv->rows; r++) {
+        if (strcmp(cell_at(csv, r, col), find) == 0) {
+            csv_store(csv, r, col, repl);
+        }
+    }
+}
+
+static void map_col(StrandCsv *csv, int64_t col, int kind) {
+    if (!csv || col < 0 || col >= csv->cols) {
+        return;
+    }
+    for (int64_t r = data_origin(csv); r < csv->rows; r++) {
+        char *copy = dup_text(cell_at(csv, r, col));
+        if (!copy) {
+            return;
+        }
+        if (kind == 2) {
+            char *s = copy;
+            while (*s == ' ' || *s == '\t') {
+                s++;
+            }
+            size_t n = strlen(s);
+            while (n > 0 && (s[n - 1] == ' ' || s[n - 1] == '\t')) {
+                s[--n] = 0;
+            }
+            csv_store(csv, r, col, s);
+        } else {
+            for (char *s = copy; *s; s++) {
+                unsigned char c = (unsigned char)*s;
+                if (kind == 0 && c >= 'A' && c <= 'Z') {
+                    *s = (char)(c + 32);
+                }
+                if (kind == 1 && c >= 'a' && c <= 'z') {
+                    *s = (char)(c - 32);
+                }
+            }
+            csv_store(csv, r, col, copy);
+        }
+        free(copy);
+    }
+}
+
+void strand_csv_lower_col(void *table, int64_t col) {
+    map_col(live(table), col, 0);
+}
+
+void strand_csv_upper_col(void *table, int64_t col) {
+    map_col(live(table), col, 1);
+}
+
+void strand_csv_trim_col(void *table, int64_t col) {
+    map_col(live(table), col, 2);
+}
+
+static void *select_text(const void *table, int64_t col, const char *needle, int kind) {
+    StrandCsv *csv = live(table);
+    needle = cstr(needle);
+    if (!csv || col < 0 || col >= csv->cols) {
+        return NULL;
+    }
+    int64_t *which = (int64_t *)malloc((size_t)(csv->rows > 0 ? csv->rows : 1) * sizeof(int64_t));
+    if (!which) {
+        return NULL;
+    }
+    int64_t start = data_origin(csv);
+    int64_t n = 0;
+    if (start == 1) {
+        which[n++] = 0;
+    }
+    for (int64_t r = start; r < csv->rows; r++) {
+        const char *text = cell_at(csv, r, col);
+        int ok = 0;
+        if (kind == 0) {
+            ok = strstr(text, needle) != NULL;
+        } else if (kind == 1) {
+            ok = strncmp(text, needle, strlen(needle)) == 0;
+        } else {
+            size_t tn = strlen(text);
+            size_t nn = strlen(needle);
+            ok = tn >= nn && strcmp(text + tn - nn, needle) == 0;
+        }
+        if (ok) {
+            which[n++] = r;
+        }
+    }
+    void *out = keep_rows(csv, which, n);
+    free(which);
+    return out;
+}
+
+void *strand_csv_select_has(const void *table, int64_t col, const char *needle) {
+    return select_text(table, col, needle, 0);
+}
+
+void *strand_csv_select_starts(const void *table, int64_t col, const char *needle) {
+    return select_text(table, col, needle, 1);
+}
+
+void *strand_csv_select_ends(const void *table, int64_t col, const char *needle) {
+    return select_text(table, col, needle, 2);
+}
+
+void *strand_csv_select_in(const void *table, int64_t col, int64_t n, const char *const *names) {
+    StrandCsv *csv = live(table);
+    if (!csv || col < 0 || col >= csv->cols || n < 0 || !names) {
+        return NULL;
+    }
+    int64_t *which = (int64_t *)malloc((size_t)(csv->rows > 0 ? csv->rows : 1) * sizeof(int64_t));
+    if (!which) {
+        return NULL;
+    }
+    int64_t start = data_origin(csv);
+    int64_t count = 0;
+    if (start == 1) {
+        which[count++] = 0;
+    }
+    for (int64_t r = start; r < csv->rows; r++) {
+        for (int64_t i = 0; i < n; i++) {
+            if (strcmp(cell_at(csv, r, col), cstr(names[i])) == 0) {
+                which[count++] = r;
+                break;
+            }
+        }
+    }
+    void *out = keep_rows(csv, which, count);
+    free(which);
+    return out;
+}
+
+void strand_csv_shift(void *table, int64_t col, int64_t by, const char *into) {
+    StrandCsv *csv = live(table);
+    if (!csv || col < 0 || col >= csv->cols) {
+        return;
+    }
+    char **snap = (char **)calloc((size_t)(csv->rows > 0 ? csv->rows : 1), sizeof(char *));
+    if (!snap) {
+        return;
+    }
+    for (int64_t r = 0; r < csv->rows; r++) {
+        snap[r] = dup_text(cell_at(csv, r, col));
+    }
+    int64_t dest = ensure_named(csv, into);
+    int64_t start = data_origin(csv);
+    if (dest >= 0) {
+        for (int64_t r = start; r < csv->rows; r++) {
+            int64_t src = r - by;
+            if (src < start || src >= csv->rows || !snap[src]) {
+                csv_store(csv, r, dest, "");
+            } else {
+                csv_store(csv, r, dest, snap[src]);
+            }
+        }
+    }
+    for (int64_t r = 0; r < csv->rows; r++) {
+        free(snap[r]);
+    }
+    free(snap);
+}
+
+void strand_csv_diff(void *table, int64_t col, const char *into) {
+    StrandCsv *csv = live(table);
+    if (!csv || col < 0 || col >= csv->cols) {
+        return;
+    }
+    int64_t dest = ensure_named(csv, into);
+    if (dest < 0) {
+        return;
+    }
+    int64_t start = data_origin(csv);
+    double prev = NAN;
+    int have = 0;
+    for (int64_t r = start; r < csv->rows; r++) {
+        double value;
+        if (!cell_finite(csv, r, col, &value)) {
+            csv_store(csv, r, dest, "");
+            continue;
+        }
+        if (!have) {
+            csv_store(csv, r, dest, "");
+        } else {
+            store_num(csv, r, dest, value - prev);
+        }
+        prev = value;
+        have = 1;
+    }
+}
+
+void strand_csv_pct(void *table, int64_t col, const char *into) {
+    StrandCsv *csv = live(table);
+    if (!csv || col < 0 || col >= csv->cols) {
+        return;
+    }
+    int64_t dest = ensure_named(csv, into);
+    if (dest < 0) {
+        return;
+    }
+    int64_t start = data_origin(csv);
+    double prev = NAN;
+    int have = 0;
+    for (int64_t r = start; r < csv->rows; r++) {
+        double value;
+        if (!cell_finite(csv, r, col, &value)) {
+            csv_store(csv, r, dest, "");
+            continue;
+        }
+        if (!have || prev == 0) {
+            csv_store(csv, r, dest, "");
+        } else {
+            store_num(csv, r, dest, (value - prev) / prev);
+        }
+        prev = value;
+        have = 1;
+    }
+}
+
+void strand_csv_fill_down(void *table, int64_t col) {
+    StrandCsv *csv = live(table);
+    if (!csv || col < 0 || col >= csv->cols) {
+        return;
+    }
+    char *prev = NULL;
+    for (int64_t r = data_origin(csv); r < csv->rows; r++) {
+        if (cell_at(csv, r, col)[0] == 0) {
+            if (prev) {
+                csv_store(csv, r, col, prev);
+            }
+        } else {
+            free(prev);
+            prev = dup_text(cell_at(csv, r, col));
+        }
+    }
+    free(prev);
+}
+
+void strand_csv_fill_up(void *table, int64_t col) {
+    StrandCsv *csv = live(table);
+    if (!csv || col < 0 || col >= csv->cols) {
+        return;
+    }
+    char *next = NULL;
+    for (int64_t r = csv->rows - 1; r >= data_origin(csv); r--) {
+        if (cell_at(csv, r, col)[0] == 0) {
+            if (next) {
+                csv_store(csv, r, col, next);
+            }
+        } else {
+            free(next);
+            next = dup_text(cell_at(csv, r, col));
+        }
+    }
+    free(next);
+}
+
+void strand_csv_coalesce(void *table, int64_t left, int64_t right, const char *into) {
+    StrandCsv *csv = live(table);
+    if (!csv || left < 0 || right < 0 || left >= csv->cols || right >= csv->cols) {
+        return;
+    }
+    int64_t dest = ensure_named(csv, into);
+    if (dest < 0) {
+        return;
+    }
+    for (int64_t r = data_origin(csv); r < csv->rows; r++) {
+        char *a = dup_text(cell_at(csv, r, left));
+        char *b = dup_text(cell_at(csv, r, right));
+        csv_store(csv, r, dest, a && a[0] ? a : (b ? b : ""));
+        free(a);
+        free(b);
+    }
+}
+
+int64_t strand_csv_nunique(const void *table, int64_t col) {
+    StrandCsv *csv = live(table);
+    if (!csv || col < 0 || col >= csv->cols) {
+        return 0;
+    }
+    int64_t *which = (int64_t *)malloc((size_t)(csv->rows > 0 ? csv->rows : 1) * sizeof(int64_t));
+    if (!which) {
+        return 0;
+    }
+    int64_t n = 0;
+    for (int64_t r = data_origin(csv); r < csv->rows; r++) {
+        if (cell_at(csv, r, col)[0] == 0) {
+            continue;
+        }
+        if (!key_seen(csv, which, n, col, cell_at(csv, r, col))) {
+            which[n++] = r;
+        }
+    }
+    free(which);
+    return n;
+}
+
+void *strand_csv_names(const void *table) {
+    StrandCsv *csv = live(table);
+    if (!csv) {
+        return NULL;
+    }
+    StrandCsv *dst = csv_blank(csv->cols + 1, 1);
+    if (!dst) {
+        return NULL;
+    }
+    csv_store(dst, 0, 0, "name");
+    for (int64_t c = 0; c < csv->cols; c++) {
+        csv_store(dst, c + 1, 0, csv->rows > 0 ? cell_at(csv, 0, c) : "");
+    }
+    return dst;
+}
+
+char *strand_csv_mode(const void *table, int64_t col) {
+    StrandCsv *csv = live(table);
+    if (!csv || col < 0 || col >= csv->cols) {
+        return text_new("", 0);
+    }
+    int64_t *which = (int64_t *)malloc((size_t)(csv->rows > 0 ? csv->rows : 1) * sizeof(int64_t));
+    int64_t *hits = (int64_t *)malloc((size_t)(csv->rows > 0 ? csv->rows : 1) * sizeof(int64_t));
+    int64_t n = 0;
+    int64_t best = 0;
+    if (!which || !hits) {
+        free(which);
+        free(hits);
+        return text_new("", 0);
+    }
+    for (int64_t r = data_origin(csv); r < csv->rows; r++) {
+        if (cell_at(csv, r, col)[0] == 0) {
+            continue;
+        }
+        int64_t slot = -1;
+        for (int64_t k = 0; k < n; k++) {
+            if (strcmp(cell_at(csv, which[k], col), cell_at(csv, r, col)) == 0) {
+                slot = k;
+                break;
+            }
+        }
+        if (slot < 0) {
+            which[n] = r;
+            hits[n] = 1;
+            slot = n++;
+        } else {
+            hits[slot]++;
+        }
+        if (hits[slot] > hits[best]) {
+            best = slot;
+        }
+    }
+    const char *text = n == 0 ? "" : cell_at(csv, which[best], col);
+    char *out = text_new(text, (int64_t)strlen(text));
+    free(which);
+    free(hits);
+    return out;
+}
+
+static double moment_stat(const void *table, int64_t col, int kind) {
+    int64_t n = 0;
+    double *vals = nums_for(table, col, &n);
+    double value = NAN;
+    if (vals && n > 0) {
+        if (kind == 0) {
+            value = 1;
+            for (int64_t i = 0; i < n; i++) {
+                value *= vals[i];
+            }
+        } else if (kind == 1) {
+            double s = stdev_of(vals, n);
+            value = n == 0 || !isfinite(s) ? NAN : s / sqrt((double)n);
+        } else if (kind == 2) {
+            double med = median_of(vals, n);
+            for (int64_t i = 0; i < n; i++) {
+                vals[i] = fabs(vals[i] - med);
+            }
+            value = median_of(vals, n);
+        } else if (n >= 3) {
+            double mean = 0;
+            for (int64_t i = 0; i < n; i++) {
+                mean += vals[i];
+            }
+            mean /= (double)n;
+            double s = stdev_of(vals, n);
+            if (isfinite(s) && s != 0 && (kind == 3 || n >= 4)) {
+                double acc = 0;
+                for (int64_t i = 0; i < n; i++) {
+                    double z = (vals[i] - mean) / s;
+                    acc += kind == 3 ? z * z * z : z * z * z * z;
+                }
+                if (kind == 3) {
+                    value = (double)n / ((double)(n - 1) * (double)(n - 2)) * acc;
+                } else {
+                    value = (double)n * (double)(n + 1) / ((double)(n - 1) * (double)(n - 2) * (double)(n - 3)) * acc
+                        - 3.0 * (double)(n - 1) * (double)(n - 1) / ((double)(n - 2) * (double)(n - 3));
+                }
+            }
+        }
+    }
+    free(vals);
+    return value;
+}
+
+double strand_csv_prod(const void *table, int64_t col) {
+    return moment_stat(table, col, 0);
+}
+
+double strand_csv_sem(const void *table, int64_t col) {
+    return moment_stat(table, col, 1);
+}
+
+double strand_csv_mad(const void *table, int64_t col) {
+    return moment_stat(table, col, 2);
+}
+
+double strand_csv_skew(const void *table, int64_t col) {
+    return moment_stat(table, col, 3);
+}
+
+double strand_csv_kurtosis(const void *table, int64_t col) {
+    return moment_stat(table, col, 4);
+}
+
+double strand_csv_cov(const void *table, int64_t a, int64_t b) {
+    StrandCsv *csv = live(table);
+    if (!csv || a < 0 || b < 0 || a >= csv->cols || b >= csv->cols) {
+        return NAN;
+    }
+    double sx = 0, sy = 0;
+    int64_t n = 0;
+    for (int64_t r = data_origin(csv); r < csv->rows; r++) {
+        double x, y;
+        if (cell_finite(csv, r, a, &x) && cell_finite(csv, r, b, &y)) {
+            sx += x;
+            sy += y;
+            n++;
+        }
+    }
+    if (n < 2) {
+        return NAN;
+    }
+    double mx = sx / (double)n;
+    double my = sy / (double)n;
+    double acc = 0;
+    for (int64_t r = data_origin(csv); r < csv->rows; r++) {
+        double x, y;
+        if (cell_finite(csv, r, a, &x) && cell_finite(csv, r, b, &y)) {
+            acc += (x - mx) * (y - my);
+        }
+    }
+    return acc / (double)(n - 1);
+}
+
+static void map_num(StrandCsv *csv, int64_t col, int kind, double extra) {
+    if (!csv || col < 0 || col >= csv->cols) {
+        return;
+    }
+    for (int64_t r = data_origin(csv); r < csv->rows; r++) {
+        double value;
+        if (!cell_finite(csv, r, col, &value)) {
+            continue;
+        }
+        double next = NAN;
+        if (kind == 0 && value > 0) next = log(value);
+        else if (kind == 1 && value > 0) next = log10(value);
+        else if (kind == 2) next = exp(value);
+        else if (kind == 3 && value >= 0) next = sqrt(value);
+        else if (kind == 4) next = pow(value, extra);
+        if (isfinite(next)) {
+            store_num(csv, r, col, next);
+        }
+    }
+}
+
+void strand_csv_log_col(void *table, int64_t col) { map_num(live(table), col, 0, 0); }
+void strand_csv_log10_col(void *table, int64_t col) { map_num(live(table), col, 1, 0); }
+void strand_csv_exp_col(void *table, int64_t col) { map_num(live(table), col, 2, 0); }
+void strand_csv_sqrt_col(void *table, int64_t col) { map_num(live(table), col, 3, 0); }
+void strand_csv_pow_col(void *table, int64_t col, double expn) { map_num(live(table), col, 4, expn); }
+
+void strand_csv_zscore(void *table, int64_t col, const char *into) {
+    StrandCsv *csv = live(table);
+    if (!csv || col < 0 || col >= csv->cols) {
+        return;
+    }
+    int64_t n = 0;
+    double *vals = gather_nums(csv, col, &n);
+    double mean = 0;
+    for (int64_t i = 0; i < n; i++) {
+        mean += vals[i];
+    }
+    if (n > 0) {
+        mean /= (double)n;
+    }
+    double s = stdev_of(vals, n);
+    free(vals);
+    int64_t dest = ensure_named(csv, into);
+    if (dest < 0) {
+        return;
+    }
+    for (int64_t r = data_origin(csv); r < csv->rows; r++) {
+        double value;
+        if (!cell_finite(csv, r, col, &value) || !isfinite(s) || s == 0) {
+            csv_store(csv, r, dest, "");
+        } else {
+            store_num(csv, r, dest, (value - mean) / s);
+        }
+    }
+}
+
+void strand_csv_minmax(void *table, int64_t col, const char *into) {
+    StrandCsv *csv = live(table);
+    if (!csv || col < 0 || col >= csv->cols) {
+        return;
+    }
+    int64_t n = 0;
+    double *vals = gather_nums(csv, col, &n);
+    double minv = NAN, maxv = NAN;
+    for (int64_t i = 0; i < n; i++) {
+        if (!isfinite(minv) || vals[i] < minv) minv = vals[i];
+        if (!isfinite(maxv) || vals[i] > maxv) maxv = vals[i];
+    }
+    free(vals);
+    int64_t dest = ensure_named(csv, into);
+    if (dest < 0) {
+        return;
+    }
+    for (int64_t r = data_origin(csv); r < csv->rows; r++) {
+        double value;
+        if (!cell_finite(csv, r, col, &value) || !isfinite(minv) || maxv == minv) {
+            csv_store(csv, r, dest, maxv == minv && isfinite(minv) ? "0" : "");
+        } else {
+            store_num(csv, r, dest, (value - minv) / (maxv - minv));
+        }
+    }
+}
+
+static void rank_into(StrandCsv *csv, int64_t col, const char *into, int kind, int64_t tiles) {
+    if (!csv || col < 0 || col >= csv->cols) {
+        return;
+    }
+    int64_t dest = ensure_named(csv, into);
+    if (dest < 0) {
+        return;
+    }
+    int64_t start = data_origin(csv);
+    int64_t n = 0;
+    for (int64_t r = start; r < csv->rows; r++) {
+        double value;
+        if (cell_finite(csv, r, col, &value)) {
+            n++;
+        }
+    }
+    for (int64_t r = start; r < csv->rows; r++) {
+        double value;
+        if (!cell_finite(csv, r, col, &value) || n == 0) {
+            csv_store(csv, r, dest, "");
+            continue;
+        }
+        int64_t below = 0;
+        int64_t less_or_row = 0;
+        for (int64_t k = start; k < csv->rows; k++) {
+            double other;
+            if (!cell_finite(csv, k, col, &other)) {
+                continue;
+            }
+            if (other < value || (other == value && k < r)) {
+                less_or_row++;
+            }
+            if (other < value) {
+                below++;
+            }
+        }
+        if (kind == 0) {
+            store_num(csv, r, dest, n < 2 ? 0 : (double)below / (double)(n - 1));
+        } else if (kind == 1) {
+            int64_t distinct = 0;
+            for (int64_t k = start; k < csv->rows; k++) {
+                double other;
+                if (cell_finite(csv, k, col, &other) && other > value) {
+                    int earlier = 0;
+                    for (int64_t j = start; j < k; j++) {
+                        double prior;
+                        if (cell_finite(csv, j, col, &prior) && prior == other) {
+                            earlier = 1;
+                        }
+                    }
+                    if (!earlier) {
+                        distinct++;
+                    }
+                }
+            }
+            store_num(csv, r, dest, (double)(distinct + 1));
+        } else if (kind == 2) {
+            store_num(csv, r, dest, (double)(less_or_row + 1));
+        } else {
+            int64_t groups = tiles < 1 ? 1 : tiles;
+            int64_t tile = less_or_row * groups / n;
+            if (tile >= groups) {
+                tile = groups - 1;
+            }
+            store_num(csv, r, dest, (double)(tile + 1));
+        }
+    }
+}
+
+void strand_csv_percent_rank(void *table, int64_t col, const char *into) {
+    rank_into(live(table), col, into, 0, 0);
+}
+
+void strand_csv_dense_rank(void *table, int64_t col, const char *into) {
+    rank_into(live(table), col, into, 1, 0);
+}
+
+void strand_csv_row_number(void *table, int64_t col, const char *into) {
+    rank_into(live(table), col, into, 2, 0);
+}
+
+void strand_csv_ntile(void *table, int64_t col, int64_t tiles, const char *into) {
+    rank_into(live(table), col, into, 3, tiles);
+}
+
+static void rolling(StrandCsv *csv, int64_t col, int64_t window, const char *into, int mean) {
+    if (!csv || col < 0 || col >= csv->cols || window <= 0) {
+        return;
+    }
+    int64_t dest = ensure_named(csv, into);
+    if (dest < 0) {
+        return;
+    }
+    int64_t start = data_origin(csv);
+    for (int64_t r = start; r < csv->rows; r++) {
+        int64_t from = r - window + 1;
+        if (from < start) {
+            from = start;
+        }
+        double sum = 0;
+        int64_t n = 0;
+        for (int64_t k = from; k <= r; k++) {
+            double value;
+            if (cell_finite(csv, k, col, &value)) {
+                sum += value;
+                n++;
+            }
+        }
+        if (n == 0) {
+            csv_store(csv, r, dest, "");
+        } else {
+            store_num(csv, r, dest, mean ? sum / (double)n : sum);
+        }
+    }
+}
+
+void strand_csv_rolling_mean(void *table, int64_t col, int64_t window, const char *into) {
+    rolling(live(table), col, window, into, 1);
+}
+
+void strand_csv_rolling_sum(void *table, int64_t col, int64_t window, const char *into) {
+    rolling(live(table), col, window, into, 0);
+}
+
+void strand_csv_cumprod(void *table, int64_t col, const char *into) {
+    StrandCsv *csv = live(table);
+    if (!csv || col < 0 || col >= csv->cols) return;
+    int64_t dest = ensure_named(csv, into);
+    if (dest < 0) return;
+    double run = 1;
+    int any = 0;
+    for (int64_t r = data_origin(csv); r < csv->rows; r++) {
+        double value;
+        if (!cell_finite(csv, r, col, &value)) {
+            csv_store(csv, r, dest, "");
+            continue;
+        }
+        run *= value;
+        any = 1;
+        store_num(csv, r, dest, run);
+    }
+    (void)any;
+}
+
+void strand_csv_cummin(void *table, int64_t col, const char *into) {
+    StrandCsv *csv = live(table);
+    if (!csv || col < 0 || col >= csv->cols) return;
+    int64_t dest = ensure_named(csv, into);
+    if (dest < 0) return;
+    double run = NAN;
+    for (int64_t r = data_origin(csv); r < csv->rows; r++) {
+        double value;
+        if (!cell_finite(csv, r, col, &value)) {
+            csv_store(csv, r, dest, "");
+            continue;
+        }
+        if (!isfinite(run) || value < run) run = value;
+        store_num(csv, r, dest, run);
+    }
+}
+
+void strand_csv_cummax(void *table, int64_t col, const char *into) {
+    StrandCsv *csv = live(table);
+    if (!csv || col < 0 || col >= csv->cols) return;
+    int64_t dest = ensure_named(csv, into);
+    if (dest < 0) return;
+    double run = NAN;
+    for (int64_t r = data_origin(csv); r < csv->rows; r++) {
+        double value;
+        if (!cell_finite(csv, r, col, &value)) {
+            csv_store(csv, r, dest, "");
+            continue;
+        }
+        if (!isfinite(run) || value > run) run = value;
+        store_num(csv, r, dest, run);
+    }
+}
+
+void *strand_csv_sample(const void *table, int64_t n, int64_t seed) {
+    StrandCsv *csv = live(table);
+    if (!csv || n < 0) {
+        return NULL;
+    }
+    int64_t start = data_origin(csv);
+    int64_t data = csv->rows - start;
+    if (n > data) {
+        n = data;
+    }
+    int64_t *order = (int64_t *)malloc((size_t)(data > 0 ? data : 1) * sizeof(int64_t));
+    if (!order) {
+        return NULL;
+    }
+    for (int64_t i = 0; i < data; i++) {
+        order[i] = start + i;
+    }
+    uint64_t state = (uint64_t)seed;
+    for (int64_t i = data - 1; i > 0; i--) {
+        state = state * 6364136223846793005ull + 1ull;
+        int64_t j = (int64_t)(state % (uint64_t)(i + 1));
+        int64_t tmp = order[i];
+        order[i] = order[j];
+        order[j] = tmp;
+    }
+    for (int64_t i = 1; i < n; i++) {
+        int64_t key = order[i];
+        int64_t k = i;
+        while (k > 0 && order[k - 1] > key) {
+            order[k] = order[k - 1];
+            k--;
+        }
+        order[k] = key;
+    }
+    int64_t *which = (int64_t *)malloc((size_t)(n + start + 1) * sizeof(int64_t));
+    if (!which) {
+        free(order);
+        return NULL;
+    }
+    int64_t count = 0;
+    if (start == 1) {
+        which[count++] = 0;
+    }
+    for (int64_t i = 0; i < n; i++) {
+        which[count++] = order[i];
+    }
+    void *out = keep_rows(csv, which, count);
+    free(which);
+    free(order);
+    return out;
+}
+
+void *strand_csv_corr_matrix(const void *table) {
+    StrandCsv *csv = live(table);
+    if (!csv) {
+        return NULL;
+    }
+    int64_t *cols = (int64_t *)malloc((size_t)(csv->cols > 0 ? csv->cols : 1) * sizeof(int64_t));
+    if (!cols) {
+        return NULL;
+    }
+    int64_t n = 0;
+    for (int64_t c = 0; c < csv->cols; c++) {
+        for (int64_t r = data_origin(csv); r < csv->rows; r++) {
+            double value;
+            if (cell_finite(csv, r, c, &value)) {
+                cols[n++] = c;
+                break;
+            }
+        }
+    }
+    StrandCsv *dst = csv_blank(n + 1, n + 1);
+    if (!dst) {
+        free(cols);
+        return NULL;
+    }
+    csv_store(dst, 0, 0, "corr");
+    for (int64_t i = 0; i < n; i++) {
+        const char *name = csv->rows > 0 ? cell_at(csv, 0, cols[i]) : "";
+        csv_store(dst, 0, i + 1, name);
+        csv_store(dst, i + 1, 0, name);
+        for (int64_t j = 0; j < n; j++) {
+            store_num(dst, i + 1, j + 1, strand_csv_corr(csv, cols[i], cols[j]));
+        }
+    }
+    free(cols);
+    return dst;
+}
+
+void *strand_csv_outliers(const void *table, int64_t col) {
+    StrandCsv *csv = live(table);
+    if (!csv || col < 0 || col >= csv->cols) {
+        return NULL;
+    }
+    int64_t n = 0;
+    double *vals = gather_nums(csv, col, &n);
+    double lo = NAN, hi = NAN;
+    if (vals && n > 0) {
+        qsort(vals, (size_t)n, sizeof(double), cmp_double);
+        double q1, q3;
+        if (n == 1) {
+            q1 = q3 = vals[0];
+        } else {
+            double p1 = 0.25 * (double)(n - 1);
+            double p3 = 0.75 * (double)(n - 1);
+            int64_t a = (int64_t)p1;
+            int64_t b = (int64_t)p3;
+            q1 = vals[a] * (1 - (p1 - (double)a)) + vals[a + 1 < n ? a + 1 : a] * (p1 - (double)a);
+            q3 = vals[b] * (1 - (p3 - (double)b)) + vals[b + 1 < n ? b + 1 : b] * (p3 - (double)b);
+        }
+        double iqr = q3 - q1;
+        lo = q1 - 1.5 * iqr;
+        hi = q3 + 1.5 * iqr;
+    }
+    free(vals);
+    int64_t *which = (int64_t *)malloc((size_t)(csv->rows > 0 ? csv->rows : 1) * sizeof(int64_t));
+    if (!which) {
+        return NULL;
+    }
+    int64_t start = data_origin(csv);
+    int64_t count = 0;
+    if (start == 1) {
+        which[count++] = 0;
+    }
+    for (int64_t r = start; r < csv->rows; r++) {
+        double value;
+        if (cell_finite(csv, r, col, &value) && isfinite(lo) && (value < lo || value > hi)) {
+            which[count++] = r;
+        }
+    }
+    void *out = keep_rows(csv, which, count);
+    free(which);
+    return out;
+}
+
+void *strand_csv_group_nunique(const void *table, int64_t key_col, int64_t val_col) {
+    StrandCsv *csv = live(table);
+    if (!csv || key_col < 0 || val_col < 0 || key_col >= csv->cols || val_col >= csv->cols) {
+        return NULL;
+    }
+    int64_t *which = (int64_t *)malloc((size_t)(csv->rows > 0 ? csv->rows : 1) * sizeof(int64_t));
+    if (!which) {
+        return NULL;
+    }
+    int64_t n = 0;
+    int64_t start = data_origin(csv);
+    for (int64_t r = start; r < csv->rows; r++) {
+        if (!key_seen(csv, which, n, key_col, cell_at(csv, r, key_col))) {
+            which[n++] = r;
+        }
+    }
+    StrandCsv *dst = csv_blank(n, 2);
+    if (dst) {
+        for (int64_t i = 0; i < n; i++) {
+            csv_store(dst, i, 0, cell_at(csv, which[i], key_col));
+            int64_t *seen = (int64_t *)malloc((size_t)(csv->rows > 0 ? csv->rows : 1) * sizeof(int64_t));
+            int64_t sn = 0;
+            if (seen) {
+                for (int64_t r = start; r < csv->rows; r++) {
+                    if (strcmp(cell_at(csv, r, key_col), cell_at(csv, which[i], key_col)) != 0) {
+                        continue;
+                    }
+                    if (cell_at(csv, r, val_col)[0] == 0) {
+                        continue;
+                    }
+                    if (!key_seen(csv, seen, sn, val_col, cell_at(csv, r, val_col))) {
+                        seen[sn++] = r;
+                    }
+                }
+            }
+            store_num(dst, i, 1, (double)sn);
+            free(seen);
+        }
+    }
+    free(which);
+    return dst;
+}
+
+static void *group_agg(const void *table, int64_t key_col, int64_t num_col, int kind) {
+    StrandCsv *csv = live(table);
+    if (!csv || key_col < 0 || key_col >= csv->cols) {
+        return NULL;
+    }
+    if (kind != 4 && (num_col < 0 || num_col >= csv->cols)) {
+        return NULL;
+    }
+    int64_t *which = (int64_t *)malloc((size_t)(csv->rows > 0 ? csv->rows : 1) * sizeof(int64_t));
+    double *acc = (double *)malloc((size_t)(csv->rows > 0 ? csv->rows : 1) * sizeof(double));
+    int64_t *cnt = (int64_t *)malloc((size_t)(csv->rows > 0 ? csv->rows : 1) * sizeof(int64_t));
+    int64_t n = 0;
+    if (!which || !acc || !cnt) {
+        free(which);
+        free(acc);
+        free(cnt);
+        return NULL;
+    }
+    for (int64_t r = data_origin(csv); r < csv->rows; r++) {
+        const char *key = cell_at(csv, r, key_col);
+        int64_t slot = -1;
+        for (int64_t k = 0; k < n; k++) {
+            if (strcmp(cell_at(csv, which[k], key_col), key) == 0) {
+                slot = k;
+                break;
+            }
+        }
+        if (slot < 0) {
+            which[n] = r;
+            acc[n] = kind == 2 || kind == 3 ? NAN : 0;
+            cnt[n] = 0;
+            slot = n++;
+        }
+        cnt[slot]++;
+        if (kind == 4) {
+            continue;
+        }
+        double value;
+        if (!cell_finite(csv, r, num_col, &value)) {
+            continue;
+        }
+        if (kind == 0 || kind == 1) {
+            acc[slot] += value;
+        } else if (kind == 2) {
+            if (!isfinite(acc[slot]) || value < acc[slot]) acc[slot] = value;
+        } else if (kind == 3) {
+            if (!isfinite(acc[slot]) || value > acc[slot]) acc[slot] = value;
+        }
+    }
+    StrandCsv *dst = csv_blank(n, 2);
+    if (dst) {
+        for (int64_t i = 0; i < n; i++) {
+            csv_store(dst, i, 0, cell_at(csv, which[i], key_col));
+            if (kind == 4) {
+                store_num(dst, i, 1, (double)cnt[i]);
+            } else if (kind == 1) {
+                int64_t finite = 0;
+                for (int64_t r = data_origin(csv); r < csv->rows; r++) {
+                    double value;
+                    if (strcmp(cell_at(csv, r, key_col), cell_at(csv, which[i], key_col)) == 0 && cell_finite(csv, r, num_col, &value)) {
+                        finite++;
+                    }
+                }
+                store_num(dst, i, 1, finite == 0 ? NAN : acc[i] / (double)finite);
+            } else {
+                store_num(dst, i, 1, acc[i]);
+            }
+        }
+    }
+    free(which);
+    free(acc);
+    free(cnt);
+    return dst;
+}
+
+void *strand_csv_group_mean(const void *table, int64_t key_col, int64_t num_col) {
+    return group_agg(table, key_col, num_col, 1);
+}
+
+void *strand_csv_group_min(const void *table, int64_t key_col, int64_t num_col) {
+    return group_agg(table, key_col, num_col, 2);
+}
+
+void *strand_csv_group_max(const void *table, int64_t key_col, int64_t num_col) {
+    return group_agg(table, key_col, num_col, 3);
+}
+
+void *strand_csv_group_count(const void *table, int64_t key_col) {
+    return group_agg(table, key_col, -1, 4);
 }
 
 static void count_range(int64_t begin, int64_t end, void *ctx, void *acc) {
@@ -2609,11 +5051,13 @@ static void *list_kind(const char *path, int files, int dirs) {
         free(list.kinds);
         return NULL;
     }
-    StrandCsv *csv = csv_blank(list.count, 2);
+    StrandCsv *csv = csv_blank(list.count + 1, 2);
     if (csv) {
+        csv_store(csv, 0, 0, "name");
+        csv_store(csv, 0, 1, "kind");
         for (int64_t i = 0; i < list.count; i++) {
-            csv_store(csv, i, 0, list.names[i]);
-            csv_store(csv, i, 1, list.kinds[i]);
+            csv_store(csv, i + 1, 0, list.names[i]);
+            csv_store(csv, i + 1, 1, list.kinds[i]);
         }
     }
     for (int64_t i = 0; i < list.count; i++) {
@@ -2674,7 +5118,7 @@ void *strand_find_files(const char *folder, const char *name) {
     if (!walk_dir(folder, find_child, &list)) {
         return NULL;
     }
-    void *table = one_col(list.paths, list.count);
+    void *table = one_col("path", list.paths, list.count);
     for (int64_t i = 0; i < list.count; i++) {
         strand_data_free(list.paths[i]);
     }
@@ -2904,11 +5348,13 @@ void *strand_list_env(void) {
         p += n + 1;
     }
     FreeEnvironmentStringsA(block);
-    StrandCsv *csv = csv_blank(count, 2);
+    StrandCsv *csv = csv_blank(count + 1, 2);
     if (csv) {
+        csv_store(csv, 0, 0, "name");
+        csv_store(csv, 0, 1, "value");
         for (int64_t i = 0; i < count; i++) {
-            csv_store(csv, i, 0, names[i]);
-            csv_store(csv, i, 1, vals[i]);
+            csv_store(csv, i + 1, 0, names[i]);
+            csv_store(csv, i + 1, 1, vals[i]);
         }
     }
     for (int64_t i = 0; i < count; i++) {
@@ -2922,9 +5368,11 @@ void *strand_list_env(void) {
     extern char **environ;
     int64_t count = 0;
     for (char **p = environ; p && *p; p++) count++;
-    StrandCsv *csv = csv_blank(count, 2);
+    StrandCsv *csv = csv_blank(count + 1, 2);
     if (!csv) return NULL;
-    int64_t row = 0;
+    csv_store(csv, 0, 0, "name");
+    csv_store(csv, 0, 1, "value");
+    int64_t row = 1;
     for (char **p = environ; p && *p; p++) {
         char *eq = strchr(*p, '=');
         if (!eq) continue;

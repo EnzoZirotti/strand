@@ -4,6 +4,8 @@ Strand is a small systems language. A `.strand` file is one program. A `.snb` fi
 
 The language guide is [docs/language.md](docs/language.md).
 
+A data file is opened with `open_file(path)`. A full Windows path is `open_file(r'C:\Users\ada\book.xlsx')`. A column is `sheet['name']`. In the IDE and in a `.snb` notebook, a table is a scrollable sheet of cells. On the command line the same table is one `[...]` row per line.
+
 ```text
 cargo build --release --manifest-path compiler/Cargo.toml --bin strand-nav
 ```
