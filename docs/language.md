@@ -8,7 +8,7 @@ A Strand program can use the same tools C uses for systems work: functions, inte
 
 The first versions cover this systems subset. They are not a finished C substitute: there are no structs, unions, or inline assembly yet. `extern` calls C directly when a library is needed before the language grows.
 
-The guide has three tabs: Development, Data, and Systems.
+The guide has three tabs: Development, Data, and Systems. Development includes the gauge for the last run. Data includes which table calls use more than one core, and how to shape an analytics or file job.
 
 <!-- tab: Development -->
 
@@ -48,7 +48,13 @@ Function names are blue, keywords are green, and types are gold. Ctrl+Space comp
 
 Clicking a file loads its text and does not run it. Check typechecks a `.strand` buffer. Emit C writes the generated C and CUDA without linking. Build links a native binary. Run builds and executes a `.strand` program, or executes the other source file that is open, with no extra arguments. When the program does not call `print`, Run shows the value named on the last line, so `df = open_file(r'C:\Users\ada\book.xlsx')` opens as a spreadsheet. Check, Emit C, and Build leave that other file alone. A generated `.c` or `.cu` beside a `.strand` program stays out of the file list, and so do CSV, xlsx, and images. A new name with no dot becomes `.strand`. Stdout is the output panel. `print` is what writes a value there. The same five actions exist on the command line through `strandc`.
 
-A `.snb` file is a Strand notebook, not a `.strand` program. A line that is `%%` starts a code cell, and `%% md` starts a note. Running a cell runs that cell together with the cells that already have a check. A cell you have not run is left out, so a later cell can be a test that does not execute the cells in between. Restart clears every check and every cell display, and the next run uses only the cells you run after that. Hide removes the display under a cell and leaves its check. Show puts that same display back without running the cell. An assignment stores a value and shows nothing under the cell. The last expression is what the cell shows: a cell that is `df` shows the table stored by a cell that has already run, and a cell that is `df['name']` shows that column. `print` in the same cell still writes, and the expression on the last line is shown as well. A table is a scrollable sheet there: letters across the top, row numbers down the side, and the cells scroll inside the grid. The Output tab shows the same sheet. While that cell runs, a spinner sits to the left of its cell number, and a green check replaces it when the run succeeds. The toolbar Run button runs every code cell. `examples/notes.snb` stores a small table, then shows it by naming the table.
+A `.snb` file is a Strand notebook, not a `.strand` program. A line that is `%%` starts a code cell, and `%% md` starts a note. Running a cell runs that cell together with the cells that already have a check. A cell you have not run is left out, so a later cell can be a test that does not execute the cells in between. Restart clears every check and every cell display, and the next run uses only the cells you run after that. Hide removes the display under a cell and leaves its check. Show puts that same display back without running the cell. An assignment stores a value and shows nothing under the cell. The last expression is what the cell shows: a cell that is `df` shows the table stored by a cell that has already run, and a cell that is `df['name']` shows that column. `print` in the same cell still writes, and the expression on the last line is shown as well. A table is a scrollable sheet there: letters across the top, row numbers down the side, and the cells scroll inside the grid. The Output tab shows the same sheet. While that cell runs, a spinner sits to the left of its cell number, and a green check replaces it when the run succeeds. The toolbar Run button runs every code cell. `examples/notes.snb` stores a small table, then shows it by naming the table. A notebook compiles on the CPU, so a `parallel for` in a cell stays on the thread pool.
+
+## Last run
+
+The gauge at the top of the navigator is the program that just finished. It counts that process only.
+
+100% means every core was busy for the whole run. One busy core on a 20-core machine is 5%. The line beside the gauge is the same run: the percent of all cores, how many cores that CPU time adds up to, the build time when the run compiled, the wall time, the CPU time, and the exit code. CPU time is the sum across cores, so it grows when more than one core worked. A program that finishes in a few milliseconds can sit near 0%, because the operating system records CPU time in steps of about 16 ms. The same gauge is used for a `.strand` file and a notebook.
 
 ## Program shape
 
@@ -225,7 +231,7 @@ Structs, unions, a borrow checker, inline assembly, self-hosting, and automatic 
 
 # Data
 
-Open a data file with `open_file(path)`. A csv, tsv, json, ini, or xlsx comes back as one table. A copied Windows path is `open_file(r'C:\Users\ada\book.xlsx')`. The same grid also comes from `open_csv`, `open_tsv`, `open_ini`, `open_json`, `open_xlsx`, a `query_` result, a zip listing, a folder listing, `lines`, `split`, and `table.parse`. `sheet['name']`, `sum`, `pivot`, `join`, and every other call in this tab work on it. The source does not change the call. The value in the variable is the table. Filters, text columns, and numeric column updates split across cores once a column has 256 rows or more. An xlsx is placed straight into that table.
+Open a data file with `open_file(path)`. A csv, tsv, json, ini, or xlsx comes back as one table. A copied Windows path is `open_file(r'C:\Users\ada\book.xlsx')`. The same grid also comes from `open_csv`, `open_tsv`, `open_ini`, `open_json`, `open_xlsx`, a `query_` result, a zip listing, a folder listing, `lines`, `split`, and `table.parse`. `sheet['name']`, `sum`, `pivot`, `join`, and every other call in this tab work on it. The source does not change the call. The value in the variable is the table. An xlsx is placed straight into that table. Cores and Data work, below, say which calls use more than one core and how to shape a job.
 
 `table.parse(text)` reads text you already have: a web response, the output of `run`, a document, or a string in the program. It chooses csv, tsv, json, ini, an HTML `<table>`, or one line per row. `table.parse(text, 'html')` forces the kind. The kind is `csv`, `tsv`, `json`, `jsonl`, `html`, `ini`, or `lines`.
 
@@ -251,6 +257,42 @@ print(sheet.sum('employee_id'))
 In the IDE and in a notebook, a table is a sheet: letters across the top, row numbers down the side, and the cells scroll inside the grid. The horizontal scrollbar is at the top of the grid, above the letters. The vertical scrollbar is on the right. The bar above the sheet shows the address and the full value of the selected cell. Click a cell, or use the arrow keys. An empty cell is blank there. On the command line the same table is one `["cell", "cell"]` row per line, and an empty cell is `""`.
 
 An assignment stores a table and shows nothing in a notebook. The last expression of that cell is what appears, so a cell that is `ids` or `sheet['employee_id']` shows the sheet. In a `.strand` file, Run shows the value named on the last line when the program does not call `print`. `print` shows a value in either place. `examples/notes.snb` stores a small table and then names it. `examples/frame.strand` and `examples/science.strand` run the column calls below.
+
+## Cores
+
+`open_file` reads the file when that line runs and keeps the grid in the variable. Later calls use that variable. A writer is what puts a file back on disk.
+
+A notebook run is a new program. A checked `open_file` cell reads the file again. Leave that cell checked and run the later cells, and the table is built once for that run. Restart drops the checks when an earlier cell should stay out.
+
+These calls split across cores once a column has 256 rows or more:
+
+- Filters: `select_eq`, `select_ne`, `select_num`, `between`, `select_has`, `select_starts`, `select_ends`, `drop_na`.
+- Text columns: `lower_col`, `upper_col`, `trim_col`.
+- Numeric updates: `scale_col`, `add_col_num`, `abs_col`, `log_col`, `log10_col`, `exp_col`, `sqrt_col`, `pow_col`, `clip`, `round_col`.
+
+`select_in`, sums, means, correlation, groups, joins, sort, pivot, and the other shape calls stay on one thread, so a sum prints the same digits as a serial scan. Opening the file, including an xlsx, stays on one thread.
+
+A `parallel for` is the call for a numeric array from `data.float` or `data.int`. It uses the pool once the range has 8192 iterations. In a `.strand` file it also uses the GPU when `nvcc` is installed. A notebook stays on the CPU thread pool. Read a file or a query first, then scan. The Systems tab is the full rule for that loop.
+
+## Data work
+
+These are the jobs the language can carry. Copy the example named with each one.
+
+### Analytics
+
+Start from one table. `describe`, `counts`, `corr`, and `corr_matrix` summarize it. `group_sum`, `group_mean`, and `pivot` are the grouped numbers. `rank`, `zscore`, `minmax`, `bin`, `qcut`, `rolling_mean`, and `outliers` score a column. `examples/science.strand` and `examples/frame.strand` run those calls. A chart or a fitted model is a Python file you already wrote: `write_csv` the table, then `run_py`.
+
+### A file job
+
+Open once into a variable. Filter, rename, and fill on that variable. `join` when a second table shares a key. `write_csv`, `write_json`, or `write_xlsx` is the file that lands. `examples/table_edit.strand` writes a sheet after an edit. Put the SQL that shrinks a warehouse table in the `query_` call, and do the column work on the rows that come back. One call is one statement. `examples/query_shop.strand` is the SQLite form. `examples/cloud.strand` is the object-store form, using the `aws`, `gcloud`, or `az` login already on the machine.
+
+### Many files
+
+`list_files`, `find_files`, and `open_zip` are tables of paths. Open the files you need after that listing. A full Windows path belongs in `r'...'`.
+
+### A long numeric scan
+
+A scan of a numeric array belongs in `data.float` and `parallel for` on the Systems tab. The IDE stops a run at 20 seconds, so a longer job is the built executable from the command line.
 
 ## Cells
 
@@ -614,7 +656,7 @@ parallel for i in range(n) reduce sum:
   sum += a[i] * b[i]
 ```
 
-`parallel for` is the ordinary way to use every processor. When `nvcc` is installed, the GPU takes the larger share of the iterations and the CPU cores take the rest, at the same time. The loop body is the work. There is no `gpu` function to write. When `nvcc` is missing, or the body uses `atomic` or calls another function, the whole range stays on the thread pool. The pool is persistent. If a parallel loop is already running on the pool, the new loop uses a private team of threads so the two cannot deadlock. Ranges smaller than 8192 iterations run on the calling thread when the GPU is not used.
+`parallel for` is the ordinary way to use every processor. When `nvcc` is installed, the GPU takes the larger share of the iterations and the CPU cores take the rest, at the same time. The loop body is the work. There is no `gpu` function to write. When `nvcc` is missing, or the body uses `atomic` or calls another function, the whole range stays on the thread pool. A notebook always compiles on the CPU, so the loop stays on that pool there too. The pool is persistent. If a parallel loop is already running on the pool, the new loop uses a private team of threads so the two cannot deadlock. Ranges smaller than 8192 iterations run on the calling thread when the GPU is not used. Table filters and column updates use a smaller split, 256 rows, and they are listed under Data, Cores. The gauge in the navigator is that program's share of every core: 100% means all of them were busy for the whole run.
 
 The compiler accepts a parallel loop only when it can prove the iterations do not race. Otherwise it is a compile error.
 

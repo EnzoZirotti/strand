@@ -967,7 +967,10 @@ fn run_notebook(dir: &Path, file: &str, source: &str, cell: &str, body: &str) ->
     let (program, spans) = join_notebook(&cells, &include);
     if spans.is_empty() {
         return json_ok(
-            r#"{"ok":true,"code":0,"cells":[],"stderr":"","timed_out":false,"ms":0,"cpu_us":0,"life_us":0}"#.to_string(),
+            format!(
+            r#"{{"ok":true,"code":0,"cells":[],"stderr":"","timed_out":false,"ms":0,"cpu_us":0,"life_us":0,"cores":{}}}"#,
+            machine_cores()
+        ),
         );
     }
     let temp = std::env::temp_dir().join(format!("strand-ide-nb-{}", std::process::id()));
@@ -990,8 +993,9 @@ fn run_notebook(dir: &Path, file: &str, source: &str, cell: &str, body: &str) ->
         let line = notebook_error_line(&message).unwrap_or(1);
         let index = cell_at_line(&spans, line).unwrap_or(spans[spans.len() - 1].0);
         return json_ok(format!(
-            r#"{{"ok":false,"code":1,"cells":[{{"index":{index},"output":"","error":"{}"}}],"stderr":"","timed_out":false,"ms":0,"cpu_us":0,"life_us":0}}"#,
-            js_escape(&message)
+            r#"{{"ok":false,"code":1,"cells":[{{"index":{index},"output":"","error":"{}"}}],"stderr":"","timed_out":false,"ms":0,"cpu_us":0,"life_us":0,"cores":{cores}}}"#,
+            js_escape(&message),
+            cores = machine_cores()
         ));
     }
     let ran = run_exe(&exe, dir);
@@ -1019,10 +1023,11 @@ fn run_notebook(dir: &Path, file: &str, source: &str, cell: &str, body: &str) ->
     let cpu_us = json_u64_field(&ran, "cpu_us");
     let life_us = json_u64_field(&ran, "life_us");
     json_ok(format!(
-        r#"{{"ok":{},"code":{code},"cells":[{listed}],"stderr":"{}","timed_out":{},"ms":{ms},"cpu_us":{cpu_us},"life_us":{life_us}}}"#,
+        r#"{{"ok":{},"code":{code},"cells":[{listed}],"stderr":"{}","timed_out":{},"ms":{ms},"cpu_us":{cpu_us},"life_us":{life_us},"cores":{cores}}}"#,
         if code == "0" && !timed_out { "true" } else { "false" },
         js_escape(&stderr),
         if timed_out { "true" } else { "false" },
+        cores = machine_cores(),
     ))
 }
 
@@ -1075,12 +1080,13 @@ fn run_exe(exe: &Path, cwd: &Path) -> String {
     let cpu_us = proc.0;
     let life_us = proc.1;
     format!(
-        r#"{{"ok":{},"code":{code},"stdout":"{}","stderr":"{}","timed_out":{},"ms":{},"cpu_us":{cpu_us},"life_us":{life_us}}}"#,
+        r#"{{"ok":{},"code":{code},"stdout":"{}","stderr":"{}","timed_out":{},"ms":{},"cpu_us":{cpu_us},"life_us":{life_us},"cores":{cores}}}"#,
         if code == 0 && !timed_out { "true" } else { "false" },
         js_escape(&clip(&stdout)),
         js_escape(&clip(&stderr)),
         if timed_out { "true" } else { "false" },
         elapsed,
+        cores = machine_cores(),
     )
 }
 
@@ -1298,6 +1304,10 @@ fn js_escape(text: &str) -> String {
         }
     }
     out
+}
+
+fn machine_cores() -> usize {
+    std::thread::available_parallelism().map(|count| count.get()).unwrap_or(1)
 }
 
 fn json_u64_field(body: &str, key: &str) -> u64 {

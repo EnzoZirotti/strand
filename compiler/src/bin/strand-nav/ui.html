@@ -431,14 +431,14 @@
 </head>
 <body>
 <div class="speedbar">
-  <div class="gauge" title="CPU used by the last run">
+  <div class="gauge" title="Share of every core used by the last run">
     <svg viewBox="0 0 120 68" width="92" height="52" aria-hidden="true">
       <path d="M12 58 A 48 48 0 0 1 108 58" fill="none" stroke="#24362c" stroke-width="8" stroke-linecap="round"/>
       <path id="cpu-arc" d="M12 58 A 48 48 0 0 1 108 58" fill="none" stroke="#3dbe78" stroke-width="8" stroke-linecap="round" stroke-dasharray="150.8" stroke-dashoffset="150.8"/>
     </svg>
     <div class="gauge-read">
       <strong id="cpu-read">0%</strong>
-      <span id="cpu-cores">last run</span>
+      <span id="cpu-cores">of all cores</span>
     </div>
   </div>
   <div class="run-stats" id="run-stats">No run yet</div>
@@ -476,7 +476,7 @@
         </article>
         <article class="card amber">
           <h2>Learning</h2>
-          <p>Development, data, and systems, each in its own tab.</p>
+          <p>Development, data, and systems. Data includes how a table uses cores, and how to shape an analytics or file job.</p>
           <button type="button" data-page="learn">Open</button>
         </article>
         <article class="card slate">
@@ -505,6 +505,7 @@
           <tr><td>Typecheck</td><td>Check</td><td class="mono">strandc file.strand --check</td></tr>
           <tr><td>Compile</td><td>Build</td><td class="mono">strandc file.strand -o file.exe</td></tr>
           <tr><td>Run</td><td>Run</td><td class="mono">a .strand program, or the open source file</td></tr>
+          <tr><td>Last run</td><td>the gauge at the top</td><td class="mono">100% means every core, for that program only</td></tr>
           <tr><td>Read generated C</td><td>Emit C, or the C tab</td><td class="mono">strandc file.strand --emit-c file.c</td></tr>
           <tr><td>Read generated CUDA</td><td>CUDA tab</td><td class="mono">the .cu file beside the C</td></tr>
           <tr><td>CPU and GPU together</td><td><code>parallel for</code></td><td class="mono">the loop uses both when nvcc is installed</td></tr>
@@ -558,7 +559,7 @@ strand-nav</pre>
           <tr><td>Check</td><td>Parse and typecheck. Nothing is linked. A racy parallel for is an error.</td></tr>
           <tr><td>Emit C</td><td>Write the C file, and a .cu file when the program has a gpu function. Do not link.</td></tr>
           <tr><td>Build</td><td>Write those files and link them with the runtime into a native executable.</td></tr>
-          <tr><td>Run</td><td>Build, then run the executable in the project folder. Output stops after 20 seconds.</td></tr>
+          <tr><td>Run</td><td>Build, then run the executable in the project folder. Output stops after 20 seconds. The gauge is that program's share of every core. 100% means all of them were busy for the whole run.</td></tr>
           <tr><td>CPU and GPU</td><td>parallel for splits its iterations. The GPU runs the larger share and the CPU cores run the rest, at the same time. With no nvcc, the whole range stays on the thread pool.</td></tr>
           <tr><td>extern</td><td>Declare a C function. The same C compiler that links Strand links that function too.</td></tr>
         </tbody>
@@ -668,27 +669,39 @@ function esc(text) {
   return text.replace(/&/g, "&amp;").replace(/</g, "&lt;").replace(/>/g, "&gt;");
 }
 
+function runUsage(info) {
+  const cores = Math.max(1, Number(info && info.cores) || 1);
+  const cpuUs = Number(info && info.cpuUs) || 0;
+  const lifeUs = Number(info && info.lifeUs) > 0 ? Number(info.lifeUs) : (Number(info && info.run) || 0) * 1000;
+  const busy = lifeUs <= 0 ? 0 : cpuUs / lifeUs;
+  const pct = Math.max(0, Math.min(100, (busy / cores) * 100));
+  return { cores, busy, pct };
+}
+
 function showProgramCpu(info) {
   if (!info || !Number.isFinite(info.run) || info.run < 0) return;
-  const cpuUs = Number(info.cpuUs) || 0;
-  const lifeUs = Number(info.lifeUs) > 0 ? Number(info.lifeUs) : info.run * 1000;
-  let pct = lifeUs <= 0 ? 0 : (cpuUs / lifeUs) * 100;
-  if (cpuUs <= lifeUs + 16000) pct = Math.min(pct, 100);
-  const fill = Math.max(0, Math.min(100, pct));
-  const shown = pct >= 10 ? String(Math.round(pct)) : String(Math.round(pct * 10) / 10);
+  const usage = runUsage(info);
+  const shown = usage.pct >= 10 ? String(Math.round(usage.pct)) : String(Math.round(usage.pct * 10) / 10);
   const arc = document.getElementById("cpu-arc");
   const length = 150.8;
-  if (arc) arc.style.strokeDashoffset = String(length * (1 - fill / 100));
+  if (arc) arc.style.strokeDashoffset = String(length * (1 - usage.pct / 100));
   const read = document.getElementById("cpu-read");
   if (read) read.textContent = shown + "%";
   const label = document.getElementById("cpu-cores");
-  if (label) label.textContent = "last run";
+  if (label) label.textContent = "of " + usage.cores + " cores";
 }
 
 function showRunStats(info) {
   const box = document.getElementById("run-stats");
   if (!box) return;
   const parts = [];
+  if (info && Number.isFinite(info.run) && Number.isFinite(info.cpuUs)) {
+    const usage = runUsage(info);
+    const busy = usage.busy >= 10 ? String(Math.round(usage.busy)) : String(Math.round(usage.busy * 10) / 10);
+    const pct = usage.pct >= 10 ? String(Math.round(usage.pct)) : String(Math.round(usage.pct * 10) / 10);
+    parts.push(pct + "% of " + usage.cores + " cores");
+    parts.push(busy + " cores busy");
+  }
   if (info && Number.isFinite(info.build)) parts.push("build " + info.build + " ms");
   if (info && Number.isFinite(info.run)) parts.push("run " + info.run + " ms");
   if (info && Number.isFinite(info.cpuUs)) {
@@ -2402,7 +2415,7 @@ async function runNotebook(through) {
     }
   }
   document.getElementById("activity").textContent = data.timed_out ? "Timed out" : data.ok ? "Ran" : "Failed";
-  showRunStats({ run: Number(data.ms), cpuUs: Number(data.cpu_us), lifeUs: Number(data.life_us), code: data.code, timedOut: !!data.timed_out });
+  showRunStats({ run: Number(data.ms), cpuUs: Number(data.cpu_us), lifeUs: Number(data.life_us), cores: Number(data.cores), code: data.code, timedOut: !!data.timed_out });
 }
 
 async function check() {
@@ -2499,7 +2512,7 @@ async function run() {
     showOutput(text);
     selectTab("output");
     document.getElementById("activity").textContent = data.timed_out ? "Timed out" : `Exited ${data.code}`;
-    showRunStats({ run: Number(data.ms), cpuUs: Number(data.cpu_us), lifeUs: Number(data.life_us), code: data.code, timedOut: !!data.timed_out });
+    showRunStats({ run: Number(data.ms), cpuUs: Number(data.cpu_us), lifeUs: Number(data.life_us), cores: Number(data.cores), code: data.code, timedOut: !!data.timed_out });
     return;
   }
   const built = await build(true, true);
@@ -2522,7 +2535,7 @@ async function run() {
   text += `\nexited ${data.code}`;
   showOutput(text);
   document.getElementById("activity").textContent = data.timed_out ? "Timed out" : `Exited ${data.code}`;
-  showRunStats({ build: Number(built.ms), run: Number(data.ms), cpuUs: Number(data.cpu_us), lifeUs: Number(data.life_us), code: data.code, timedOut: !!data.timed_out });
+  showRunStats({ build: Number(built.ms), run: Number(data.ms), cpuUs: Number(data.cpu_us), lifeUs: Number(data.life_us), cores: Number(data.cores), code: data.code, timedOut: !!data.timed_out });
 }
 
 async function quickExample(example) {
