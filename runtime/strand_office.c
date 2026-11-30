@@ -903,38 +903,32 @@ static void *sheet_table(const char *xml, char **shared, int64_t shared_n) {
         strand_data_free(kind);
         p = close + 4;
     }
-    Buf csv = {0};
-    if (max_r < 0) {
+    if (max_r < 0 || max_c < 0) {
         for (int64_t i = 0; i < count; i++) strand_data_free(cells[i].text);
         free(cells);
         return strand_table_parse("", 0, ',');
     }
-    for (int64_t r = 0; r <= max_r; r++) {
-        for (int64_t c = 0; c <= max_c; c++) {
-            const char *value = "";
-            for (int64_t i = 0; i < count; i++) {
-                if (cells[i].row == r && cells[i].col == c && cells[i].text) {
-                    value = cells[i].text;
-                }
-            }
-            if (c > 0) buf_ch(&csv, ',');
-            int quote = strchr(value, ',') || strchr(value, '"') || strchr(value, '\n');
-            if (quote) buf_ch(&csv, '"');
-            for (const char *s = value; *s; s++) {
-                if (*s == '"') buf_ch(&csv, '"');
-                buf_ch(&csv, *s);
-            }
-            if (quote) buf_ch(&csv, '"');
-        }
-        buf_ch(&csv, '\n');
+    int64_t rows = max_r + 1;
+    int64_t cols = max_c + 1;
+    char **grid = NULL;
+    if (rows <= INT64_MAX / cols) {
+        grid = (char **)calloc((size_t)(rows * cols), sizeof(char *));
     }
-    void *table = strand_table_parse(csv.data ? csv.data : "", (int64_t)csv.len, ',');
-    buf_free(&csv);
+    if (!grid) {
+        for (int64_t i = 0; i < count; i++) strand_data_free(cells[i].text);
+        free(cells);
+        return NULL;
+    }
     for (int64_t i = 0; i < count; i++) {
-        strand_data_free(cells[i].text);
+        int64_t slot = cells[i].row * cols + cells[i].col;
+        if (cells[i].text) {
+            strand_data_free(grid[slot]);
+            grid[slot] = cells[i].text;
+            cells[i].text = NULL;
+        }
     }
     free(cells);
-    return table;
+    return strand_csv_from_grid(grid, rows, cols);
 }
 
 static int sheet_name_eq(const char *name, const char *wanted) {

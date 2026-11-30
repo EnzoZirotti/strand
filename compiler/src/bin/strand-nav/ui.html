@@ -25,10 +25,27 @@
   body {
     display: grid;
     grid-template-columns: 228px minmax(0, 1fr);
+    grid-template-rows: auto minmax(0, 1fr);
     color: var(--text);
     background: var(--paper);
     font: 15px/1.45 "Segoe UI", sans-serif;
   }
+  .speedbar {
+    grid-column: 1 / -1;
+    display: flex;
+    align-items: center;
+    gap: 18px;
+    padding: 8px 16px;
+    background: #0c1612;
+    color: #d7eee2;
+    border-bottom: 1px solid #24362c;
+  }
+  .gauge { display: flex; align-items: center; gap: 8px; min-width: 168px; }
+  .gauge svg { display: block; }
+  .gauge-read { display: flex; flex-direction: column; line-height: 1.15; }
+  .gauge-read strong { font-size: 16px; font-weight: 650; }
+  .gauge-read span, .run-stats { color: #8eaa9b; font-size: 12px; }
+  .run-stats { min-width: 0; }
   button, input, select { font: inherit; color: inherit; }
   button { cursor: pointer; }
   button:focus-visible, input:focus-visible, select:focus-visible, textarea:focus-visible {
@@ -413,6 +430,19 @@
 </style>
 </head>
 <body>
+<div class="speedbar">
+  <div class="gauge" title="CPU used by the last run">
+    <svg viewBox="0 0 120 68" width="92" height="52" aria-hidden="true">
+      <path d="M12 58 A 48 48 0 0 1 108 58" fill="none" stroke="#24362c" stroke-width="8" stroke-linecap="round"/>
+      <path id="cpu-arc" d="M12 58 A 48 48 0 0 1 108 58" fill="none" stroke="#3dbe78" stroke-width="8" stroke-linecap="round" stroke-dasharray="150.8" stroke-dashoffset="150.8"/>
+    </svg>
+    <div class="gauge-read">
+      <strong id="cpu-read">0%</strong>
+      <span id="cpu-cores">last run</span>
+    </div>
+  </div>
+  <div class="run-stats" id="run-stats">No run yet</div>
+</div>
 <aside>
   <div class="brand">
     <svg viewBox="0 0 32 32" width="28" height="28" aria-hidden="true">
@@ -636,6 +666,39 @@ const gutter = document.getElementById("gutter");
 
 function esc(text) {
   return text.replace(/&/g, "&amp;").replace(/</g, "&lt;").replace(/>/g, "&gt;");
+}
+
+function showProgramCpu(info) {
+  if (!info || !Number.isFinite(info.run) || info.run < 0) return;
+  const cpuUs = Number(info.cpuUs) || 0;
+  const lifeUs = Number(info.lifeUs) > 0 ? Number(info.lifeUs) : info.run * 1000;
+  let pct = lifeUs <= 0 ? 0 : (cpuUs / lifeUs) * 100;
+  if (cpuUs <= lifeUs + 16000) pct = Math.min(pct, 100);
+  const fill = Math.max(0, Math.min(100, pct));
+  const shown = pct >= 10 ? String(Math.round(pct)) : String(Math.round(pct * 10) / 10);
+  const arc = document.getElementById("cpu-arc");
+  const length = 150.8;
+  if (arc) arc.style.strokeDashoffset = String(length * (1 - fill / 100));
+  const read = document.getElementById("cpu-read");
+  if (read) read.textContent = shown + "%";
+  const label = document.getElementById("cpu-cores");
+  if (label) label.textContent = "last run";
+}
+
+function showRunStats(info) {
+  const box = document.getElementById("run-stats");
+  if (!box) return;
+  const parts = [];
+  if (info && Number.isFinite(info.build)) parts.push("build " + info.build + " ms");
+  if (info && Number.isFinite(info.run)) parts.push("run " + info.run + " ms");
+  if (info && Number.isFinite(info.cpuUs)) {
+    const ms = info.cpuUs / 1000;
+    parts.push("cpu " + (ms >= 10 ? Math.round(ms) : Math.round(ms * 10) / 10) + " ms");
+  }
+  if (info && info.timedOut) parts.push("stopped at 20 s");
+  else if (info && info.code != null && info.code !== "") parts.push("exit " + info.code);
+  box.textContent = parts.length ? parts.join(" · ") : "No run yet";
+  showProgramCpu(info);
 }
 
 async function api(path, opts) {
@@ -2339,6 +2402,7 @@ async function runNotebook(through) {
     }
   }
   document.getElementById("activity").textContent = data.timed_out ? "Timed out" : data.ok ? "Ran" : "Failed";
+  showRunStats({ run: Number(data.ms), cpuUs: Number(data.cpu_us), lifeUs: Number(data.life_us), code: data.code, timedOut: !!data.timed_out });
 }
 
 async function check() {
@@ -2435,10 +2499,14 @@ async function run() {
     showOutput(text);
     selectTab("output");
     document.getElementById("activity").textContent = data.timed_out ? "Timed out" : `Exited ${data.code}`;
+    showRunStats({ run: Number(data.ms), cpuUs: Number(data.cpu_us), lifeUs: Number(data.life_us), code: data.code, timedOut: !!data.timed_out });
     return;
   }
   const built = await build(true, true);
-  if (!built || !built.ok) return;
+  if (!built || !built.ok) {
+    if (built && Number.isFinite(Number(built.ms))) showRunStats({ build: Number(built.ms), code: null });
+    return;
+  }
   setBusy(true);
   const data = await api(`/api/projects/${encodeURIComponent(state.project.name)}/run`, {
     method: "POST",
@@ -2454,6 +2522,7 @@ async function run() {
   text += `\nexited ${data.code}`;
   showOutput(text);
   document.getElementById("activity").textContent = data.timed_out ? "Timed out" : `Exited ${data.code}`;
+  showRunStats({ build: Number(built.ms), run: Number(data.ms), cpuUs: Number(data.cpu_us), lifeUs: Number(data.life_us), code: data.code, timedOut: !!data.timed_out });
 }
 
 async function quickExample(example) {

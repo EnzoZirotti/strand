@@ -25,6 +25,7 @@ void *strand_open_type(const char *kind, const char *path, const char *extra, in
 int64_t strand_write_text(const char *path, const char *text);
 int64_t strand_write_text_enc(const char *path, const char *text, const char *encoding);
 void *strand_table_parse(const char *text, int64_t n, char sep);
+void *strand_csv_from_grid(char **cells, int64_t rows, int64_t cols);
 void *strand_open_csv(const char *path);
 double strand_cell_number(const char *text);
 int64_t strand_csv_rows(const void *table);
@@ -63,6 +64,7 @@ int64_t strand_clock_ns(void);
 typedef void (*strand_range_fn)(int64_t begin, int64_t end, void *ctx, void *acc);
 
 void strand_parallel_for(int64_t begin, int64_t end, void *ctx, strand_range_fn fn);
+void strand_parallel_rows(int64_t begin, int64_t end, void *ctx, strand_range_fn fn);
 void strand_reduce_add_i8(int64_t begin, int64_t end, void *ctx, strand_range_fn fn, int8_t *acc);
 void strand_reduce_add_i32(int64_t begin, int64_t end, void *ctx, strand_range_fn fn, int32_t *acc);
 void strand_reduce_add_i64(int64_t begin, int64_t end, void *ctx, strand_range_fn fn, int64_t *acc);

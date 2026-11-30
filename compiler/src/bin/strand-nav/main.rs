@@ -967,7 +967,7 @@ fn run_notebook(dir: &Path, file: &str, source: &str, cell: &str, body: &str) ->
     let (program, spans) = join_notebook(&cells, &include);
     if spans.is_empty() {
         return json_ok(
-            r#"{"ok":true,"code":0,"cells":[],"stderr":"","timed_out":false}"#.to_string(),
+            r#"{"ok":true,"code":0,"cells":[],"stderr":"","timed_out":false,"ms":0,"cpu_us":0,"life_us":0}"#.to_string(),
         );
     }
     let temp = std::env::temp_dir().join(format!("strand-ide-nb-{}", std::process::id()));
@@ -990,7 +990,7 @@ fn run_notebook(dir: &Path, file: &str, source: &str, cell: &str, body: &str) ->
         let line = notebook_error_line(&message).unwrap_or(1);
         let index = cell_at_line(&spans, line).unwrap_or(spans[spans.len() - 1].0);
         return json_ok(format!(
-            r#"{{"ok":false,"code":1,"cells":[{{"index":{index},"output":"","error":"{}"}}],"stderr":"","timed_out":false}}"#,
+            r#"{{"ok":false,"code":1,"cells":[{{"index":{index},"output":"","error":"{}"}}],"stderr":"","timed_out":false,"ms":0,"cpu_us":0,"life_us":0}}"#,
             js_escape(&message)
         ));
     }
@@ -1015,8 +1015,11 @@ fn run_notebook(dir: &Path, file: &str, source: &str, cell: &str, body: &str) ->
         .and_then(|rest| rest.split([',', '}']).next())
         .unwrap_or("1");
     let timed_out = ran.contains("\"timed_out\":true");
+    let ms = json_u64_field(&ran, "ms");
+    let cpu_us = json_u64_field(&ran, "cpu_us");
+    let life_us = json_u64_field(&ran, "life_us");
     json_ok(format!(
-        r#"{{"ok":{},"code":{code},"cells":[{listed}],"stderr":"{}","timed_out":{}}}"#,
+        r#"{{"ok":{},"code":{code},"cells":[{listed}],"stderr":"{}","timed_out":{},"ms":{ms},"cpu_us":{cpu_us},"life_us":{life_us}}}"#,
         if code == "0" && !timed_out { "true" } else { "false" },
         js_escape(&stderr),
         if timed_out { "true" } else { "false" },
@@ -1067,13 +1070,17 @@ fn run_exe(exe: &Path, cwd: &Path) -> String {
     };
     let stdout = String::from_utf8_lossy(&out_handle.join().unwrap_or_default()).into_owned();
     let stderr = String::from_utf8_lossy(&err_handle.join().unwrap_or_default()).into_owned();
+    let elapsed = started.elapsed().as_millis();
+    let proc = process_cpu(&child);
+    let cpu_us = proc.0;
+    let life_us = proc.1;
     format!(
-        r#"{{"ok":{},"code":{code},"stdout":"{}","stderr":"{}","timed_out":{},"ms":{}}}"#,
+        r#"{{"ok":{},"code":{code},"stdout":"{}","stderr":"{}","timed_out":{},"ms":{},"cpu_us":{cpu_us},"life_us":{life_us}}}"#,
         if code == 0 && !timed_out { "true" } else { "false" },
         js_escape(&clip(&stdout)),
         js_escape(&clip(&stderr)),
         if timed_out { "true" } else { "false" },
-        started.elapsed().as_millis(),
+        elapsed,
     )
 }
 
@@ -1291,6 +1298,64 @@ fn js_escape(text: &str) -> String {
         }
     }
     out
+}
+
+fn json_u64_field(body: &str, key: &str) -> u64 {
+    let pattern = format!("\"{key}\":");
+    body.split(&pattern)
+        .nth(1)
+        .and_then(|rest| rest.split([',', '}']).next())
+        .and_then(|text| text.trim().parse().ok())
+        .unwrap_or(0)
+}
+
+fn process_cpu(child: &std::process::Child) -> (u128, u128) {
+    #[cfg(windows)]
+    {
+        use std::os::windows::io::AsRawHandle;
+        #[repr(C)]
+        struct FileTime {
+            lo: u32,
+            hi: u32,
+        }
+        extern "system" {
+            fn GetProcessTimes(
+                process: *mut core::ffi::c_void,
+                created: *mut FileTime,
+                exited: *mut FileTime,
+                kernel: *mut FileTime,
+                user: *mut FileTime,
+            ) -> i32;
+        }
+        fn ticks(time: FileTime) -> u64 {
+            ((time.hi as u64) << 32) | time.lo as u64
+        }
+        let handle = child.as_raw_handle();
+        let mut cpu = 0u128;
+        let mut life = 0u128;
+        for _ in 0..4 {
+            unsafe {
+                let mut created = FileTime { lo: 0, hi: 0 };
+                let mut exited = FileTime { lo: 0, hi: 0 };
+                let mut kernel = FileTime { lo: 0, hi: 0 };
+                let mut user = FileTime { lo: 0, hi: 0 };
+                if GetProcessTimes(handle, &mut created, &mut exited, &mut kernel, &mut user) != 0 {
+                    life = (ticks(exited).saturating_sub(ticks(created)) / 10) as u128;
+                    cpu = (ticks(kernel).saturating_add(ticks(user)) / 10) as u128;
+                }
+            }
+            if cpu > 0 {
+                break;
+            }
+            thread::sleep(Duration::from_millis(20));
+        }
+        (cpu, life)
+    }
+    #[cfg(not(windows))]
+    {
+        let _ = child;
+        (0, 0)
+    }
 }
 
 fn json_string_field(body: &str, key: &str) -> Option<String> {

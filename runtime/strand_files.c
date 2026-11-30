@@ -183,6 +183,41 @@ static StrandCsv *csv_blank(int64_t rows, int64_t cols) {
     return csv;
 }
 
+void *strand_csv_from_grid(char **cells, int64_t rows, int64_t cols) {
+    int64_t n = 0;
+    if (rows > 0 && cols > 0 && rows <= INT64_MAX / cols) {
+        n = rows * cols;
+    }
+    if (rows <= 0 || cols <= 0) {
+        if (cells) {
+            for (int64_t i = 0; i < n; i++) {
+                strand_data_free(cells[i]);
+            }
+            free(cells);
+        }
+        return strand_table_parse("", 0, ',');
+    }
+    StrandCsv *csv = csv_blank(rows, cols);
+    if (!csv) {
+        if (cells) {
+            for (int64_t i = 0; i < n; i++) {
+                strand_data_free(cells[i]);
+            }
+            free(cells);
+        }
+        return NULL;
+    }
+    for (int64_t i = 0; i < n; i++) {
+        const char *text = cells && cells[i] ? cells[i] : "";
+        csv_store(csv, i / cols, i % cols, text);
+        if (cells && cells[i]) {
+            strand_data_free(cells[i]);
+        }
+    }
+    free(cells);
+    return csv;
+}
+
 static int grid_alloc(int64_t rows, int64_t cols, double **nums, int64_t **offs) {
     if (rows < 0 || cols < 0 || (cols != 0 && rows > INT64_MAX / cols)) {
         return 0;
@@ -2342,26 +2377,15 @@ void *strand_csv_unique(const void *table, int64_t col) {
     return out;
 }
 
+static void *filter_rows(const StrandCsv *csv, int kind, int64_t col, const char *text, const char *op, double lo, double hi);
+
 void *strand_csv_select_eq(const void *table, int64_t col, const char *text) {
     StrandCsv *csv = live(table);
     text = cstr(text);
     if (!csv || col < 0 || col >= csv->cols) {
         return NULL;
     }
-    int64_t *which = (int64_t *)malloc((size_t)(csv->rows > 0 ? csv->rows : 1) * sizeof(int64_t));
-    int64_t start = row0_is_header(csv) ? 1 : 0;
-    int64_t n = 0;
-    if (start == 1) {
-        which[n++] = 0;
-    }
-    for (int64_t r = start; r < csv->rows; r++) {
-        if (strcmp(cell_at(csv, r, col), text) == 0) {
-            which[n++] = r;
-        }
-    }
-    void *out = rows_table(csv, which, n, csv->cols);
-    free(which);
-    return out;
+    return filter_rows(csv, 0, col, text, NULL, 0, 0);
 }
 
 static int num_op(const char *op, double left, double right) {
@@ -2381,20 +2405,7 @@ void *strand_csv_select_num(const void *table, int64_t col, const char *op, doub
     if (!csv || col < 0 || col >= csv->cols) {
         return NULL;
     }
-    int64_t *which = (int64_t *)malloc((size_t)(csv->rows > 0 ? csv->rows : 1) * sizeof(int64_t));
-    int64_t start = row0_is_header(csv) ? 1 : 0;
-    int64_t n = 0;
-    if (start == 1) {
-        which[n++] = 0;
-    }
-    for (int64_t r = start; r < csv->rows; r++) {
-        if (num_op(op, csv->nums[r * csv->cols + col], value)) {
-            which[n++] = r;
-        }
-    }
-    void *out = rows_table(csv, which, n, csv->cols);
-    free(which);
-    return out;
+    return filter_rows(csv, 2, col, NULL, op, value, 0);
 }
 
 void *strand_csv_append(const void *table, const void *other) {
@@ -2491,7 +2502,7 @@ void strand_csv_scale_col(void *table, int64_t col, double factor) {
         return;
     }
     ScaleJob job = {csv, col, factor, 0};
-    strand_parallel_for(0, csv->rows, &job, scale_range);
+    strand_parallel_rows(0, csv->rows, &job, scale_range);
     rewrite_scaled(csv, col);
 }
 
@@ -2501,7 +2512,7 @@ void strand_csv_add_col_num(void *table, int64_t col, double amount) {
         return;
     }
     ScaleJob job = {csv, col, amount, 1};
-    strand_parallel_for(0, csv->rows, &job, scale_range);
+    strand_parallel_rows(0, csv->rows, &job, scale_range);
     rewrite_scaled(csv, col);
 }
 
@@ -2932,38 +2943,104 @@ static void *keep_rows(const StrandCsv *csv, const int64_t *which, int64_t n) {
     return rows_table(csv, which, n, csv->cols);
 }
 
-void *strand_csv_drop_na(const void *table, int64_t col) {
-    StrandCsv *csv = live(table);
-    if (!csv || (col >= 0 && col >= csv->cols)) {
+typedef struct {
+    const StrandCsv *csv;
+    uint8_t *hit;
+    int64_t col;
+    const char *text;
+    const char *op;
+    double lo;
+    double hi;
+    int kind;
+} FilterJob;
+
+static void filter_range(int64_t begin, int64_t end, void *ctx, void *acc) {
+    (void)acc;
+    FilterJob *job = (FilterJob *)ctx;
+    const StrandCsv *csv = job->csv;
+    for (int64_t r = begin; r < end; r++) {
+        int ok = 0;
+        if (job->kind == 0) {
+            ok = strcmp(cell_at(csv, r, job->col), job->text) == 0;
+        } else if (job->kind == 1) {
+            ok = strcmp(cell_at(csv, r, job->col), job->text) != 0;
+        } else if (job->kind == 2) {
+            ok = num_op(job->op, csv->nums[r * csv->cols + job->col], job->lo);
+        } else if (job->kind == 3) {
+            double value = csv->nums[r * csv->cols + job->col];
+            ok = isfinite(value) && value >= job->lo && value <= job->hi;
+        } else if (job->kind == 4 || job->kind == 5 || job->kind == 6) {
+            const char *text = cell_at(csv, r, job->col);
+            if (job->kind == 4) {
+                ok = strstr(text, job->text) != NULL;
+            } else if (job->kind == 5) {
+                ok = strncmp(text, job->text, strlen(job->text)) == 0;
+            } else {
+                size_t tn = strlen(text);
+                size_t nn = strlen(job->text);
+                ok = tn >= nn && strcmp(text + tn - nn, job->text) == 0;
+            }
+        } else {
+            int empty = 0;
+            if (job->col < 0) {
+                for (int64_t c = 0; c < csv->cols; c++) {
+                    if (cell_at(csv, r, c)[0] == 0) {
+                        empty = 1;
+                    }
+                }
+            } else if (cell_at(csv, r, job->col)[0] == 0) {
+                empty = 1;
+            }
+            ok = !empty;
+        }
+        job->hit[r] = (uint8_t)ok;
+    }
+}
+
+static void *filter_rows(const StrandCsv *csv, int kind, int64_t col, const char *text, const char *op, double lo, double hi) {
+    uint8_t *hit = (uint8_t *)calloc((size_t)(csv->rows > 0 ? csv->rows : 1), 1);
+    if (!hit) {
         return NULL;
+    }
+    FilterJob job;
+    job.csv = csv;
+    job.hit = hit;
+    job.col = col;
+    job.text = text ? text : "";
+    job.op = op;
+    job.lo = lo;
+    job.hi = hi;
+    job.kind = kind;
+    int64_t start = data_origin(csv);
+    if (csv->rows > start) {
+        strand_parallel_rows(start, csv->rows, &job, filter_range);
     }
     int64_t *which = (int64_t *)malloc((size_t)(csv->rows > 0 ? csv->rows : 1) * sizeof(int64_t));
     if (!which) {
+        free(hit);
         return NULL;
     }
-    int64_t start = data_origin(csv);
     int64_t n = 0;
     if (start == 1) {
         which[n++] = 0;
     }
     for (int64_t r = start; r < csv->rows; r++) {
-        int empty = 0;
-        if (col < 0) {
-            for (int64_t c = 0; c < csv->cols; c++) {
-                if (cell_at(csv, r, c)[0] == 0) {
-                    empty = 1;
-                }
-            }
-        } else if (cell_at(csv, r, col)[0] == 0) {
-            empty = 1;
-        }
-        if (!empty) {
+        if (hit[r]) {
             which[n++] = r;
         }
     }
     void *out = keep_rows(csv, which, n);
     free(which);
+    free(hit);
     return out;
+}
+
+void *strand_csv_drop_na(const void *table, int64_t col) {
+    StrandCsv *csv = live(table);
+    if (!csv || (col >= 0 && col >= csv->cols)) {
+        return NULL;
+    }
+    return filter_rows(csv, 7, col, NULL, NULL, 0, 0);
 }
 
 void strand_csv_fill(void *table, int64_t col, const char *text) {
@@ -3097,23 +3174,7 @@ void *strand_csv_select_ne(const void *table, int64_t col, const char *text) {
     if (!csv || col < 0 || col >= csv->cols) {
         return NULL;
     }
-    int64_t *which = (int64_t *)malloc((size_t)(csv->rows > 0 ? csv->rows : 1) * sizeof(int64_t));
-    if (!which) {
-        return NULL;
-    }
-    int64_t start = data_origin(csv);
-    int64_t n = 0;
-    if (start == 1) {
-        which[n++] = 0;
-    }
-    for (int64_t r = start; r < csv->rows; r++) {
-        if (strcmp(cell_at(csv, r, col), text) != 0) {
-            which[n++] = r;
-        }
-    }
-    void *out = keep_rows(csv, which, n);
-    free(which);
-    return out;
+    return filter_rows(csv, 1, col, text, NULL, 0, 0);
 }
 
 void *strand_csv_between(const void *table, int64_t col, double lo, double hi) {
@@ -3121,24 +3182,7 @@ void *strand_csv_between(const void *table, int64_t col, double lo, double hi) {
     if (!csv || col < 0 || col >= csv->cols) {
         return NULL;
     }
-    int64_t *which = (int64_t *)malloc((size_t)(csv->rows > 0 ? csv->rows : 1) * sizeof(int64_t));
-    if (!which) {
-        return NULL;
-    }
-    int64_t start = data_origin(csv);
-    int64_t n = 0;
-    if (start == 1) {
-        which[n++] = 0;
-    }
-    for (int64_t r = start; r < csv->rows; r++) {
-        double value;
-        if (cell_finite(csv, r, col, &value) && value >= lo && value <= hi) {
-            which[n++] = r;
-        }
-    }
-    void *out = keep_rows(csv, which, n);
-    free(which);
-    return out;
+    return filter_rows(csv, 3, col, NULL, NULL, lo, hi);
 }
 
 void *strand_csv_join(const void *left, const void *right, const char *key, int mode) {
@@ -3357,20 +3401,69 @@ void strand_csv_rank(void *table, int64_t col, const char *into) {
     }
 }
 
-void strand_csv_clip(void *table, int64_t col, double lo, double hi) {
-    StrandCsv *csv = live(table);
+typedef struct {
+    StrandCsv *csv;
+    int64_t col;
+    int kind;
+    double extra;
+    double extra2;
+    double *next;
+} NumJob;
+
+static void num_map_range(int64_t begin, int64_t end, void *ctx, void *acc) {
+    (void)acc;
+    NumJob *job = (NumJob *)ctx;
+    StrandCsv *csv = job->csv;
+    for (int64_t r = begin; r < end; r++) {
+        job->next[r] = NAN;
+        double value;
+        if (!cell_finite(csv, r, job->col, &value)) {
+            continue;
+        }
+        double out = NAN;
+        if (job->kind == 0 && value > 0) out = log(value);
+        else if (job->kind == 1 && value > 0) out = log10(value);
+        else if (job->kind == 2) out = exp(value);
+        else if (job->kind == 3 && value >= 0) out = sqrt(value);
+        else if (job->kind == 4) out = pow(value, job->extra);
+        else if (job->kind == 5) {
+            if (value < job->extra) value = job->extra;
+            if (value > job->extra2) value = job->extra2;
+            out = value;
+        } else if (job->kind == 6) {
+            out = round(value * job->extra) / job->extra;
+        } else if (job->kind == 7) {
+            out = fabs(value);
+        }
+        if (isfinite(out)) {
+            job->next[r] = out;
+        }
+    }
+}
+
+static void apply_num_rows(StrandCsv *csv, int64_t col, int kind, double extra, double extra2) {
     if (!csv || col < 0 || col >= csv->cols) {
         return;
     }
-    for (int64_t r = data_origin(csv); r < csv->rows; r++) {
-        double value;
-        if (!cell_finite(csv, r, col, &value)) {
-            continue;
-        }
-        if (value < lo) value = lo;
-        if (value > hi) value = hi;
-        store_num(csv, r, col, value);
+    double *next = (double *)malloc((size_t)(csv->rows > 0 ? csv->rows : 1) * sizeof(double));
+    if (!next) {
+        return;
     }
+    NumJob job = {csv, col, kind, extra, extra2, next};
+    int64_t origin = data_origin(csv);
+    if (csv->rows > origin) {
+        strand_parallel_rows(origin, csv->rows, &job, num_map_range);
+    }
+    for (int64_t r = origin; r < csv->rows; r++) {
+        if (isfinite(next[r])) {
+            store_num(csv, r, col, next[r]);
+        }
+    }
+    free(next);
+}
+
+void strand_csv_clip(void *table, int64_t col, double lo, double hi) {
+    apply_num_rows(live(table), col, 5, lo, hi);
 }
 
 void strand_csv_round_col(void *table, int64_t col, int64_t digits) {
@@ -3384,27 +3477,11 @@ void strand_csv_round_col(void *table, int64_t col, int64_t digits) {
     for (int64_t i = 0; i < digits; i++) {
         scale *= 10;
     }
-    for (int64_t r = data_origin(csv); r < csv->rows; r++) {
-        double value;
-        if (!cell_finite(csv, r, col, &value)) {
-            continue;
-        }
-        store_num(csv, r, col, round(value * scale) / scale);
-    }
+    apply_num_rows(csv, col, 6, scale, 0);
 }
 
 void strand_csv_abs_col(void *table, int64_t col) {
-    StrandCsv *csv = live(table);
-    if (!csv || col < 0 || col >= csv->cols) {
-        return;
-    }
-    for (int64_t r = data_origin(csv); r < csv->rows; r++) {
-        double value;
-        if (!cell_finite(csv, r, col, &value)) {
-            continue;
-        }
-        store_num(csv, r, col, fabs(value));
-    }
+    apply_num_rows(live(table), col, 7, 0, 0);
 }
 
 static char *dup_text(const char *text) {
@@ -3638,16 +3715,23 @@ void strand_csv_replace(void *table, int64_t col, const char *find, const char *
     }
 }
 
-static void map_col(StrandCsv *csv, int64_t col, int kind) {
-    if (!csv || col < 0 || col >= csv->cols) {
-        return;
-    }
-    for (int64_t r = data_origin(csv); r < csv->rows; r++) {
-        char *copy = dup_text(cell_at(csv, r, col));
+typedef struct {
+    StrandCsv *csv;
+    int64_t col;
+    int kind;
+    char **out;
+} TextJob;
+
+static void text_map_range(int64_t begin, int64_t end, void *ctx, void *acc) {
+    (void)acc;
+    TextJob *job = (TextJob *)ctx;
+    for (int64_t r = begin; r < end; r++) {
+        char *copy = dup_text(cell_at(job->csv, r, job->col));
         if (!copy) {
-            return;
+            job->out[r] = NULL;
+            continue;
         }
-        if (kind == 2) {
+        if (job->kind == 2) {
             char *s = copy;
             while (*s == ' ' || *s == '\t') {
                 s++;
@@ -3656,21 +3740,44 @@ static void map_col(StrandCsv *csv, int64_t col, int kind) {
             while (n > 0 && (s[n - 1] == ' ' || s[n - 1] == '\t')) {
                 s[--n] = 0;
             }
-            csv_store(csv, r, col, s);
+            if (s != copy) {
+                memmove(copy, s, n + 1);
+            }
         } else {
             for (char *s = copy; *s; s++) {
                 unsigned char c = (unsigned char)*s;
-                if (kind == 0 && c >= 'A' && c <= 'Z') {
+                if (job->kind == 0 && c >= 'A' && c <= 'Z') {
                     *s = (char)(c + 32);
                 }
-                if (kind == 1 && c >= 'a' && c <= 'z') {
+                if (job->kind == 1 && c >= 'a' && c <= 'z') {
                     *s = (char)(c - 32);
                 }
             }
-            csv_store(csv, r, col, copy);
         }
-        free(copy);
+        job->out[r] = copy;
     }
+}
+
+static void map_col(StrandCsv *csv, int64_t col, int kind) {
+    if (!csv || col < 0 || col >= csv->cols) {
+        return;
+    }
+    char **out = (char **)calloc((size_t)(csv->rows > 0 ? csv->rows : 1), sizeof(char *));
+    if (!out) {
+        return;
+    }
+    TextJob job = {csv, col, kind, out};
+    int64_t origin = data_origin(csv);
+    if (csv->rows > origin) {
+        strand_parallel_rows(origin, csv->rows, &job, text_map_range);
+    }
+    for (int64_t r = origin; r < csv->rows; r++) {
+        if (out[r]) {
+            csv_store(csv, r, col, out[r]);
+            free(out[r]);
+        }
+    }
+    free(out);
 }
 
 void strand_csv_lower_col(void *table, int64_t col) {
@@ -3691,34 +3798,7 @@ static void *select_text(const void *table, int64_t col, const char *needle, int
     if (!csv || col < 0 || col >= csv->cols) {
         return NULL;
     }
-    int64_t *which = (int64_t *)malloc((size_t)(csv->rows > 0 ? csv->rows : 1) * sizeof(int64_t));
-    if (!which) {
-        return NULL;
-    }
-    int64_t start = data_origin(csv);
-    int64_t n = 0;
-    if (start == 1) {
-        which[n++] = 0;
-    }
-    for (int64_t r = start; r < csv->rows; r++) {
-        const char *text = cell_at(csv, r, col);
-        int ok = 0;
-        if (kind == 0) {
-            ok = strstr(text, needle) != NULL;
-        } else if (kind == 1) {
-            ok = strncmp(text, needle, strlen(needle)) == 0;
-        } else {
-            size_t tn = strlen(text);
-            size_t nn = strlen(needle);
-            ok = tn >= nn && strcmp(text + tn - nn, needle) == 0;
-        }
-        if (ok) {
-            which[n++] = r;
-        }
-    }
-    void *out = keep_rows(csv, which, n);
-    free(which);
-    return out;
+    return filter_rows(csv, 4 + kind, col, needle, NULL, 0, 0);
 }
 
 void *strand_csv_select_has(const void *table, int64_t col, const char *needle) {
@@ -4079,24 +4159,7 @@ double strand_csv_cov(const void *table, int64_t a, int64_t b) {
 }
 
 static void map_num(StrandCsv *csv, int64_t col, int kind, double extra) {
-    if (!csv || col < 0 || col >= csv->cols) {
-        return;
-    }
-    for (int64_t r = data_origin(csv); r < csv->rows; r++) {
-        double value;
-        if (!cell_finite(csv, r, col, &value)) {
-            continue;
-        }
-        double next = NAN;
-        if (kind == 0 && value > 0) next = log(value);
-        else if (kind == 1 && value > 0) next = log10(value);
-        else if (kind == 2) next = exp(value);
-        else if (kind == 3 && value >= 0) next = sqrt(value);
-        else if (kind == 4) next = pow(value, extra);
-        if (isfinite(next)) {
-            store_num(csv, r, col, next);
-        }
-    }
+    apply_num_rows(csv, col, kind, extra, 0);
 }
 
 void strand_csv_log_col(void *table, int64_t col) { map_num(live(table), col, 0, 0); }

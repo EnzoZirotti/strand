@@ -785,8 +785,8 @@ static int strand_pool_cpus(void) {
     return (int)n;
 }
 
-static int strand_pick_threads(int64_t span) {
-    if (span < STRAND_GRAIN) {
+static int strand_pick_threads_grain(int64_t span, int64_t grain) {
+    if (span < grain) {
         return 1;
     }
     int n = strand_pool_cpus();
@@ -1013,11 +1013,15 @@ static void fill_tasks(RangeTask *tasks, int n, int64_t begin, int64_t end, void
     (void)actual;
 }
 
-void strand_parallel_for(int64_t begin, int64_t end, void *ctx, strand_range_fn fn) {
+static int strand_pick_threads(int64_t span) {
+    return strand_pick_threads_grain(span, STRAND_GRAIN);
+}
+
+static void parallel_for_grain(int64_t begin, int64_t end, void *ctx, strand_range_fn fn, int64_t grain) {
     if (!fn || end <= begin) {
         return;
     }
-    int n = strand_pick_threads(end - begin);
+    int n = strand_pick_threads_grain(end - begin, grain);
     RangeTask tasks[STRAND_MAX_THREADS];
     fill_tasks(tasks, n, begin, end, ctx, NULL, fn);
     int actual = 0;
@@ -1031,6 +1035,14 @@ void strand_parallel_for(int64_t begin, int64_t end, void *ctx, strand_range_fn 
         actual++;
     }
     strand_run_tasks(tasks, actual);
+}
+
+void strand_parallel_for(int64_t begin, int64_t end, void *ctx, strand_range_fn fn) {
+    parallel_for_grain(begin, end, ctx, fn, STRAND_GRAIN);
+}
+
+void strand_parallel_rows(int64_t begin, int64_t end, void *ctx, strand_range_fn fn) {
+    parallel_for_grain(begin, end, ctx, fn, 256);
 }
 
 #define STRAND_DEFINE_REDUCE(name, ctype, ident, op)                                      \

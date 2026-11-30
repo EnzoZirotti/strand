@@ -225,7 +225,7 @@ Structs, unions, a borrow checker, inline assembly, self-hosting, and automatic 
 
 # Data
 
-Open a data file with `open_file(path)`. A csv, tsv, json, ini, or xlsx comes back as one table. A copied Windows path is `open_file(r'C:\Users\ada\book.xlsx')`. The same grid also comes from `open_csv`, `open_tsv`, `open_ini`, `open_json`, `open_xlsx`, a `query_` result, a zip listing, a folder listing, `lines`, `split`, and `table.parse`. `sheet['name']`, `sum`, `pivot`, `join`, and every other call in this tab work on it. The source does not change the call.
+Open a data file with `open_file(path)`. A csv, tsv, json, ini, or xlsx comes back as one table. A copied Windows path is `open_file(r'C:\Users\ada\book.xlsx')`. The same grid also comes from `open_csv`, `open_tsv`, `open_ini`, `open_json`, `open_xlsx`, a `query_` result, a zip listing, a folder listing, `lines`, `split`, and `table.parse`. `sheet['name']`, `sum`, `pivot`, `join`, and every other call in this tab work on it. The source does not change the call. The value in the variable is the table. Filters, text columns, and numeric column updates split across cores once a column has 256 rows or more. An xlsx is placed straight into that table.
 
 `table.parse(text)` reads text you already have: a web response, the output of `run`, a document, or a string in the program. It chooses csv, tsv, json, ini, an HTML `<table>`, or one line per row. `table.parse(text, 'html')` forces the kind. The kind is `csv`, `tsv`, `json`, `jsonl`, `html`, `ini`, or `lines`.
 
