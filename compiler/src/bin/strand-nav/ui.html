@@ -434,6 +434,14 @@
     background: #0c1612; color: #d7eee2; font-size: 13px; border-top: 1px solid #24362c;
   }
   .mode-note { color: #d7eee2; font-size: 13px; }
+  #tip {
+    position: fixed; z-index: 40; max-width: 260px;
+    padding: 8px 10px; background: #0c1612; color: #f4fff8;
+    border: 1px solid #8fd0a8; border-radius: 8px;
+    box-shadow: 0 8px 20px rgba(0, 0, 0, 0.4);
+    font: 13px/1.4 "Segoe UI", sans-serif; pointer-events: none;
+  }
+  #tip[hidden] { display: none; }
   @media (max-width: 980px) {
     .cards, .starters, .tools, .learn { grid-template-columns: 1fr; }
     #doc-toc { position: static; }
@@ -565,13 +573,13 @@ strand-nav</pre>
         <span class="unsaved" id="dirty" hidden>Unsaved</span>
         <span class="spacer"></span>
         <span class="mode-note" id="mode-note"></span>
-        <button type="button" class="act" id="check">Check</button>
-        <button type="button" class="act" id="emit">Emit C</button>
-        <button type="button" class="act" id="build">Build</button>
-        <button type="button" class="act primary" id="run">Run</button>
-        <button type="button" class="act" id="continue" hidden>Continue</button>
-        <button type="button" class="act" id="restart" hidden>Restart</button>
-        <button type="button" class="act" data-page="learn">Guide</button>
+        <button type="button" class="act" id="check" data-tip="Typecheck this file. Nothing is linked or run.">Check</button>
+        <button type="button" class="act" id="emit" data-tip="Write the generated C, and CUDA when this program uses the GPU. Does not link.">Emit C</button>
+        <button type="button" class="act" id="build" data-tip="Link a native executable next to this file. Does not run it.">Build</button>
+        <button type="button" class="act primary" id="run" data-tip="Build, then run it and show the output. A Strand program stops after 20 seconds.">Run</button>
+        <button type="button" class="act" id="continue" data-tip="Resume the program paused on a breakpoint." hidden>Continue</button>
+        <button type="button" class="act" id="restart" data-tip="Clear this notebook so the next cell starts fresh." hidden>Restart</button>
+        <button type="button" class="act" data-page="learn" data-tip="Open the language guide.">Guide</button>
       </div>
       <div class="workspace">
         <div class="tree">
@@ -596,10 +604,10 @@ strand-nav</pre>
       </div>
       <div class="panel">
         <div class="tabs">
-          <button type="button" id="tab-problems" data-tab="problems">Problems</button>
-          <button type="button" id="tab-output" data-tab="output" class="on">Output</button>
-          <button type="button" id="tab-c" data-tab="c">C</button>
-          <button type="button" id="tab-cuda" data-tab="cuda">CUDA</button>
+          <button type="button" id="tab-problems" data-tab="problems" data-tip="Errors from the last check or build.">Problems</button>
+          <button type="button" id="tab-output" data-tab="output" class="on" data-tip="What the program printed, and the exit code.">Output</button>
+          <button type="button" id="tab-c" data-tab="c" data-tip="The C this file compiled to.">C</button>
+          <button type="button" id="tab-cuda" data-tab="cuda" data-tip="The CUDA written when this program uses the GPU.">CUDA</button>
         </div>
         <div id="problems" class="view" hidden><p class="ok">No problems.</p></div>
         <div id="output" class="view" role="region" aria-label="Program output"></div>
@@ -612,6 +620,7 @@ strand-nav</pre>
         <span class="spacer"></span>
         <span>Ctrl+Space complete · Ctrl+S save · Ctrl+Enter run</span>
       </div>
+      <div id="tip" hidden role="tooltip"></div>
     </div>
   </section>
 </main>
@@ -2856,6 +2865,45 @@ document.getElementById("emit").addEventListener("click", () => build(false));
 document.getElementById("build").addEventListener("click", () => build(true));
 document.getElementById("run").addEventListener("click", run);
 document.getElementById("restart").addEventListener("click", restartNotebook);
+
+const tip = document.getElementById("tip");
+let tipTimer = 0;
+function showTip(button) {
+  tip.textContent = button.dataset.tip;
+  tip.hidden = false;
+  const rect = button.getBoundingClientRect();
+  const width = tip.offsetWidth;
+  const height = tip.offsetHeight;
+  let left = rect.left;
+  if (left + width > window.innerWidth - 8) left = window.innerWidth - 8 - width;
+  if (left < 8) left = 8;
+  let top = rect.bottom + 8;
+  if (top + height > window.innerHeight - 8) top = Math.max(8, rect.top - height - 8);
+  tip.style.left = left + "px";
+  tip.style.top = top + "px";
+}
+function hideTip() {
+  clearTimeout(tipTimer);
+  tip.hidden = true;
+}
+document.getElementById("ide-app").addEventListener("mouseover", (event) => {
+  const button = event.target.closest("[data-tip]");
+  if (!button || button.hidden) return;
+  clearTimeout(tipTimer);
+  tipTimer = setTimeout(() => showTip(button), 250);
+});
+document.getElementById("ide-app").addEventListener("mouseout", (event) => {
+  const button = event.target.closest("[data-tip]");
+  if (!button) return;
+  const next = event.relatedTarget && event.relatedTarget.closest && event.relatedTarget.closest("[data-tip]");
+  if (next === button) return;
+  hideTip();
+});
+document.getElementById("ide-app").addEventListener("focusin", (event) => {
+  const button = event.target.closest("[data-tip]");
+  if (button && !button.hidden) showTip(button);
+});
+document.getElementById("ide-app").addEventListener("focusout", hideTip);
 document.getElementById("problems").addEventListener("click", (event) => {
   const button = event.target.closest("button");
   if (!button) return;
