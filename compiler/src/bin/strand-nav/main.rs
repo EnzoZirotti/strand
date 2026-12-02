@@ -123,6 +123,12 @@ fn dispatch(method: &str, segs: &[String], body: &str) -> Reply {
             body: page_html().into_owned().into_bytes(),
         },
         ("GET", ["api", "status"]) => json_ok(status_json()),
+        ("GET", ["api", "cores"]) => json_ok(format!(
+            r#"{{"cores":{},"cpu":{},"gpu":{}}}"#,
+            machine_cores(),
+            machine_cores(),
+            gpu_cores()
+        )),
         ("GET", ["api", "docs"]) => docs_reply(),
         ("GET", ["api", "examples"]) => json_ok(examples_json()),
         ("GET", ["api", "projects"]) => json_ok(projects_json()),
@@ -252,6 +258,7 @@ fn blurb(name: &str) -> &'static str {
         "csv.strand" => "Opens a csv with open_file. The IDE shows it as a sheet.",
         "frame.strand" => "Filter, group, join, and summarize a table by column name.",
         "science.strand" => "Reshape, window, rank, and summarize a table.",
+        "model.strand" => "Fit a line, score it, and draw the chart.",
         "sources.strand" => "Run the same summaries on csv, json, HTML, and ini.",
         "table_edit.strand" => "Edit a table. The IDE shows the grid as a spreadsheet.",
         "text_edit.strand" => "Edit text in a variable and read UTF-16 back as UTF-8.",
@@ -740,12 +747,10 @@ fn compiler_label(has_gpu: bool) -> String {
         .path
         .clone()
         .unwrap_or_else(|| "the C compiler".into());
-    if !has_gpu {
-        return cc;
-    }
     match nvcc_tool().path.clone() {
         Some(nvcc) => format!("{cc} and {nvcc}"),
-        None => format!("{cc} (parallel code on the thread pool)"),
+        None if has_gpu => format!("{cc} (parallel code on the thread pool)"),
+        None => cc,
     }
 }
 
@@ -906,7 +911,7 @@ fn run_project(name: &str, body: &str) -> Reply {
     if !exe.is_file() {
         return json_err(400, "build the program before running it");
     }
-    json_ok(run_exe(&exe, &dir))
+    json_ok(run_exe(&exe, &dir, project_timeout(&dir)))
 }
 
 fn run_source(dir: &Path, file: &str, source: &str) -> Reply {
@@ -940,7 +945,7 @@ fn run_source(dir: &Path, file: &str, source: &str) -> Reply {
             js_escape(&message)
         ));
     }
-    json_ok(run_exe(&exe, dir))
+    json_ok(run_exe(&exe, dir, project_timeout(dir)))
 }
 
 fn run_notebook(dir: &Path, file: &str, source: &str, cell: &str, body: &str) -> Reply {
@@ -987,7 +992,7 @@ fn run_notebook(dir: &Path, file: &str, source: &str, cell: &str, body: &str) ->
         output: Some(exe.clone()),
         emit_c: None,
         check_only: false,
-        force_cpu: true,
+        force_cpu: false,
     };
     if let Err(message) = strandc::drive(&opts) {
         let line = notebook_error_line(&message).unwrap_or(1);
@@ -998,7 +1003,7 @@ fn run_notebook(dir: &Path, file: &str, source: &str, cell: &str, body: &str) ->
             cores = machine_cores()
         ));
     }
-    let ran = run_exe(&exe, dir);
+    let ran = run_exe(&exe, dir, project_timeout(dir));
     let stdout = json_string_field(&ran, "stdout").unwrap_or_default();
     let stderr = json_string_field(&ran, "stderr").unwrap_or_default();
     let outputs = split_cell_outputs(&stdout, spans.len());
@@ -1023,19 +1028,22 @@ fn run_notebook(dir: &Path, file: &str, source: &str, cell: &str, body: &str) ->
     let cpu_us = json_u64_field(&ran, "cpu_us");
     let life_us = json_u64_field(&ran, "life_us");
     json_ok(format!(
-        r#"{{"ok":{},"code":{code},"cells":[{listed}],"stderr":"{}","timed_out":{},"ms":{ms},"cpu_us":{cpu_us},"life_us":{life_us},"cores":{cores}}}"#,
+        r#"{{"ok":{},"code":{code},"cells":[{listed}],"stderr":"{}","timed_out":{},"ms":{ms},"cpu_us":{cpu_us},"life_us":{life_us},"cores":{cpu},"cpu_cores":{cpu},"gpu_cores":{gpu},"gpu_us":{gpu_us}}}"#,
         if code == "0" && !timed_out { "true" } else { "false" },
         js_escape(&stderr),
         if timed_out { "true" } else { "false" },
-        cores = machine_cores(),
+        cpu = machine_cores(),
+        gpu = gpu_cores(),
+        gpu_us = json_u64_field(&ran, "gpu_us"),
     ))
 }
 
-fn run_exe(exe: &Path, cwd: &Path) -> String {
+fn run_exe(exe: &Path, cwd: &Path, limit_secs: u64) -> String {
     let started = Instant::now();
     let mut command = Command::new(exe);
     command
         .current_dir(cwd)
+        .env("STRAND_GPU_REPORT", "1")
         .stdout(Stdio::piped())
         .stderr(Stdio::piped());
     let mut child = match command.spawn() {
@@ -1063,7 +1071,7 @@ fn run_exe(exe: &Path, cwd: &Path) -> String {
     let code = loop {
         match child.try_wait() {
             Ok(Some(status)) => break status.code().unwrap_or(1),
-            Ok(None) if started.elapsed() > Duration::from_secs(20) => {
+            Ok(None) if started.elapsed() > Duration::from_secs(limit_secs) => {
                 timed_out = true;
                 let _ = child.kill();
                 let _ = child.wait();
@@ -1074,20 +1082,43 @@ fn run_exe(exe: &Path, cwd: &Path) -> String {
         }
     };
     let stdout = String::from_utf8_lossy(&out_handle.join().unwrap_or_default()).into_owned();
-    let stderr = String::from_utf8_lossy(&err_handle.join().unwrap_or_default()).into_owned();
+    let raw_err = String::from_utf8_lossy(&err_handle.join().unwrap_or_default()).into_owned();
+    let (stderr, gpu_us, reported_gpu) = take_gpu_mark(&raw_err);
     let elapsed = started.elapsed().as_millis();
     let proc = process_cpu(&child);
     let cpu_us = proc.0;
     let life_us = proc.1;
+    let gpu = if reported_gpu > 0 { reported_gpu } else { gpu_cores() as u64 };
     format!(
-        r#"{{"ok":{},"code":{code},"stdout":"{}","stderr":"{}","timed_out":{},"ms":{},"cpu_us":{cpu_us},"life_us":{life_us},"cores":{cores}}}"#,
+        r#"{{"ok":{},"code":{code},"stdout":"{}","stderr":"{}","timed_out":{},"ms":{},"cpu_us":{cpu_us},"life_us":{life_us},"cores":{cpu},"cpu_cores":{cpu},"gpu_cores":{gpu},"gpu_us":{gpu_us}}}"#,
         if code == 0 && !timed_out { "true" } else { "false" },
         js_escape(&clip(&stdout)),
         js_escape(&clip(&stderr)),
         if timed_out { "true" } else { "false" },
         elapsed,
-        cores = machine_cores(),
+        cpu = machine_cores(),
     )
+}
+
+fn take_gpu_mark(stderr: &str) -> (String, u64, u64) {
+    let mut kept = String::new();
+    let mut busy = 0u64;
+    let mut cores = 0u64;
+    for line in stderr.split_inclusive('\n') {
+        let trimmed = line.trim();
+        if let Some(rest) = trimmed.strip_prefix("@@strand-gpu ") {
+            let mut parts = rest.split_whitespace();
+            if let Some(us) = parts.next() {
+                busy = us.parse().unwrap_or(busy);
+            }
+            if let Some(n) = parts.next() {
+                cores = n.parse().unwrap_or(cores);
+            }
+            continue;
+        }
+        kept.push_str(line);
+    }
+    (kept, busy, cores)
 }
 
 fn problem_json(line: u32, col: u32, message: &str, c: &str, cuda: &str) -> String {
@@ -1151,9 +1182,19 @@ fn read_meta(dir: &Path) -> (bool, String) {
     (cpu, from)
 }
 
+fn project_timeout(dir: &Path) -> u64 {
+    let text = fs::read_to_string(dir.join("project.json")).unwrap_or_default();
+    match json_u64_field(&text, "timeout") {
+        0 => 20,
+        n if n > 3600 => 3600,
+        n => n,
+    }
+}
+
 fn write_meta(dir: &Path, name: &str, cpu: bool, from: &str) -> std::io::Result<()> {
+    let timeout = project_timeout(dir);
     let text = format!(
-        "{{\n  \"name\": \"{}\",\n  \"cpu\": {},\n  \"from\": \"{}\"\n}}\n",
+        "{{\n  \"name\": \"{}\",\n  \"cpu\": {},\n  \"from\": \"{}\",\n  \"timeout\": {timeout}\n}}\n",
         js_escape(name),
         if cpu { "true" } else { "false" },
         js_escape(from),
@@ -1308,6 +1349,87 @@ fn js_escape(text: &str) -> String {
 
 fn machine_cores() -> usize {
     std::thread::available_parallelism().map(|count| count.get()).unwrap_or(1)
+}
+
+fn cores_per_sm(major: i32, minor: i32) -> i32 {
+    if major == 8 && minor == 0 {
+        64
+    } else if major == 7 || (major == 6 && minor == 0) {
+        64
+    } else if major == 3 {
+        192
+    } else if major == 2 && minor == 0 {
+        32
+    } else if major == 2 {
+        48
+    } else if major >= 5 {
+        128
+    } else {
+        0
+    }
+}
+
+fn gpu_cores() -> usize {
+    static CACHED: OnceLock<usize> = OnceLock::new();
+    *CACHED.get_or_init(query_gpu_cores)
+}
+
+#[cfg(windows)]
+fn query_gpu_cores() -> usize {
+    use std::ffi::c_void;
+    extern "system" {
+        fn LoadLibraryA(name: *const u8) -> *mut c_void;
+        fn GetProcAddress(module: *mut c_void, name: *const u8) -> *mut c_void;
+    }
+    type CuInit = unsafe extern "system" fn(u32) -> i32;
+    type CuCount = unsafe extern "system" fn(*mut i32) -> i32;
+    type CuGet = unsafe extern "system" fn(*mut i32, i32) -> i32;
+    type CuAttr = unsafe extern "system" fn(*mut i32, i32, i32) -> i32;
+    unsafe {
+        let lib = LoadLibraryA(b"nvcuda.dll\0".as_ptr());
+        if lib.is_null() {
+            return 0;
+        }
+        let init_ptr = GetProcAddress(lib, b"cuInit\0".as_ptr());
+        let count_ptr = GetProcAddress(lib, b"cuDeviceGetCount\0".as_ptr());
+        let get_ptr = GetProcAddress(lib, b"cuDeviceGet\0".as_ptr());
+        let attr_ptr = GetProcAddress(lib, b"cuDeviceGetAttribute\0".as_ptr());
+        if init_ptr.is_null() || count_ptr.is_null() || get_ptr.is_null() || attr_ptr.is_null() {
+            return 0;
+        }
+        let init: CuInit = std::mem::transmute(init_ptr);
+        let count_fn: CuCount = std::mem::transmute(count_ptr);
+        let get: CuGet = std::mem::transmute(get_ptr);
+        let attr: CuAttr = std::mem::transmute(attr_ptr);
+        if init(0) != 0 {
+            return 0;
+        }
+        let mut count = 0;
+        if count_fn(&mut count) != 0 || count < 1 {
+            return 0;
+        }
+        let mut device = 0;
+        if get(&mut device, 0) != 0 {
+            return 0;
+        }
+        let mut sm = 0;
+        let mut major = 0;
+        let mut minor = 0;
+        if attr(&mut sm, 16, device) != 0 || attr(&mut major, 75, device) != 0 || attr(&mut minor, 76, device) != 0 || sm < 1 {
+            return 0;
+        }
+        let each = cores_per_sm(major, minor);
+        if each < 1 {
+            0
+        } else {
+            (sm * each) as usize
+        }
+    }
+}
+
+#[cfg(not(windows))]
+fn query_gpu_cores() -> usize {
+    0
 }
 
 fn json_u64_field(body: &str, key: &str) -> u64 {
@@ -1576,6 +1698,26 @@ mod tests {
         assert!(!valid_source("../hi.py"));
         assert!(valid_notebook("notes.snb"));
         assert!(!valid_notebook("notes.strand"));
+    }
+
+    #[test]
+    fn project_timeout_defaults_and_clamps() {
+        let dir = std::env::temp_dir().join(format!("strand-limit-{}", std::process::id()));
+        let _ = fs::remove_dir_all(&dir);
+        fs::create_dir_all(&dir).unwrap();
+        assert_eq!(project_timeout(&dir), 20);
+        fs::write(dir.join("project.json"), "{\"timeout\": 45}").unwrap();
+        assert_eq!(project_timeout(&dir), 45);
+        fs::write(dir.join("project.json"), "{\"timeout\": 99999}").unwrap();
+        assert_eq!(project_timeout(&dir), 3600);
+        fs::write(dir.join("project.json"), "{\"timeout\": 0}").unwrap();
+        assert_eq!(project_timeout(&dir), 20);
+        let _ = fs::remove_dir_all(&dir);
+        assert!(gpu_cores() > 0, "the NVIDIA driver did not report CUDA cores");
+        let (text, busy, cores) = take_gpu_mark("hello\n@@strand-gpu 40 10496\n");
+        assert_eq!(text, "hello\n");
+        assert_eq!(busy, 40);
+        assert_eq!(cores, 10496);
         assert!(!valid_source("notes.snb"));
         assert!(valid_project_file("notes.snb"));
         let text = "%%\nx = 1\nprint(x)\n\n%% md\nAdds one.\n\n%%\nx = x + 1\nprint(x)\n";

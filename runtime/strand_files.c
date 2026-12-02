@@ -12,6 +12,16 @@
 #include <windows.h>
 #include <winhttp.h>
 #include <direct.h>
+#ifdef _MSC_VER
+#define popen _popen
+#define pclose _pclose
+#ifndef S_ISREG
+#define S_ISREG(mode) (((mode) & _S_IFMT) == _S_IFREG)
+#endif
+#ifndef S_ISDIR
+#define S_ISDIR(mode) (((mode) & _S_IFMT) == _S_IFDIR)
+#endif
+#endif
 #else
 #include <dirent.h>
 #include <unistd.h>
@@ -2268,32 +2278,39 @@ static void *rows_table(const StrandCsv *src, const int64_t *which, int64_t n, i
     return dst;
 }
 
-static int row_less(const StrandCsv *csv, int64_t a, int64_t b, int64_t col, int numeric) {
+static int key_cmp(const StrandCsv *csv, int64_t a, int64_t b, int64_t col, int numeric) {
     if (numeric) {
         double x = csv->nums[a * csv->cols + col];
         double y = csv->nums[b * csv->cols + col];
         int xf = isfinite(x);
         int yf = isfinite(y);
         if (xf && yf) {
-            if (x < y) return 1;
-            if (x > y) return 0;
-        } else if (xf != yf) {
-            return xf;
+            if (x < y) return -1;
+            if (x > y) return 1;
+            return 0;
         }
-    } else {
-        int cmp = strcmp(cell_at(csv, a, col), cell_at(csv, b, col));
-        if (cmp < 0) return 1;
-        if (cmp > 0) return 0;
+        if (xf != yf) return xf ? -1 : 1;
+        return 0;
     }
+    return strcmp(cell_at(csv, a, col), cell_at(csv, b, col));
+}
+
+static int row_less(const StrandCsv *csv, int64_t a, int64_t b, int64_t col, int64_t col2, int numeric) {
+    int cmp = key_cmp(csv, a, b, col, numeric);
+    if (cmp == 0 && col2 >= 0 && col2 < csv->cols) {
+        cmp = key_cmp(csv, a, b, col2, numeric);
+    }
+    if (cmp < 0) return 1;
+    if (cmp > 0) return 0;
     return a < b;
 }
 
-static void merge_rows(const StrandCsv *csv, int64_t *order, int64_t *tmp, int64_t lo, int64_t mid, int64_t hi, int64_t col, int numeric) {
+static void merge_rows(const StrandCsv *csv, int64_t *order, int64_t *tmp, int64_t lo, int64_t mid, int64_t hi, int64_t col, int64_t col2, int numeric) {
     int64_t i = lo;
     int64_t j = mid;
     int64_t k = lo;
     while (i < mid && j < hi) {
-        if (row_less(csv, order[j], order[i], col, numeric)) {
+        if (row_less(csv, order[j], order[i], col, col2, numeric)) {
             tmp[k++] = order[j++];
         } else {
             tmp[k++] = order[i++];
@@ -2306,7 +2323,7 @@ static void merge_rows(const StrandCsv *csv, int64_t *order, int64_t *tmp, int64
     }
 }
 
-static void *sorted_copy(const void *table, int64_t col, int numeric) {
+static void *sorted_copy(const void *table, int64_t col, int64_t col2, int numeric) {
     StrandCsv *csv = live(table);
     if (!csv || col < 0 || col >= csv->cols) {
         return NULL;
@@ -2329,7 +2346,7 @@ static void *sorted_copy(const void *table, int64_t col, int numeric) {
             int64_t hi = mid + width;
             if (mid > n) mid = n;
             if (hi > n) hi = n;
-            merge_rows(csv, order, tmp, lo, mid, hi, col, numeric);
+            merge_rows(csv, order, tmp, lo, mid, hi, col, col2, numeric);
         }
     }
     void *out = rows_table(csv, order, n, csv->cols);
@@ -2339,11 +2356,15 @@ static void *sorted_copy(const void *table, int64_t col, int numeric) {
 }
 
 void *strand_csv_sort(const void *table, int64_t col) {
-    return sorted_copy(table, col, 0);
+    return sorted_copy(table, col, -1, 0);
 }
 
 void *strand_csv_sort_num(const void *table, int64_t col) {
-    return sorted_copy(table, col, 1);
+    return sorted_copy(table, col, -1, 1);
+}
+
+void *strand_csv_sort_by(const void *table, int64_t col, int64_t col2, int numeric) {
+    return sorted_copy(table, col, col2, numeric);
 }
 
 void *strand_csv_unique(const void *table, int64_t col) {
@@ -2502,7 +2523,9 @@ void strand_csv_scale_col(void *table, int64_t col, double factor) {
         return;
     }
     ScaleJob job = {csv, col, factor, 0};
-    strand_parallel_rows(0, csv->rows, &job, scale_range);
+    if (csv->rows < 1024 || !strand_gpu_scale(csv->nums, csv->rows, csv->cols, col, factor, 0, 0, csv->rows)) {
+        strand_parallel_rows(0, csv->rows, &job, scale_range);
+    }
     rewrite_scaled(csv, col);
 }
 
@@ -2512,7 +2535,9 @@ void strand_csv_add_col_num(void *table, int64_t col, double amount) {
         return;
     }
     ScaleJob job = {csv, col, amount, 1};
-    strand_parallel_rows(0, csv->rows, &job, scale_range);
+    if (csv->rows < 1024 || !strand_gpu_scale(csv->nums, csv->rows, csv->cols, col, amount, 1, 0, csv->rows)) {
+        strand_parallel_rows(0, csv->rows, &job, scale_range);
+    }
     rewrite_scaled(csv, col);
 }
 
@@ -3012,8 +3037,20 @@ static void *filter_rows(const StrandCsv *csv, int kind, int64_t col, const char
     job.hi = hi;
     job.kind = kind;
     int64_t start = data_origin(csv);
+    int gpu_op = -1;
+    if (kind == 3) {
+        gpu_op = 5;
+    } else if (kind == 2 && op) {
+        if (strcmp(op, "=") == 0 || strcmp(op, "==") == 0) gpu_op = 0;
+        else if (strcmp(op, "<") == 0) gpu_op = 1;
+        else if (strcmp(op, ">") == 0) gpu_op = 2;
+        else if (strcmp(op, "<=") == 0) gpu_op = 3;
+        else if (strcmp(op, ">=") == 0) gpu_op = 4;
+    }
     if (csv->rows > start) {
-        strand_parallel_rows(start, csv->rows, &job, filter_range);
+        if (gpu_op < 0 || csv->rows - start < 1024 || !strand_gpu_filter(csv->nums, csv->rows, csv->cols, col, gpu_op, lo, hi, hit, start, csv->rows)) {
+            strand_parallel_rows(start, csv->rows, &job, filter_range);
+        }
     }
     int64_t *which = (int64_t *)malloc((size_t)(csv->rows > 0 ? csv->rows : 1) * sizeof(int64_t));
     if (!which) {
@@ -3452,7 +3489,10 @@ static void apply_num_rows(StrandCsv *csv, int64_t col, int kind, double extra, 
     NumJob job = {csv, col, kind, extra, extra2, next};
     int64_t origin = data_origin(csv);
     if (csv->rows > origin) {
-        strand_parallel_rows(origin, csv->rows, &job, num_map_range);
+        for (int64_t r = 0; r < csv->rows; r++) next[r] = NAN;
+        if (csv->rows - origin < 1024 || !strand_gpu_map(csv->nums, csv->rows, csv->cols, col, kind, extra, extra2, next, origin, csv->rows)) {
+            strand_parallel_rows(origin, csv->rows, &job, num_map_range);
+        }
     }
     for (int64_t r = origin; r < csv->rows; r++) {
         if (isfinite(next[r])) {
@@ -5501,6 +5541,31 @@ int64_t strand_cpu_count(void) {
 #endif
 }
 
+#ifndef STRAND_CUDA
+int64_t strand_gpu_cores(void) {
+    return 0;
+}
+
+void strand_gpu_charge(int64_t us) {
+    (void)us;
+}
+
+int strand_gpu_scale(double *nums, int64_t rows, int64_t cols, int64_t col, double amount, int add, int64_t begin, int64_t end) {
+    (void)nums; (void)rows; (void)cols; (void)col; (void)amount; (void)add; (void)begin; (void)end;
+    return 0;
+}
+
+int strand_gpu_filter(const double *nums, int64_t rows, int64_t cols, int64_t col, int op, double lo, double hi, uint8_t *hit, int64_t begin, int64_t end) {
+    (void)nums; (void)rows; (void)cols; (void)col; (void)op; (void)lo; (void)hi; (void)hit; (void)begin; (void)end;
+    return 0;
+}
+
+int strand_gpu_map(const double *nums, int64_t rows, int64_t cols, int64_t col, int kind, double extra, double extra2, double *next, int64_t begin, int64_t end) {
+    (void)nums; (void)rows; (void)cols; (void)col; (void)kind; (void)extra; (void)extra2; (void)next; (void)begin; (void)end;
+    return 0;
+}
+#endif
+
 int64_t strand_cpu_share(int64_t n) {
     if (n < 2) {
         return n;
@@ -5509,13 +5574,11 @@ int64_t strand_cpu_share(int64_t n) {
     if (cpus < 1) {
         cpus = 1;
     }
-    int64_t share = n / (cpus + 8);
-    if (share < cpus) {
-        share = cpus;
+    int64_t gpus = strand_gpu_cores();
+    if (gpus <= 0) {
+        return n;
     }
-    if (share > n / 2) {
-        share = n / 2;
-    }
+    int64_t share = (n * cpus) / (cpus + gpus);
     if (share < 1) {
         share = 1;
     }

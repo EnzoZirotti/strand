@@ -487,3 +487,181 @@ fn frame_uses_column_names() {
     assert_eq!(stdout, include_str!("frame.stdout").replace("\r\n", "\n"));
     let _ = fs::remove_dir_all(&temp);
 }
+
+#[test]
+fn model_fits_scores_and_draws() {
+    let cc = match cc() {
+        Some(cc) => cc,
+        None => {
+            eprintln!("skipping run tests: clang is not installed");
+            return;
+        }
+    };
+    let _ = cc;
+    let temp = std::env::temp_dir().join(format!("strand-model-{}", std::process::id()));
+    let _ = fs::remove_dir_all(&temp);
+    fs::create_dir_all(&temp).unwrap();
+    let exe = temp.join("model.exe");
+    compile(&root().join("examples").join("model.strand"), &exe);
+    let stdout = run(&exe, &temp);
+    assert!(
+        stdout.starts_with("[\"stat\", \"value\"]\n[\"n\", \"5\"]\n[\"intercept\", \"0\"]\n[\"slope\", \"2\"]\n[\"r2\", \"1\"]\n[\"rmse\", \"0\"]\n0\n"),
+        "{stdout}"
+    );
+    assert!(stdout.contains("<svg") && stdout.contains("</svg>"), "{stdout}");
+    assert!(stdout.contains("stroke=\"#c4552a\""), "{stdout}");
+
+    let more = temp.join("more.strand");
+    fs::write(
+        &more,
+        "sheet = table.parse('x,y,city\\n1,0,a\\n2,0,a\\n3,0,b\\n4,1,b\\n5,1,b\\n6,1,b\\n')\nprint(sheet.logistic('x', 'y'))\nprint(sheet.histogram('x', 2))\nprint(sheet.crosstab('city', 'y'))\nsheet.kmeans('x', 2, 'group')\nprint(sheet['group'])\nsheet.mark(1, 7, 'train')\nprint(sheet['train'])\nsheet.ewma('x', 1, 'smooth')\nprint(sheet['smooth'])\n",
+    )
+    .unwrap();
+    let more_exe = temp.join("more.exe");
+    compile(&more, &more_exe);
+    let more_out = run(&more_exe, &temp);
+    assert!(more_out.contains("[\"accuracy\", \"1\"]\n"), "{more_out}");
+    assert!(more_out.contains("[\"0\", \"1\", \"3.5\", \"3\"]\n"), "{more_out}");
+    assert!(more_out.contains("[\"a\", \"0\", \"2\"]\n"), "{more_out}");
+    assert!(more_out.contains("[\"b\", \"0\", \"1\"]\n"), "{more_out}");
+    assert!(more_out.contains("[\"b\", \"1\", \"3\"]\n"), "{more_out}");
+    assert!(more_out.contains("[\"0\"]\n[\"0\"]\n[\"0\"]\n[\"1\"]\n[\"1\"]\n[\"1\"]\n"), "{more_out}");
+    assert!(more_out.contains("[\"train\"]\n[\"1\"]\n[\"1\"]\n[\"1\"]\n[\"1\"]\n[\"1\"]\n[\"1\"]\n"), "{more_out}");
+    assert!(more_out.contains("[\"smooth\"]\n[\"1\"]\n[\"2\"]\n[\"3\"]\n[\"4\"]\n[\"5\"]\n[\"6\"]\n"), "{more_out}");
+    let _ = fs::remove_dir_all(&temp);
+}
+
+#[test]
+fn added_calls_fit_sort_window_and_book() {
+    let cc = match cc() {
+        Some(cc) => cc,
+        None => {
+            eprintln!("skipping run tests: clang is not installed");
+            return;
+        }
+    };
+    let _ = cc;
+    let temp = std::env::temp_dir().join(format!("strand-added-{}", std::process::id()));
+    let _ = fs::remove_dir_all(&temp);
+    fs::create_dir_all(&temp).unwrap();
+    let src = temp.join("added.strand");
+    fs::write(
+        &src,
+        concat!(
+            "line = table.parse('x,y\\n0,1\\n1,3\\n2,5\\n3,7\\n')\n",
+            "print(line.mlinreg('y', 'x'))\n",
+            "wide = table.parse('x1,x2,y\\n1,0,3\\n0,1,4\\n1,1,6\\n2,1,8\\n')\n",
+            "print(wide.mlinreg('y', 'x1', 'x2'))\n",
+            "sheet = table.parse('x,y\\n1,a\\n,a\\n')\n",
+            "other = table.parse('x,k\\n3,a\\n4,b\\n')\n",
+            "other.apply_line(1, 2, 'x', 'hat')\n",
+            "print(other)\n",
+            "print(sheet.profile())\n",
+            "when = table.parse('d,k\\n1970-01-02,a\\n1970/01/01,b\\nnope,c\\n')\n",
+            "when.date_col('d', 'day')\n",
+            "print(when['day'])\n",
+            "groups = table.parse('g,x,y\\na,1,2\\na,2,4\\nb,1,3\\nb,2,6\\n')\n",
+            "print(groups.group_linreg('g', 'x', 'y'))\n",
+            "print(groups.group_corr('g', 'x', 'y'))\n",
+            "order = table.parse('name,n,tag\\nb,1,first\\na,2,mid\\nb,0,last\\na,1,early\\n')\n",
+            "print(order.sort('name', 'n'))\n",
+            "tied = table.parse('name,tag\\na,first\\nb,mid\\na,second\\n')\n",
+            "print(tied.sort('name'))\n",
+            "names = table.parse('name,k\\nhello,a\\n')\n",
+            "names.replace_part('name', 'll', 'LL')\n",
+            "print(names)\n",
+            "wrote = write_text('rows.csv', 'a,b\\n1,2\\n3,4\\n5,6\\n7,8\\n')\n",
+            "print(read_rows('rows.csv', 1, 2))\n",
+            "saved_bad = write_text('bad.csv', 'error\\n\"bad\"\\n')\n",
+            "bad = open_csv('bad.csv')\n",
+            "print(failed(bad))\n",
+            "print(failed(sheet))\n",
+            "assert(1)\n",
+            "assert(1 == 1, 'kept')\n",
+            "left = table.parse('id,k\\n1,a\\n')\n",
+            "right = table.parse('id,k\\n2,b\\n')\n",
+            "saved = write_book('book.xlsx', left, 'One', right, 'Two')\n",
+            "print(open_xlsx('book.xlsx', 'One'))\n",
+            "print(open_xlsx('book.xlsx', 'Two'))\n",
+            "gone = remove_file('book.xlsx')\n",
+            "print('after')\n",
+            "print(open_xlsx('book.xlsx', 'Two'))\n",
+            "seq = table.parse('x,k\\n1,a\\n2,a\\n3,a\\n4,a\\n5,a\\n6,a\\n')\n",
+            "bars = seq.histogram('x', 2)\n",
+            "print(bars.chart('bins', 'low', 'n'))\n",
+            "print(seq.chart('hist', 'x'))\n",
+        ),
+    )
+    .unwrap();
+    let exe = temp.join("added.exe");
+    compile(&src, &exe);
+    let out = run(&exe, &temp);
+    assert!(out.contains("[\"intercept\", \"1\"]\n[\"b1\", \"2\"]\n[\"r2\", \"1\"]\n"), "{out}");
+    assert!(out.contains("[\"b2\", \"3\"]\n"), "{out}");
+    assert!(out.contains("[\"x\", \"k\", \"hat\"]\n[\"3\", \"a\", \"7\"]\n[\"4\", \"b\", \"9\"]\n"), "{out}");
+    assert!(out.contains("[\"x\", \"1\", \"1\", \"1\"]\n"), "{out}");
+    assert!(out.contains("[\"y\", \"0\", \"0\", \"1\"]\n"), "{out}");
+    assert!(out.contains("[\"day\"]\n[\"1\"]\n[\"0\"]\n[\"\"]\n"), "{out}");
+    assert!(out.contains("[\"a\", \"2\", \"0\", \"2\", \"1\"]\n"), "{out}");
+    assert!(out.contains("[\"b\", \"2\", \"0\", \"3\", \"1\"]\n"), "{out}");
+    assert!(out.contains("[\"a\", \"2\", \"1\"]\n"), "{out}");
+    assert!(out.contains("[\"a\", \"1\", \"early\"]\n[\"a\", \"2\", \"mid\"]\n[\"b\", \"0\", \"last\"]\n[\"b\", \"1\", \"first\"]\n"), "{out}");
+    assert!(out.contains("[\"a\", \"first\"]\n[\"a\", \"second\"]\n[\"b\", \"mid\"]\n"), "{out}");
+    assert!(out.contains("[\"heLLo\", \"a\"]\n"), "{out}");
+    assert!(out.contains("[\"a\", \"b\"]\n[\"3\", \"4\"]\n[\"5\", \"6\"]\n"), "{out}");
+    assert!(out.contains("true\nfalse\n"), "{out}");
+    assert!(out.contains("[\"id\", \"k\"]\n[\"1\", \"a\"]\n"), "{out}");
+    assert!(out.contains("after\n[\"id\", \"k\"]\n[\"2\", \"b\"]\n"), "{out}");
+    assert!(out.contains("3.5"), "{out}");
+    assert!(out.contains(">6</text>"), "{out}");
+    let boom = temp.join("boom.strand");
+    fs::write(&boom, "assert(0, 'boom')\n").unwrap();
+    let boom_exe = temp.join("boom.exe");
+    compile(&boom, &boom_exe);
+    let failed = Command::new(&boom_exe).current_dir(&temp).output().expect("run assert");
+    assert!(!failed.status.success(), "assert should stop the program");
+    let err = String::from_utf8_lossy(&failed.stderr);
+    assert!(err.contains("boom"), "{err}");
+    let _ = fs::remove_dir_all(&temp);
+}
+
+#[test]
+fn gpu_cores_share_numeric_work() {
+    if cc().is_none() {
+        eprintln!("skipping run tests: clang is not installed");
+        return;
+    }
+    let temp = std::env::temp_dir().join(format!("strand-gpu-{}", std::process::id()));
+    let _ = fs::remove_dir_all(&temp);
+    fs::create_dir_all(&temp).unwrap();
+    let src = temp.join("gpu_share.strand");
+    fs::write(
+        &src,
+        "n = 100000\na: *int = alloc(n * sizeof(int))\nfor i in range(n): a[i] = 1\nsum = 0\nparallel for i in range(n) reduce sum: sum += a[i]\nprint(sum)\nfree(a)\nsheet = table.parse('n,k')\nrow = 0.0\nwhile row < 1200.0 {\n  sheet.add_row()\n  sheet.set_num(sheet.rows() - 1, 0, row)\n  row = row + 1.0\n}\nkept = sheet.select_num('n', '>', 999)\nprint(kept.rows())\nsheet.scale_col('n', 2)\nprint(sheet.num(2, 0))\n",
+    )
+    .unwrap();
+    let exe = temp.join("gpu_share.exe");
+    let status = Command::new(bin())
+        .arg(&src)
+        .arg("-o")
+        .arg(&exe)
+        .status()
+        .expect("run strandc");
+    assert!(status.success(), "strandc failed to link with nvcc");
+    let output = Command::new(&exe)
+        .current_dir(&temp)
+        .env("STRAND_GPU_REPORT", "1")
+        .output()
+        .expect("run gpu program");
+    let stdout = String::from_utf8_lossy(&output.stdout).replace("\r\n", "\n");
+    let stderr = String::from_utf8_lossy(&output.stderr).replace("\r\n", "\n");
+    assert!(output.status.success(), "{stderr}");
+    assert_eq!(stdout, "100000\n201\n2\n", "{stdout}");
+    let mark = stderr.lines().find(|line| line.starts_with("@@strand-gpu ")).unwrap_or("");
+    let mut parts = mark.split_whitespace().skip(1);
+    let busy: i64 = parts.next().unwrap_or("0").parse().unwrap_or(0);
+    let cores: i64 = parts.next().unwrap_or("0").parse().unwrap_or(0);
+    assert!(cores > 0, "gpu cores were not counted: {stderr}");
+    assert!(busy > 0, "gpu did no timed work: {stderr}");
+    let _ = fs::remove_dir_all(&temp);
+}

@@ -9,6 +9,8 @@ pub mod ast;
 
 use std::path::{Path, PathBuf};
 use std::process::Command;
+#[cfg(windows)]
+use std::os::windows::process::CommandExt;
 
 pub use error::{CompileError, Result};
 
@@ -133,6 +135,15 @@ fn call_returns_void(name: &str) -> bool {
             | "csv_diff"
             | "csv_pct"
             | "csv_zscore"
+            | "csv_predict"
+            | "csv_resid"
+            | "csv_ewma"
+            | "csv_kmeans"
+            | "csv_mark"
+            | "csv_apply_line"
+            | "csv_date_col"
+            | "csv_replace_part"
+            | "assert"
             | "csv_minmax"
             | "csv_percent_rank"
             | "csv_dense_rank"
@@ -319,6 +330,119 @@ fn command_ok(name: &str) -> bool {
         .unwrap_or(false)
 }
 
+struct MsvcEnv {
+    vars: Vec<(String, String)>,
+    cl_dir: PathBuf,
+}
+
+fn windows_sdk() -> Option<(String, String)> {
+    let root = PathBuf::from(r"C:\Program Files (x86)\Windows Kits\10");
+    let mut versions = Vec::new();
+    for entry in std::fs::read_dir(root.join("Include")).ok()?.flatten() {
+        let name = entry.file_name().to_string_lossy().to_string();
+        if name.starts_with("10.") {
+            versions.push(name);
+        }
+    }
+    versions.sort();
+    let ver = versions.pop()?;
+    let root = root.display();
+    let include = format!("{root}\\Include\\{ver}\\ucrt;{root}\\Include\\{ver}\\um;{root}\\Include\\{ver}\\shared");
+    let lib = format!("{root}\\Lib\\{ver}\\ucrt\\x64;{root}\\Lib\\{ver}\\um\\x64");
+    Some((include, lib))
+}
+
+fn extend_env(vars: &mut Vec<(String, String)>, key: &str, extra: &str, marker: &str) {
+    if let Some((_, value)) = vars.iter_mut().find(|(name, _)| name.eq_ignore_ascii_case(key)) {
+        if value.to_ascii_lowercase().contains(&marker.to_ascii_lowercase()) {
+            return;
+        }
+        if !value.is_empty() && !value.ends_with(';') {
+            value.push(';');
+        }
+        value.push_str(extra);
+    } else {
+        vars.push((key.to_string(), extra.to_string()));
+    }
+}
+
+fn find_vcvars64() -> Option<PathBuf> {
+    let vswhere = PathBuf::from(r"C:\Program Files (x86)\Microsoft Visual Studio\Installer\vswhere.exe");
+    if !vswhere.exists() {
+        return None;
+    }
+    let output = Command::new(&vswhere)
+        .args([
+            "-latest",
+            "-products",
+            "*",
+            "-requires",
+            "Microsoft.VisualStudio.Component.VC.Tools.x86.x64",
+            "-property",
+            "installationPath",
+        ])
+        .output()
+        .ok()?;
+    if !output.status.success() {
+        return None;
+    }
+    let text = String::from_utf8_lossy(&output.stdout);
+    let install = text.lines().next().unwrap_or("").trim();
+    if install.is_empty() {
+        return None;
+    }
+    let bat = PathBuf::from(install).join(r"VC\Auxiliary\Build\vcvars64.bat");
+    bat.exists().then_some(bat)
+}
+
+/// nvcc on Windows compiles the host half with cl.exe. The Visual C++ environment
+/// supplies that compiler, the Windows SDK, and link.exe. Programs stay on gcc
+/// when this environment is not installed.
+fn msvc_env() -> Option<MsvcEnv> {
+    let vcvars = find_vcvars64()?;
+    let mut vc = Command::new("cmd");
+    #[cfg(windows)]
+    {
+        // cmd.exe treats quotes in a CreateProcess argument specially. Pass the
+        // text through without Rust's extra escaping.
+        vc.raw_arg("/c");
+        vc.raw_arg(format!("call \"{}\" >nul && set", vcvars.display()));
+    }
+    let output = vc.output().ok()?;
+    if !output.status.success() {
+        return None;
+    }
+    let text = String::from_utf8_lossy(&output.stdout);
+    let mut vars = Vec::new();
+    let mut path = None;
+    for line in text.lines() {
+        let Some((key, value)) = line.split_once('=') else {
+            continue;
+        };
+        let key = key.trim();
+        let value = value.trim();
+        if key.is_empty() || key.starts_with('=') {
+            continue;
+        }
+        if key.eq_ignore_ascii_case("PATH") {
+            path = Some(value.to_string());
+        }
+        vars.push((key.to_string(), value.to_string()));
+    }
+    if let Some((sdk_inc, sdk_lib)) = windows_sdk() {
+        extend_env(&mut vars, "INCLUDE", &sdk_inc, "\\ucrt");
+        extend_env(&mut vars, "LIB", &sdk_lib, "\\ucrt\\");
+    }
+    let path = path?;
+    let cl_dir = path
+        .split(';')
+        .map(str::trim)
+        .filter(|dir| !dir.is_empty())
+        .map(PathBuf::from)
+        .find(|dir| dir.join("cl.exe").is_file())?;
+    Some(MsvcEnv { vars, cl_dir })
+}
+
 pub struct Options {
     pub input: PathBuf,
     pub output: Option<PathBuf>,
@@ -352,6 +476,7 @@ pub fn drive(opts: &Options) -> std::result::Result<(), String> {
     let header = runtime_dir().join("strand_rt.h");
     let header = header.canonicalize().unwrap_or(header);
     let header = header.to_string_lossy().replace('\\', "/");
+    let header = header.trim_start_matches("//?/").to_string();
     let emitted = emit(&program, &header);
     let wants_link = opts.emit_c.is_none() || opts.output.is_some();
     if !wants_link && opts.emit_c.is_none() {
@@ -392,21 +517,45 @@ pub fn drive(opts: &Options) -> std::result::Result<(), String> {
     let cc = find_c_compiler().ok_or("no C compiler that can link was found; install gcc or clang")?;
     let runtime = runtime_dir().join("strand_rt.c");
     let files = runtime_dir().join("strand_files.c");
+    let model = runtime_dir().join("strand_model.c");
     let office = runtime_dir().join("strand_office.c");
-    let use_cuda = cu_path.is_some() && !opts.force_cpu;
-    if use_cuda {
+    let gpu_runtime = runtime_dir().join("strand_gpu.cu");
+    if !opts.force_cpu {
         if let Some(nvcc) = find_nvcc() {
-            let mut cmd = Command::new(&nvcc);
-            cmd.arg("-O3")
-                .arg("-DSTRAND_CUDA")
-                .arg("-o")
-                .arg(&output)
-                .arg(&c_path)
-                .arg(&runtime)
-                .arg(&files)
-                .arg(&office)
-                .arg(cu_path.unwrap());
-            return finish_tool(&mut cmd, &nvcc.to_string_lossy());
+            if let Some(msvc) = msvc_env() {
+                let mut cmd = Command::new(&nvcc);
+                for (key, value) in &msvc.vars {
+                    if matches!(key.to_ascii_uppercase().as_str(), "INCLUDE" | "LIB" | "LIBPATH") {
+                        cmd.env(key, value);
+                    }
+                }
+                if let Ok(path) = std::env::var("PATH") {
+                    cmd.env("PATH", format!("{};{path}", msvc.cl_dir.display()));
+                }
+                cmd.arg("-O3")
+                    .arg("-DSTRAND_CUDA")
+                    .arg("-D_CRT_SECURE_NO_WARNINGS")
+                    .arg("-D_CRT_NONSTDC_NO_DEPRECATE")
+                    .arg("-ccbin")
+                    .arg(&msvc.cl_dir)
+                    .arg("-o")
+                    .arg(&output)
+                    .arg(&c_path)
+                    .arg(&runtime)
+                    .arg(&files)
+                    .arg(&model)
+                    .arg(&office)
+                    .arg(&gpu_runtime);
+                if let Some(cu) = cu_path {
+                    cmd.arg(cu);
+                }
+                if cfg!(windows) {
+                    cmd.arg("winhttp.lib").arg("advapi32.lib");
+                } else {
+                    cmd.arg("-pthread").arg("-lm");
+                }
+                return finish_tool(&mut cmd, &nvcc.to_string_lossy());
+            }
         }
     }
     let mut cmd = Command::new(&cc);
@@ -420,6 +569,7 @@ pub fn drive(opts: &Options) -> std::result::Result<(), String> {
         .arg(&c_path)
         .arg(&runtime)
         .arg(&files)
+        .arg(&model)
         .arg(&office);
     if cfg!(windows) {
         cmd.arg("-lwinhttp");
@@ -441,7 +591,12 @@ fn finish_tool(cmd: &mut Command, label: &str) -> std::result::Result<(), String
         detail = String::from_utf8_lossy(&output.stdout).trim().to_string();
     }
     if detail.is_empty() {
-        Err(format!("{label} failed"))
+        Err(format!(
+            "{label} failed ({}; stderr {} bytes, stdout {} bytes)",
+            output.status,
+            output.stderr.len(),
+            output.stdout.len()
+        ))
     } else {
         Err(format!("{label} failed\n{detail}"))
     }

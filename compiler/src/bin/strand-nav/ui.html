@@ -407,6 +407,8 @@
   table.sheet td.num, .sheet-line > span.num { text-align: right; font-variant-numeric: tabular-nums; }
   table.sheet tr.band td { background: #f7faf8; }
   .sheet-line > span.sel, table.sheet td.sel { box-shadow: inset 0 0 0 2px #1f6d42; background: #e5f6eb !important; }
+  .chart-fig { margin: 8px 0; overflow: auto; }
+  .chart-fig svg { max-width: 100%; height: auto; display: block; }
   #problems { padding: 8px 12px; overflow: auto; }
   #problems button { display: block; width: 100%; text-align: left; background: transparent; color: #ffb4b4; border: 0; padding: 4px 0; font-family: Consolas, monospace; font-size: 13px; }
   #problems .ok { color: #8eaa9b; margin: 0; }
@@ -431,10 +433,12 @@
 </head>
 <body>
 <div class="speedbar">
-  <div class="gauge" title="Share of every core used by the last run">
+  <div class="gauge" title="Green is the CPU cores used by the last run. Amber is the GPU.">
     <svg viewBox="0 0 120 68" width="92" height="52" aria-hidden="true">
       <path d="M12 58 A 48 48 0 0 1 108 58" fill="none" stroke="#24362c" stroke-width="8" stroke-linecap="round"/>
       <path id="cpu-arc" d="M12 58 A 48 48 0 0 1 108 58" fill="none" stroke="#3dbe78" stroke-width="8" stroke-linecap="round" stroke-dasharray="150.8" stroke-dashoffset="150.8"/>
+      <path id="gpu-track" d="M24 58 A 36 36 0 0 1 96 58" fill="none" stroke="#3a3424" stroke-width="6" stroke-linecap="round" hidden/>
+      <path id="gpu-arc" d="M24 58 A 36 36 0 0 1 96 58" fill="none" stroke="#e3b341" stroke-width="6" stroke-linecap="round" stroke-dasharray="113.1" stroke-dashoffset="113.1" hidden/>
     </svg>
     <div class="gauge-read">
       <strong id="cpu-read">0%</strong>
@@ -505,7 +509,7 @@
           <tr><td>Typecheck</td><td>Check</td><td class="mono">strandc file.strand --check</td></tr>
           <tr><td>Compile</td><td>Build</td><td class="mono">strandc file.strand -o file.exe</td></tr>
           <tr><td>Run</td><td>Run</td><td class="mono">a .strand program, or the open source file</td></tr>
-          <tr><td>Last run</td><td>the gauge at the top</td><td class="mono">100% means every core, for that program only</td></tr>
+          <tr><td>Last run</td><td>the gauge at the top</td><td class="mono">green is the CPU cores, amber is the GPU</td></tr>
           <tr><td>Read generated C</td><td>Emit C, or the C tab</td><td class="mono">strandc file.strand --emit-c file.c</td></tr>
           <tr><td>Read generated CUDA</td><td>CUDA tab</td><td class="mono">the .cu file beside the C</td></tr>
           <tr><td>CPU and GPU together</td><td><code>parallel for</code></td><td class="mono">the loop uses both when nvcc is installed</td></tr>
@@ -559,7 +563,7 @@ strand-nav</pre>
           <tr><td>Check</td><td>Parse and typecheck. Nothing is linked. A racy parallel for is an error.</td></tr>
           <tr><td>Emit C</td><td>Write the C file, and a .cu file when the program has a gpu function. Do not link.</td></tr>
           <tr><td>Build</td><td>Write those files and link them with the runtime into a native executable.</td></tr>
-          <tr><td>Run</td><td>Build, then run the executable in the project folder. Output stops after 20 seconds. The gauge is that program's share of every core. 100% means all of them were busy for the whole run.</td></tr>
+          <tr><td>Run</td><td>Build, then run the executable in the project folder. Output stops after 20 seconds. The green arc is that program's share of the CPU cores. The amber arc is the GPU. The number is the larger of the two.</td></tr>
           <tr><td>CPU and GPU</td><td>parallel for splits its iterations. The GPU runs the larger share and the CPU cores run the rest, at the same time. With no nvcc, the whole range stays on the thread pool.</td></tr>
           <tr><td>extern</td><td>Declare a C function. The same C compiler that links Strand links that function too.</td></tr>
         </tbody>
@@ -651,7 +655,9 @@ quantile corr counts describe drop_na fill rename head tail top bottom join left
 round_col abs_col select_ne between pivot melt transpose dummies bin qcut replace lower_col upper_col trim_col select_has select_starts
 select_ends select_in shift diff pct fill_down fill_up coalesce nunique names mode prod sem mad skew kurtosis cov log_col log10_col exp_col
 sqrt_col pow_col zscore minmax percent_rank dense_rank row_number ntile rolling_mean rolling_sum cumprod cummin cummax sample corr_matrix
-outliers group_nunique csv tsv json ini parse
+outliers group_nunique linreg logistic predict resid mae rmse mape errors histogram crosstab ewma acf kmeans mark chart
+apply_line profile date_col group_linreg group_corr mlinreg replace_part
+csv tsv json ini parse
 len slice find contains starts ends lower upper trim replace_all lines split`.split(/\s+/);
 const MODULES = {
   file: ["open", "read", "write", "close"],
@@ -669,26 +675,60 @@ function esc(text) {
   return text.replace(/&/g, "&amp;").replace(/</g, "&lt;").replace(/>/g, "&gt;");
 }
 
+function formatPct(pct) {
+  if (!(pct > 0)) return "0";
+  if (pct < 0.1) return "<0.1";
+  if (pct >= 10) return String(Math.round(pct));
+  return String(Math.round(pct * 10) / 10);
+}
+
 function runUsage(info) {
-  const cores = Math.max(1, Number(info && info.cores) || 1);
+  const cpuCores = Math.max(1, Number(info && (info.cpuCores || info.cores)) || 1);
+  const gpuCores = Math.max(0, Number(info && info.gpuCores) || 0);
   const cpuUs = Number(info && info.cpuUs) || 0;
   const lifeUs = Number(info && info.lifeUs) > 0 ? Number(info.lifeUs) : (Number(info && info.run) || 0) * 1000;
-  const busy = lifeUs <= 0 ? 0 : cpuUs / lifeUs;
-  const pct = Math.max(0, Math.min(100, (busy / cores) * 100));
-  return { cores, busy, pct };
+  const gpuUs = Number(info && info.gpuUs) || 0;
+  const cpuBusy = lifeUs > 0 ? cpuUs / lifeUs : 0;
+  const gpuBusy = lifeUs > 0 && gpuCores > 0 ? Math.min(gpuCores, gpuCores * (gpuUs / lifeUs)) : 0;
+  const cpuPct = Math.max(0, Math.min(100, (cpuBusy / cpuCores) * 100));
+  const gpuPct = gpuCores > 0 && lifeUs > 0 ? Math.max(0, Math.min(100, (gpuUs / lifeUs) * 100)) : 0;
+  const headlineGpu = gpuPct > cpuPct;
+  return { cpuCores, gpuCores, cpuBusy, gpuBusy, cpuPct, gpuPct, pct: headlineGpu ? gpuPct : cpuPct, headlineGpu };
+}
+
+function setArc(id, pct, length) {
+  const arc = document.getElementById(id);
+  if (!arc) return;
+  const clamped = Math.max(0, Math.min(100, pct));
+  arc.style.strokeDashoffset = String(length * (1 - clamped / 100));
+}
+
+function showGpuArc(show) {
+  const track = document.getElementById("gpu-track");
+  const arc = document.getElementById("gpu-arc");
+  if (track) track.hidden = !show;
+  if (arc) arc.hidden = !show;
 }
 
 function showProgramCpu(info) {
   if (!info || !Number.isFinite(info.run) || info.run < 0) return;
   const usage = runUsage(info);
-  const shown = usage.pct >= 10 ? String(Math.round(usage.pct)) : String(Math.round(usage.pct * 10) / 10);
-  const arc = document.getElementById("cpu-arc");
-  const length = 150.8;
-  if (arc) arc.style.strokeDashoffset = String(length * (1 - usage.pct / 100));
+  setArc("cpu-arc", usage.cpuPct, 150.8);
+  if (usage.gpuCores > 0) {
+    showGpuArc(true);
+    setArc("gpu-arc", usage.gpuPct, 113.1);
+  }
   const read = document.getElementById("cpu-read");
-  if (read) read.textContent = shown + "%";
+  if (read) read.textContent = formatPct(usage.pct) + "%";
   const label = document.getElementById("cpu-cores");
-  if (label) label.textContent = "of " + usage.cores + " cores";
+  if (!label) return;
+  if (usage.gpuCores > 0) {
+    label.textContent = usage.headlineGpu
+      ? "GPU of " + usage.gpuCores + " cores · CPU " + formatPct(usage.cpuPct) + "%"
+      : "of " + usage.cpuCores + " CPU cores · GPU " + formatPct(usage.gpuPct) + "%";
+  } else {
+    label.textContent = "of " + usage.cpuCores + " cores";
+  }
 }
 
 function showRunStats(info) {
@@ -697,10 +737,14 @@ function showRunStats(info) {
   const parts = [];
   if (info && Number.isFinite(info.run) && Number.isFinite(info.cpuUs)) {
     const usage = runUsage(info);
-    const busy = usage.busy >= 10 ? String(Math.round(usage.busy)) : String(Math.round(usage.busy * 10) / 10);
-    const pct = usage.pct >= 10 ? String(Math.round(usage.pct)) : String(Math.round(usage.pct * 10) / 10);
-    parts.push(pct + "% of " + usage.cores + " cores");
-    parts.push(busy + " cores busy");
+    parts.push(formatPct(usage.cpuPct) + "% of " + usage.cpuCores + " CPU cores");
+    const cpuShown = usage.cpuBusy >= 10 ? String(Math.round(usage.cpuBusy)) : String(Math.round(usage.cpuBusy * 10) / 10);
+    parts.push(cpuShown + " CPU busy");
+    if (usage.gpuCores > 0) {
+      parts.push("GPU " + formatPct(usage.gpuPct) + "%");
+      const gpuShown = usage.gpuBusy >= 10 ? String(Math.round(usage.gpuBusy)) : String(Math.round(usage.gpuBusy * 10) / 10);
+      parts.push(gpuShown + " GPU cores busy");
+    }
   }
   if (info && Number.isFinite(info.build)) parts.push("build " + info.build + " ms");
   if (info && Number.isFinite(info.run)) parts.push("run " + info.run + " ms");
@@ -1245,6 +1289,66 @@ function helpFor(name, kind, src, owner) {
   } else if (name === "sample") {
     sig = "sheet.sample(n, seed)";
     ways = [way("n data rows, in their original order. seed picks which rows.", "print(sheet.sample(3, 1))")];
+  } else if (name === "apply_line") {
+    sig = "sheet.apply_line(intercept, slope, x, into)";
+    ways = [way("Writes intercept + slope * x. It does not fit the table again.", "sheet.apply_line(0, 2, 'x', 'y')")];
+  } else if (name === "profile") {
+    sig = "sheet.profile()";
+    ways = [way("One row per column: empty cells, numeric cells, and distinct text.", "print(sheet.profile())")];
+  } else if (name === "date_col") {
+    sig = "sheet.date_col(column, into)";
+    ways = [way("Days since 1970-01-01. A cell that is not a date stays empty.", "sheet.date_col('when', 'day')")];
+  } else if (name === "group_linreg" || name === "group_corr") {
+    sig = "sheet." + name + "(key, x, y)";
+    ways = [way(name === "group_linreg" ? "A line for each key: n, intercept, slope, and r2." : "A correlation for each key.", "print(sheet." + name + "('city', 'x', 'y'))")];
+  } else if (name === "mlinreg") {
+    sig = "sheet.mlinreg(y, x1, x2)";
+    ways = [way("A line with an intercept and one slope per x column, up to four.", "print(sheet.mlinreg('y', 'x1', 'x2'))")];
+  } else if (name === "replace_part") {
+    sig = "sheet.replace_part(column, find, repl)";
+    ways = [way("Replaces every copy of find inside each data cell.", "sheet.replace_part('name', 'll', 'LL')")];
+  } else if (name === "linreg" || name === "logistic") {
+    sig = "sheet." + name + "(x, y)";
+    ways = [
+      way(name === "linreg" ? "A table of n, intercept, slope, r2, and rmse." : "A table of n, intercept, slope, and accuracy. y is 0 or 1.", "print(sheet." + name + "('x', 'y'))"),
+      way("Either column can be a number.", "print(sheet." + name + "(0, 1))")
+    ];
+  } else if (name === "predict" || name === "resid") {
+    sig = "sheet." + name + "(x, y, into)";
+    ways = [
+      way(name === "predict" ? "Writes the fitted line into a new column." : "Writes y minus the fitted line.", "sheet." + name + "('x', 'y', 'hat')"),
+      way("The columns can be numbers.", "sheet." + name + "(0, 1, 'hat')")
+    ];
+  } else if (name === "mae" || name === "rmse" || name === "mape" || name === "errors") {
+    sig = "sheet." + name + "(actual, pred)";
+    ways = [
+      way(name === "errors" ? "A table of n, mae, rmse, and mape." : "A number. The first column is the actual value.", "print(sheet." + name + "('y', 'hat'))"),
+      way("mape skips rows whose actual value is 0.", "print(sheet.mape('y', 'hat'))")
+    ];
+  } else if (name === "histogram") {
+    sig = "sheet.histogram(column, bins)";
+    ways = [way("A table of bin, low, high, and n. Bins is from 1 to 48.", "print(sheet.histogram('score', 8))")];
+  } else if (name === "crosstab") {
+    sig = "sheet.crosstab(a, b)";
+    ways = [way("One row per pair, with n.", "print(sheet.crosstab('city', 'team'))")];
+  } else if (name === "ewma") {
+    sig = "sheet.ewma(column, alpha, into)";
+    ways = [way("alpha is from 0 to 1. 1 keeps the value itself.", "sheet.ewma('score', 0.3, 'smooth')")];
+  } else if (name === "acf") {
+    sig = "sheet.acf(column, lag)";
+    ways = [way("The correlation of the column with itself, shifted by lag.", "print(sheet.acf('score', 1))")];
+  } else if (name === "kmeans") {
+    sig = "sheet.kmeans(column, k, into)";
+    ways = [way("Writes a cluster number from 0. k is from 1 to 16.", "sheet.kmeans('score', 2, 'group')")];
+  } else if (name === "mark") {
+    sig = "sheet.mark(frac, seed, into)";
+    ways = [way("Writes 1 on about frac of the data rows, and 0 on the rest. seed keeps the same rows.", "sheet.mark(0.8, 1, 'train')")];
+  } else if (name === "chart") {
+    sig = "sheet.chart(kind, column)";
+    ways = [
+      way("bar, line, or hist from one column. The IDE draws the picture. A command prints the SVG.", "print(sheet.chart('line', 'score'))"),
+      way("scatter, fit, or line from two columns. fit draws the regression line.", "print(sheet.chart('fit', 'x', 'y'))")
+    ];
   } else if (name === "names" || name === "corr_matrix" || name === "transpose") {
     sig = "sheet." + name + "()";
     ways = [way(name === "names" ? "A one-column table of the names in row 0." : name === "corr_matrix" ? "The correlation of every numeric column." : "Rows become columns.", "print(sheet." + name + "())")];
@@ -1863,6 +1967,28 @@ function mountSheet(rows) {
   return block;
 }
 
+function chartParts(text) {
+  const parts = [];
+  let rest = text;
+  while (rest.length) {
+    const start = rest.indexOf("<svg");
+    const end = start < 0 ? -1 : rest.indexOf("</svg>", start);
+    if (start < 0 || end < 0) {
+      parts.push({ kind: "text", text: rest });
+      break;
+    }
+    const svg = rest.slice(start, end + 6);
+    if (/<script|foreignObject|\son[a-z]+\s*=/i.test(svg)) {
+      parts.push({ kind: "text", text: rest });
+      break;
+    }
+    if (start > 0) parts.push({ kind: "text", text: rest.slice(0, start) });
+    parts.push({ kind: "svg", svg });
+    rest = rest.slice(end + 6);
+  }
+  return parts;
+}
+
 function showIn(el, text, textClass) {
   if (!text || !text.trim()) {
     el.replaceChildren();
@@ -1874,10 +2000,19 @@ function showIn(el, text, textClass) {
   for (const block of blocks) {
     if (block.kind === "text") {
       if (!block.text.trim() && sheets.length) continue;
-      const pre = document.createElement("pre");
-      pre.className = textClass;
-      pre.textContent = block.text;
-      el.append(pre);
+      for (const part of chartParts(block.text)) {
+        if (part.kind === "svg") {
+          const fig = document.createElement("div");
+          fig.className = "chart-fig";
+          fig.innerHTML = part.svg;
+          el.append(fig);
+        } else if (part.text.trim()) {
+          const pre = document.createElement("pre");
+          pre.className = textClass;
+          pre.textContent = part.text;
+          el.append(pre);
+        }
+      }
     } else {
       el.append(mountSheet(block.rows));
     }
@@ -2415,7 +2550,7 @@ async function runNotebook(through) {
     }
   }
   document.getElementById("activity").textContent = data.timed_out ? "Timed out" : data.ok ? "Ran" : "Failed";
-  showRunStats({ run: Number(data.ms), cpuUs: Number(data.cpu_us), lifeUs: Number(data.life_us), cores: Number(data.cores), code: data.code, timedOut: !!data.timed_out });
+  showRunStats({ run: Number(data.ms), cpuUs: Number(data.cpu_us), lifeUs: Number(data.life_us), cores: Number(data.cpu_cores || data.cores), cpuCores: Number(data.cpu_cores || data.cores), gpuCores: Number(data.gpu_cores) || 0, gpuUs: Number(data.gpu_us) || 0, code: data.code, timedOut: !!data.timed_out });
 }
 
 async function check() {
@@ -2512,7 +2647,7 @@ async function run() {
     showOutput(text);
     selectTab("output");
     document.getElementById("activity").textContent = data.timed_out ? "Timed out" : `Exited ${data.code}`;
-    showRunStats({ run: Number(data.ms), cpuUs: Number(data.cpu_us), lifeUs: Number(data.life_us), cores: Number(data.cores), code: data.code, timedOut: !!data.timed_out });
+    showRunStats({ run: Number(data.ms), cpuUs: Number(data.cpu_us), lifeUs: Number(data.life_us), cores: Number(data.cpu_cores || data.cores), cpuCores: Number(data.cpu_cores || data.cores), gpuCores: Number(data.gpu_cores) || 0, gpuUs: Number(data.gpu_us) || 0, code: data.code, timedOut: !!data.timed_out });
     return;
   }
   const built = await build(true, true);
@@ -2535,7 +2670,7 @@ async function run() {
   text += `\nexited ${data.code}`;
   showOutput(text);
   document.getElementById("activity").textContent = data.timed_out ? "Timed out" : `Exited ${data.code}`;
-  showRunStats({ build: Number(built.ms), run: Number(data.ms), cpuUs: Number(data.cpu_us), lifeUs: Number(data.life_us), cores: Number(data.cores), code: data.code, timedOut: !!data.timed_out });
+  showRunStats({ build: Number(built.ms), run: Number(data.ms), cpuUs: Number(data.cpu_us), lifeUs: Number(data.life_us), cores: Number(data.cpu_cores || data.cores), cpuCores: Number(data.cpu_cores || data.cores), gpuCores: Number(data.gpu_cores) || 0, gpuUs: Number(data.gpu_us) || 0, code: data.code, timedOut: !!data.timed_out });
 }
 
 async function quickExample(example) {
@@ -2767,6 +2902,13 @@ window.addEventListener("beforeunload", (event) => {
 
 async function boot() {
   state.status = await api("/api/status");
+  const machine = await api("/api/cores");
+  const cores = document.getElementById("cpu-cores");
+  if (cores && machine && machine.cores) {
+    const gpu = Number(machine.gpu) || 0;
+    cores.textContent = gpu > 0 ? "of " + machine.cpu + " CPU cores" : "of " + machine.cores + " cores";
+    if (gpu > 0) showGpuArc(true);
+  }
   showDeviceNote();
   const examples = await api("/api/examples");
   state.examples = Array.isArray(examples) ? examples : [];

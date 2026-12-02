@@ -48,13 +48,13 @@ Function names are blue, keywords are green, and types are gold. Ctrl+Space comp
 
 Clicking a file loads its text and does not run it. Check typechecks a `.strand` buffer. Emit C writes the generated C and CUDA without linking. Build links a native binary. Run builds and executes a `.strand` program, or executes the other source file that is open, with no extra arguments. When the program does not call `print`, Run shows the value named on the last line, so `df = open_file(r'C:\Users\ada\book.xlsx')` opens as a spreadsheet. Check, Emit C, and Build leave that other file alone. A generated `.c` or `.cu` beside a `.strand` program stays out of the file list, and so do CSV, xlsx, and images. A new name with no dot becomes `.strand`. Stdout is the output panel. `print` is what writes a value there. The same five actions exist on the command line through `strandc`.
 
-A `.snb` file is a Strand notebook, not a `.strand` program. A line that is `%%` starts a code cell, and `%% md` starts a note. Running a cell runs that cell together with the cells that already have a check. A cell you have not run is left out, so a later cell can be a test that does not execute the cells in between. Restart clears every check and every cell display, and the next run uses only the cells you run after that. Hide removes the display under a cell and leaves its check. Show puts that same display back without running the cell. An assignment stores a value and shows nothing under the cell. The last expression is what the cell shows: a cell that is `df` shows the table stored by a cell that has already run, and a cell that is `df['name']` shows that column. `print` in the same cell still writes, and the expression on the last line is shown as well. A table is a scrollable sheet there: letters across the top, row numbers down the side, and the cells scroll inside the grid. The Output tab shows the same sheet. While that cell runs, a spinner sits to the left of its cell number, and a green check replaces it when the run succeeds. The toolbar Run button runs every code cell. `examples/notes.snb` stores a small table, then shows it by naming the table. A notebook compiles on the CPU, so a `parallel for` in a cell stays on the thread pool.
+A `.snb` file is a Strand notebook, not a `.strand` program. A line that is `%%` starts a code cell, and `%% md` starts a note. Running a cell runs that cell together with the cells that already have a check. A cell you have not run is left out, so a later cell can be a test that does not execute the cells in between. Restart clears every check and every cell display, and the next run uses only the cells you run after that. Hide removes the display under a cell and leaves its check. Show puts that same display back without running the cell. An assignment stores a value and shows nothing under the cell. The last expression is what the cell shows: a cell that is `df` shows the table stored by a cell that has already run, and a cell that is `df['name']` shows that column. `print` in the same cell still writes, and the expression on the last line is shown as well. A table is a scrollable sheet there: letters across the top, row numbers down the side, and the cells scroll inside the grid. The Output tab shows the same sheet. While that cell runs, a spinner sits to the left of its cell number, and a green check replaces it when the run succeeds. The toolbar Run button runs every code cell. `examples/notes.snb` stores a small table, then shows it by naming the table. A notebook uses `nvcc` when it is installed, and the CPU thread pool when it is not.
 
 ## Last run
 
 The gauge at the top of the navigator is the program that just finished. It counts that process only.
 
-100% means every core was busy for the whole run. One busy core on a 20-core machine is 5%. The line beside the gauge is the same run: the percent of all cores, how many cores that CPU time adds up to, the build time when the run compiled, the wall time, the CPU time, and the exit code. CPU time is the sum across cores, so it grows when more than one core worked. A program that finishes in a few milliseconds can sit near 0%, because the operating system records CPU time in steps of about 16 ms. The same gauge is used for a `.strand` file and a notebook.
+The green arc is that process's share of the CPU cores. 100% means every CPU core was busy for the whole run. One busy core on a 20-core machine is 5%. When a GPU is present, the amber arc is how much of the run its kernels occupied, and 100% there means the GPU was busy the whole run. The number on the gauge is the larger of those two, and the line under it names the other. The line beside the gauge repeats both percents, how many CPU cores that time adds up to, the GPU cores busy, the build time when the run compiled, the wall time, the CPU time, and the exit code. CPU time is the sum across cores, so it grows when more than one core worked. A program that finishes in a few milliseconds can sit near 0%, because the operating system records CPU time in steps of about 16 ms. The same gauge is used for a `.strand` file and a notebook.
 
 ## Program shape
 
@@ -264,15 +264,16 @@ An assignment stores a table and shows nothing in a notebook. The last expressio
 
 A notebook run is a new program. A checked `open_file` cell reads the file again. Leave that cell checked and run the later cells, and the table is built once for that run. Restart drops the checks when an earlier cell should stay out.
 
-These calls split across cores once a column has 256 rows or more:
+These calls split across the CPU cores once a column has 256 rows or more. When `nvcc` is installed, a numeric filter or a numeric update of 1024 data rows or more also uses the GPU's CUDA cores. The split follows the core counts: the CPU keeps a share proportional to its cores, and the GPU takes the share proportional to its CUDA cores.
 
-- Filters: `select_eq`, `select_ne`, `select_num`, `between`, `select_has`, `select_starts`, `select_ends`, `drop_na`.
-- Text columns: `lower_col`, `upper_col`, `trim_col`.
-- Numeric updates: `scale_col`, `add_col_num`, `abs_col`, `log_col`, `log10_col`, `exp_col`, `sqrt_col`, `pow_col`, `clip`, `round_col`.
+- Filters on the CPU cores: `select_eq`, `select_ne`, `select_has`, `select_starts`, `select_ends`, `drop_na`.
+- Numeric filters that also use the GPU cores: `select_num`, `between`.
+- Text columns, on the CPU cores: `lower_col`, `upper_col`, `trim_col`.
+- Numeric updates that also use the GPU cores: `scale_col`, `add_col_num`, `abs_col`, `log_col`, `log10_col`, `exp_col`, `sqrt_col`, `pow_col`, `clip`, `round_col`.
 
-`select_in`, sums, means, correlation, groups, joins, sort, pivot, and the other shape calls stay on one thread, so a sum prints the same digits as a serial scan. Opening the file, including an xlsx, stays on one thread.
+`select_in`, sums, means, correlation, groups, joins, sort, pivot, fits, charts, and the other shape calls stay on one thread, so a sum prints the same digits as a serial scan. Opening the file, including an xlsx, stays on one thread.
 
-A `parallel for` is the call for a numeric array from `data.float` or `data.int`. It uses the pool once the range has 8192 iterations. In a `.strand` file it also uses the GPU when `nvcc` is installed. A notebook stays on the CPU thread pool. Read a file or a query first, then scan. The Systems tab is the full rule for that loop.
+A `parallel for` is the call for a numeric array from `data.float` or `data.int`. It uses the pool once the range has 8192 iterations. When `nvcc` is installed, a `.strand` file and a notebook both split that range across the CPU cores and the CUDA cores and run the two sides together. When `nvcc` is not installed, the same loop stays on the CPU thread pool. Read a file or a query first, then scan. The Systems tab is the full rule for that loop. The green arc is the CPU cores and the amber arc is the GPU. The number is the larger of the two.
 
 ## Data work
 
@@ -280,7 +281,7 @@ These are the jobs the language can carry. Copy the example named with each one.
 
 ### Analytics
 
-Start from one table. `describe`, `counts`, `corr`, and `corr_matrix` summarize it. `group_sum`, `group_mean`, and `pivot` are the grouped numbers. `rank`, `zscore`, `minmax`, `bin`, `qcut`, `rolling_mean`, and `outliers` score a column. `examples/science.strand` and `examples/frame.strand` run those calls. A chart or a fitted model is a Python file you already wrote: `write_csv` the table, then `run_py`.
+Start from one table. `describe`, `counts`, `corr`, and `corr_matrix` summarize it. `group_sum`, `group_mean`, and `pivot` are the grouped numbers. `rank`, `zscore`, `minmax`, `bin`, `qcut`, `rolling_mean`, and `outliers` score a column. `examples/science.strand` and `examples/frame.strand` run those calls. A fit, a score, and a chart are in Models. `examples/model.strand` runs them.
 
 ### A file job
 
@@ -292,7 +293,40 @@ Open once into a variable. Filter, rename, and fill on that variable. `join` whe
 
 ### A long numeric scan
 
-A scan of a numeric array belongs in `data.float` and `parallel for` on the Systems tab. The IDE stops a run at 20 seconds, so a longer job is the built executable from the command line.
+A scan of a numeric array belongs in `data.float` and `parallel for` on the Systems tab. The IDE stops a run at 20 seconds. A project can set `"timeout"` in `project.json`, in seconds, from 1 to 3600. A longer job is the built executable from the command line. The gauge shows the machine's core count before the first run.
+
+## Models
+
+These calls fit a column, score that fit, and draw it. A column argument is a name or a number. `examples/model.strand` fits a straight line and draws it.
+
+| Call | Result |
+| --- | --- |
+| `sheet.linreg(x, y)` | A table of `n`, `intercept`, `slope`, `r2`, and `rmse`. |
+| `sheet.logistic(x, y)` | A table of `n`, `intercept`, `slope`, and `accuracy`. A y of 0.5 or more counts as 1. |
+| `sheet.predict(x, y, into)` | Writes the fitted line into that column. |
+| `sheet.resid(x, y, into)` | Writes y minus the fitted line. |
+| `sheet.mae(actual, pred)` | The mean absolute error. |
+| `sheet.rmse(actual, pred)` | The root mean squared error. |
+| `sheet.mape(actual, pred)` | The mean absolute percent error. A row whose actual value is 0 is skipped. |
+| `sheet.errors(actual, pred)` | A table of `n`, `mae`, `rmse`, and `mape`. |
+| `sheet.histogram(column, bins)` | A table of `bin`, `low`, `high`, and `n`. `bins` is from 1 to 48. |
+| `sheet.crosstab(a, b)` | One row per pair of values, with `n`. At most 256 pairs. |
+| `sheet.ewma(column, alpha, into)` | The exponential moving average. `alpha` is from 0 to 1. |
+| `sheet.acf(column, lag)` | The correlation of the column with itself, shifted by `lag`. |
+| `sheet.kmeans(column, k, into)` | A cluster number from 0. `k` is from 1 to 16. |
+| `sheet.mark(frac, seed, into)` | Writes 1 on about `frac` of the data rows, and 0 on the rest. The same seed keeps the same rows. |
+| `sheet.chart(kind, column)` | SVG text. `kind` is `bar`, `line`, or `hist`. A numeric chart labels the smallest value, the largest value, and the peak count. |
+| `sheet.chart(kind, x, y)` | SVG text. `kind` is `scatter`, `fit`, or `line`. `fit` draws the regression line. |
+| `sheet.chart('bins', low, n)` | Draws a histogram table. `low` is the bar label and `n` is the height, up to 24 bars. |
+| `sheet.apply_line(intercept, slope, x, into)` | Writes that saved line. It does not fit this table again. |
+| `sheet.profile()` | One row per column: `column`, `empty`, `numeric`, and `distinct`. |
+| `sheet.date_col(column, into)` | Days since 1970-01-01 for `YYYY-MM-DD` or `YYYY/MM/DD`. A cell that is not a date stays empty. |
+| `sheet.group_linreg(key, x, y)` | One line per key: `n`, `intercept`, `slope`, and `r2`. At most 128 keys. |
+| `sheet.group_corr(key, x, y)` | One correlation per key. |
+| `sheet.mlinreg(y, x1, x2)` | An intercept and one slope per x column, up to four. The result is `n`, `intercept`, `b1`, `b2`, and `r2`. |
+| `sheet.replace_part(column, find, repl)` | Replaces every copy of `find` inside each data cell. An empty `find` changes nothing. |
+
+In the IDE and in a notebook, that SVG is drawn. On the command line it prints as the SVG text. `bar` of a numeric column is a histogram. `bar` of a text column is the counts of the values. `predict` fits the table it is called on. `apply_line` uses a slope you already have.
 
 ## Cells
 
@@ -325,8 +359,10 @@ These return a new table. The table you called them on stays as it was. A filter
 | `sheet.head(n)` `sheet.tail(n)` | The header and that many data rows, from the start or the end. |
 | `sheet.top(column, n)` `sheet.bottom(column, n)` | The data rows with the largest or smallest numbers in that column. |
 | `sheet.sample(n, seed)` | `n` data rows, in their original order. `seed` picks which rows. |
-| `sheet.sort(column)` | A new order. Row 0 stays the header. |
+| `sheet.sort(column)` | A new order. Row 0 stays the header. Equal keys keep the earlier row. |
+| `sheet.sort(column, column2)` | The second column breaks a tie in the first. |
 | `sheet.sort_num(column)` | The same, with the smaller numbers first. |
+| `sheet.sort_num(column, column2)` | The second column is numeric as well. |
 | `sheet.unique(column)` | The first data row for each value in that column. |
 | `sheet.select_eq(column, text)` | Data rows whose cell equals that text. |
 | `sheet.select_ne(column, text)` | Data rows whose cell does not equal that text. |
@@ -408,6 +444,7 @@ These write into the table you already have. The header text stays. A cell that 
 | `sheet.fill(column, text)` | Writes that text into the empty data cells. |
 | `sheet.rename(old, new)` | Changes a name in row 0. |
 | `sheet.replace(column, find, repl)` | Exact replacement in the data rows. |
+| `sheet.replace_part(column, find, repl)` | Replaces a piece of the cell, every time it occurs. |
 | `sheet.lower_col(column)` `sheet.upper_col` `sheet.trim_col` | ASCII case, or the surrounding spaces, in that column. |
 | `sheet.fill_down(column)` `sheet.fill_up(column)` | Copies the nearest text into empty data cells. |
 | `sheet.scale_col(column, factor)` | Multiplies each number. |
@@ -500,7 +537,7 @@ Bytes from `open_bytes` stay raw. `bytes_find(data, needle)` returns an index. `
 
 Every grid is a table: `open_file`, the typed `open_csv`, `open_tsv`, `open_ini`, `open_json`, and `open_xlsx` calls, and every `query_` call. `csv` and `table` are the same module. `sheet[row, col] = text` writes a cell, and a number writes the numeric cell.
 
-`open_ini` is columns `section`, `key`, and `value`, with those names in row 0. `write_ini` fails unless the table still has those three columns, and it skips that name row. `open_zip` and the other archive openers are columns `name` and `size`. `list_folder`, `list_files`, and `list_dirs` are `name` and `kind`. `list_env` is `name` and `value`. `find_files` is `path`. `lines` is `line`. `split` is `part`. `open_json` accepts a top-level array of flat objects, an array of arrays, or an array of values. Nested values stay text. `open_xlsx(path)` is the first sheet. `open_xlsx(path, 'Sheet1')` selects a name, ignoring letter case. A name that is not in the workbook opens the first sheet. Formulas, charts, and styling are dropped. A blank cell prints as `""` on the command line and as an empty cell in the IDE spreadsheet. `write_xlsx` writes the table you edited as one sheet named `Sheet1`.
+`open_ini` is columns `section`, `key`, and `value`, with those names in row 0. `write_ini` fails unless the table still has those three columns, and it skips that name row. `open_zip` and the other archive openers are columns `name` and `size`. `list_folder`, `list_files`, and `list_dirs` are `name` and `kind`. `list_env` is `name` and `value`. `find_files` is `path`. `lines` is `line`. `split` is `part`. `open_json` accepts a top-level array of flat objects, an array of arrays, or an array of values. Nested values stay text. `open_xlsx(path)` is the first sheet. `open_xlsx(path, 'Sheet1')` selects a name, ignoring letter case. A name that is not in the workbook opens the first sheet. The first open of a workbook reads every sheet, and a later open of that same path uses that read. Formulas, charts, and styling are dropped. A blank cell prints as `""` on the command line and as an empty cell in the IDE spreadsheet. `write_xlsx` writes the table you edited as one sheet named `Sheet1`. `write_book(path, a, 'One', b, 'Two')` writes two sheets. `read_rows(path, start, count)` keeps the header and a window of data rows from a csv or tsv. `start` is the first data row, counting from 0. An xlsx is still the whole sheet. `failed(sheet)` is true when that table is the one-column `error` result from a query. `assert(cond)` stops the program when `cond` is 0. `assert(cond, 'message')` writes that message.
 
 `open_docx` is the paragraph text. `write_docx` stores new text and does not keep styles or images. `open_pdf` extracts text from simple content streams. It does not render a page or read a scan. `write_pdf` writes that text as a plain one-font PDF. `list_zip` is a snapshot of `name` and `size`. `open_zip_text(path, name)`, `extract_zip(path, folder)`, and `add_zip(path, name, text)` read or change the archive.
 
@@ -656,7 +693,7 @@ parallel for i in range(n) reduce sum:
   sum += a[i] * b[i]
 ```
 
-`parallel for` is the ordinary way to use every processor. When `nvcc` is installed, the GPU takes the larger share of the iterations and the CPU cores take the rest, at the same time. The loop body is the work. There is no `gpu` function to write. When `nvcc` is missing, or the body uses `atomic` or calls another function, the whole range stays on the thread pool. A notebook always compiles on the CPU, so the loop stays on that pool there too. The pool is persistent. If a parallel loop is already running on the pool, the new loop uses a private team of threads so the two cannot deadlock. Ranges smaller than 8192 iterations run on the calling thread when the GPU is not used. Table filters and column updates use a smaller split, 256 rows, and they are listed under Data, Cores. The gauge in the navigator is that program's share of every core: 100% means all of them were busy for the whole run.
+`parallel for` is the ordinary way to use every processor. When `nvcc` is installed, a program and a notebook split the iteration count by the CPU core count plus the GPU's CUDA core count, and the two sides run at the same time. The loop body is the work. There is no `gpu` function to write. When `nvcc` is missing, or the body uses `atomic` or calls another function, the whole range stays on the thread pool. The pool is persistent. If a parallel loop is already running on the pool, the new loop uses a private team of threads so the two cannot deadlock. Ranges smaller than 8192 iterations run on the calling thread when the GPU is not used. Numeric filters and numeric column updates of 1024 data rows or more use the same CUDA cores. Text filters, files, joins, and fits stay on the CPU. The green arc is that program's share of the CPU cores, and the amber arc is the share of the run the GPU kernels occupied. The number is the larger of the two.
 
 The compiler accepts a parallel loop only when it can prove the iterations do not race. Otherwise it is a compile error.
 

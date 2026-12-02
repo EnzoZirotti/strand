@@ -947,7 +947,53 @@ static int sheet_name_eq(const char *name, const char *wanted) {
     return *name == 0 && *wanted == 0;
 }
 
+typedef struct {
+    char *path;
+    int64_t mtime;
+    char **names;
+    char **csv;
+    int64_t n;
+} XlsxCache;
+
+static XlsxCache xlsx_cache;
+
+static void xlsx_cache_clear(void) {
+    free(xlsx_cache.path);
+    for (int64_t i = 0; i < xlsx_cache.n; i++) {
+        strand_data_free(xlsx_cache.names[i]);
+        strand_data_free(xlsx_cache.csv[i]);
+    }
+    free(xlsx_cache.names);
+    free(xlsx_cache.csv);
+    memset(&xlsx_cache, 0, sizeof(xlsx_cache));
+}
+
+static void *xlsx_from_cache(const char *path, const char *sheet) {
+    if (!path || !xlsx_cache.path || strcmp(xlsx_cache.path, path) != 0 || xlsx_cache.n <= 0) {
+        return NULL;
+    }
+    int64_t mtime = strand_file_modified(path);
+    if (mtime >= 0 && mtime != xlsx_cache.mtime) {
+        return NULL;
+    }
+    int64_t pick = 0;
+    if (sheet && sheet[0]) {
+        for (int64_t i = 0; i < xlsx_cache.n; i++) {
+            if (sheet_name_eq(xlsx_cache.names[i], sheet)) {
+                pick = i;
+                break;
+            }
+        }
+    }
+    const char *text = xlsx_cache.csv[pick] ? xlsx_cache.csv[pick] : "";
+    return strand_table_parse(text, (int64_t)strlen(text), ',');
+}
+
 void *strand_open_xlsx(const char *path, const char *sheet) {
+    void *cached = xlsx_from_cache(path, sheet);
+    if (cached) {
+        return cached;
+    }
     Zip *zip = zip_read(path);
     if (!zip) {
         return NULL;
@@ -960,12 +1006,12 @@ void *strand_open_xlsx(const char *path, const char *sheet) {
         zip_free(zip);
         return NULL;
     }
+    enum { MAX_SHEETS = 16 };
+    char *names[MAX_SHEETS];
+    char *rids[MAX_SHEETS];
+    int64_t nsheets = 0;
     const char *p = book;
-    char *chosen = NULL;
-    char *rid = NULL;
-    char *first_name = NULL;
-    char *first_rid = NULL;
-    while ((p = strstr(p, "<sheet ")) != NULL) {
+    while ((p = strstr(p, "<sheet ")) != NULL && nsheets < MAX_SHEETS) {
         const char *end = strchr(p, '>');
         if (!end) {
             break;
@@ -973,39 +1019,35 @@ void *strand_open_xlsx(const char *path, const char *sheet) {
         char *tag = text_new(p, (int64_t)(end - p));
         char *name = attr_get(tag, "name");
         char *id = attr_get(tag, "r:id");
-        if (!first_rid && id) {
-            first_name = name ? text_new(name, (int64_t)strlen(name)) : NULL;
-            first_rid = text_new(id, (int64_t)strlen(id));
-        }
-        int take = !chosen && (!sheet || sheet[0] == 0 || sheet_name_eq(name, sheet));
-        if (take) {
-            chosen = name;
-            rid = id;
-            name = NULL;
-            id = NULL;
+        if (id) {
+            names[nsheets] = name ? text_new(name, (int64_t)strlen(name)) : text_new("", 0);
+            rids[nsheets] = text_new(id, (int64_t)strlen(id));
+            nsheets++;
         }
         strand_data_free(tag);
         strand_data_free(name);
         strand_data_free(id);
-        if (chosen && sheet && sheet[0]) {
-            break;
-        }
         p = end;
     }
-    if (!rid && first_rid) {
-        rid = first_rid;
-        first_rid = NULL;
-        strand_data_free(chosen);
-        chosen = first_name;
-        first_name = NULL;
+    char *shared_xml = zip_text(zip, "xl/sharedStrings.xml");
+    int64_t shared_n = 0;
+    char **shared = shared_strings(shared_xml, &shared_n);
+    xlsx_cache_clear();
+    xlsx_cache.path = (char *)malloc(strlen(path) + 1);
+    if (xlsx_cache.path) {
+        memcpy(xlsx_cache.path, path, strlen(path) + 1);
     }
-    strand_data_free(first_name);
-    strand_data_free(first_rid);
-    char *target = NULL;
-    if (rid) {
+    xlsx_cache.mtime = strand_file_modified(path);
+    xlsx_cache.n = nsheets;
+    xlsx_cache.names = nsheets ? (char **)calloc((size_t)nsheets, sizeof(char *)) : NULL;
+    xlsx_cache.csv = nsheets ? (char **)calloc((size_t)nsheets, sizeof(char *)) : NULL;
+    for (int64_t i = 0; i < nsheets; i++) {
         char pattern[64];
-        snprintf(pattern, sizeof(pattern), "Id=\"%s\"", rid);
+        char target_path[256];
+        target_path[0] = 0;
+        snprintf(pattern, sizeof(pattern), "Id=\"%s\"", rids[i] ? rids[i] : "");
         const char *rel = strstr(rels, pattern);
+        char *target = NULL;
         if (rel) {
             const char *tag = rel;
             while (tag > rels && *tag != '<') tag--;
@@ -1016,34 +1058,29 @@ void *strand_open_xlsx(const char *path, const char *sheet) {
                 strand_data_free(whole);
             }
         }
-    }
-    char sheet_path[256];
-    sheet_path[0] = 0;
-    if (target) {
-        if (strncmp(target, "/xl/", 4) == 0) {
-            snprintf(sheet_path, sizeof(sheet_path), "%s", target + 1);
-        } else if (strncmp(target, "xl/", 3) == 0) {
-            snprintf(sheet_path, sizeof(sheet_path), "%s", target);
-        } else {
-            snprintf(sheet_path, sizeof(sheet_path), "xl/%s", target);
+        if (target) {
+            if (strncmp(target, "/xl/", 4) == 0) snprintf(target_path, sizeof(target_path), "%s", target + 1);
+            else if (strncmp(target, "xl/", 3) == 0) snprintf(target_path, sizeof(target_path), "%s", target);
+            else snprintf(target_path, sizeof(target_path), "xl/%s", target);
         }
+        char *xml = target_path[0] ? zip_text(zip, target_path) : NULL;
+        void *built = xml ? sheet_table(xml, shared, shared_n) : NULL;
+        if (xlsx_cache.names) xlsx_cache.names[i] = names[i];
+        else strand_data_free(names[i]);
+        names[i] = NULL;
+        if (xlsx_cache.csv) xlsx_cache.csv[i] = built ? strand_csv_text(built) : text_new("", 0);
+        strand_csv_free(built);
+        strand_data_free(xml);
+        strand_data_free(target);
+        strand_data_free(rids[i]);
     }
-    char *shared_xml = zip_text(zip, "xl/sharedStrings.xml");
-    int64_t shared_n = 0;
-    char **shared = shared_strings(shared_xml, &shared_n);
-    char *sheet_xml = sheet_path[0] ? zip_text(zip, sheet_path) : NULL;
-    void *table = sheet_xml ? sheet_table(sheet_xml, shared, shared_n) : NULL;
     for (int64_t i = 0; i < shared_n; i++) strand_data_free(shared[i]);
     free(shared);
     strand_data_free(shared_xml);
-    strand_data_free(sheet_xml);
     strand_data_free(book);
     strand_data_free(rels);
-    strand_data_free(chosen);
-    strand_data_free(rid);
-    strand_data_free(target);
     zip_free(zip);
-    return table;
+    return xlsx_from_cache(path, sheet);
 }
 
 static void col_name(int64_t col, char *out) {
@@ -1103,13 +1140,10 @@ static int zip_write(const char *path, Zip *zip) {
     return 1;
 }
 
-int64_t strand_write_xlsx(const char *path, const void *table) {
-    if (!path || !table) {
-        return -1;
-    }
-    int64_t rows = strand_csv_rows(table);
-    int64_t cols = strand_csv_cols(table);
+static char *sheet_xml(const void *table) {
     Buf sheet = {0};
+    int64_t rows = table ? strand_csv_rows(table) : 0;
+    int64_t cols = table ? strand_csv_cols(table) : 0;
     buf_str(&sheet, "<?xml version=\"1.0\" encoding=\"UTF-8\" standalone=\"yes\"?>");
     buf_str(&sheet, "<worksheet xmlns=\"http://schemas.openxmlformats.org/spreadsheetml/2006/main\"><sheetData>");
     for (int64_t r = 0; r < rows; r++) {
@@ -1127,6 +1161,18 @@ int64_t strand_write_xlsx(const char *path, const void *table) {
         buf_str(&sheet, "</row>");
     }
     buf_str(&sheet, "</sheetData></worksheet>");
+    char *owned = sheet.data;
+    sheet.data = NULL;
+    sheet.len = 0;
+    sheet.cap = 0;
+    return owned;
+}
+
+int64_t strand_write_xlsx(const char *path, const void *table) {
+    if (!path || !table) {
+        return -1;
+    }
+    char *sheet = sheet_xml(table);
     Zip zip = {0};
     const char *types = "<?xml version=\"1.0\" encoding=\"UTF-8\" standalone=\"yes\"?>"
                         "<Types xmlns=\"http://schemas.openxmlformats.org/package/2006/content-types\">"
@@ -1148,8 +1194,58 @@ int64_t strand_write_xlsx(const char *path, const void *table) {
                        "</Relationships>";
     int ok = zip_add_item(&zip, "[Content_Types].xml", types) && zip_add_item(&zip, "_rels/.rels", root) &&
              zip_add_item(&zip, "xl/workbook.xml", book) && zip_add_item(&zip, "xl/_rels/workbook.xml.rels", wrel) &&
-             zip_add_item(&zip, "xl/worksheets/sheet1.xml", sheet.data);
-    buf_free(&sheet);
+             zip_add_item(&zip, "xl/worksheets/sheet1.xml", sheet);
+    free(sheet);
+    int64_t status = ok && zip_write(path, &zip) ? 0 : -1;
+    for (int64_t i = 0; i < zip.count; i++) {
+        free(zip.items[i].name);
+        free(zip.items[i].data);
+    }
+    free(zip.items);
+    return status;
+}
+
+int64_t strand_write_xlsx_pair(const char *path, const void *left, const char *left_name, const void *right, const char *right_name) {
+    if (!path || !left || !right) {
+        return -1;
+    }
+    if (!left_name || !left_name[0]) left_name = "Sheet1";
+    if (!right_name || !right_name[0]) right_name = "Sheet2";
+    char *first = sheet_xml(left);
+    char *second = sheet_xml(right);
+    char book[1024];
+    char rels[1024];
+    char types[1024];
+    snprintf(types, sizeof(types),
+             "<?xml version=\"1.0\" encoding=\"UTF-8\" standalone=\"yes\"?>"
+             "<Types xmlns=\"http://schemas.openxmlformats.org/package/2006/content-types\">"
+             "<Default Extension=\"rels\" ContentType=\"application/vnd.openxmlformats-package.relationships+xml\"/>"
+             "<Default Extension=\"xml\" ContentType=\"application/xml\"/>"
+             "<Override PartName=\"/xl/workbook.xml\" ContentType=\"application/vnd.openxmlformats-officedocument.spreadsheetml.sheet.main+xml\"/>"
+             "<Override PartName=\"/xl/worksheets/sheet1.xml\" ContentType=\"application/vnd.openxmlformats-officedocument.spreadsheetml.worksheet+xml\"/>"
+             "<Override PartName=\"/xl/worksheets/sheet2.xml\" ContentType=\"application/vnd.openxmlformats-officedocument.spreadsheetml.worksheet+xml\"/>"
+             "</Types>");
+    snprintf(book, sizeof(book),
+             "<?xml version=\"1.0\" encoding=\"UTF-8\" standalone=\"yes\"?>"
+             "<workbook xmlns=\"http://schemas.openxmlformats.org/spreadsheetml/2006/main\" xmlns:r=\"http://schemas.openxmlformats.org/officeDocument/2006/relationships\">"
+             "<sheets><sheet name=\"%s\" sheetId=\"1\" r:id=\"rId1\"/><sheet name=\"%s\" sheetId=\"2\" r:id=\"rId2\"/></sheets></workbook>",
+             left_name, right_name);
+    snprintf(rels, sizeof(rels),
+             "<?xml version=\"1.0\" encoding=\"UTF-8\" standalone=\"yes\"?>"
+             "<Relationships xmlns=\"http://schemas.openxmlformats.org/package/2006/relationships\">"
+             "<Relationship Id=\"rId1\" Type=\"http://schemas.openxmlformats.org/officeDocument/2006/relationships/worksheet\" Target=\"worksheets/sheet1.xml\"/>"
+             "<Relationship Id=\"rId2\" Type=\"http://schemas.openxmlformats.org/officeDocument/2006/relationships/worksheet\" Target=\"worksheets/sheet2.xml\"/>"
+             "</Relationships>");
+    const char *root = "<?xml version=\"1.0\" encoding=\"UTF-8\" standalone=\"yes\"?>"
+                       "<Relationships xmlns=\"http://schemas.openxmlformats.org/package/2006/relationships\">"
+                       "<Relationship Id=\"rId1\" Type=\"http://schemas.openxmlformats.org/officeDocument/2006/relationships/officeDocument\" Target=\"xl/workbook.xml\"/>"
+                       "</Relationships>";
+    Zip zip = {0};
+    int ok = first && second && zip_add_item(&zip, "[Content_Types].xml", types) && zip_add_item(&zip, "_rels/.rels", root) &&
+             zip_add_item(&zip, "xl/workbook.xml", book) && zip_add_item(&zip, "xl/_rels/workbook.xml.rels", rels) &&
+             zip_add_item(&zip, "xl/worksheets/sheet1.xml", first) && zip_add_item(&zip, "xl/worksheets/sheet2.xml", second);
+    free(first);
+    free(second);
     int64_t status = ok && zip_write(path, &zip) ? 0 : -1;
     for (int64_t i = 0; i < zip.count; i++) {
         free(zip.items[i].name);

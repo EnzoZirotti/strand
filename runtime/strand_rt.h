@@ -65,6 +65,11 @@ typedef void (*strand_range_fn)(int64_t begin, int64_t end, void *ctx, void *acc
 
 void strand_parallel_for(int64_t begin, int64_t end, void *ctx, strand_range_fn fn);
 void strand_parallel_rows(int64_t begin, int64_t end, void *ctx, strand_range_fn fn);
+int64_t strand_gpu_cores(void);
+void strand_gpu_charge(int64_t us);
+int strand_gpu_scale(double *nums, int64_t rows, int64_t cols, int64_t col, double amount, int add, int64_t begin, int64_t end);
+int strand_gpu_filter(const double *nums, int64_t rows, int64_t cols, int64_t col, int op, double lo, double hi, uint8_t *hit, int64_t begin, int64_t end);
+int strand_gpu_map(const double *nums, int64_t rows, int64_t cols, int64_t col, int kind, double extra, double extra2, double *next, int64_t begin, int64_t end);
 void strand_reduce_add_i8(int64_t begin, int64_t end, void *ctx, strand_range_fn fn, int8_t *acc);
 void strand_reduce_add_i32(int64_t begin, int64_t end, void *ctx, strand_range_fn fn, int32_t *acc);
 void strand_reduce_add_i64(int64_t begin, int64_t end, void *ctx, strand_range_fn fn, int64_t *acc);
@@ -284,5 +289,32 @@ char *strand_run_type(const char *kind, const char *path, const char *extra);
 void *strand_query(const char *kind, const char *target, const char *sql);
 char *strand_http(const char *method, const char *url, const char *body, const char *headers);
 char *strand_cloud(const char *service, const char *action, const char *bucket, const char *name, const char *body);
+void *strand_csv_linreg(const void *table, int64_t xcol, int64_t ycol);
+void strand_csv_predict(void *table, int64_t xcol, int64_t ycol, const char *into);
+void strand_csv_resid(void *table, int64_t xcol, int64_t ycol, const char *into);
+void *strand_csv_logistic(const void *table, int64_t xcol, int64_t ycol);
+double strand_csv_mae(const void *table, int64_t actual, int64_t pred);
+double strand_csv_rmse(const void *table, int64_t actual, int64_t pred);
+double strand_csv_mape(const void *table, int64_t actual, int64_t pred);
+void *strand_csv_errors(const void *table, int64_t actual, int64_t pred);
+void *strand_csv_histogram(const void *table, int64_t col, int64_t bins);
+void *strand_csv_crosstab(const void *table, int64_t a, int64_t b);
+void strand_csv_ewma(void *table, int64_t col, double alpha, const char *into);
+double strand_csv_acf(const void *table, int64_t col, int64_t lag);
+void strand_csv_kmeans(void *table, int64_t col, int64_t k, const char *into);
+void strand_csv_mark(void *table, double frac, int64_t seed, const char *into);
+char *strand_csv_chart(const void *table, const char *kind, int64_t col, int64_t col2);
+void strand_csv_apply_line(void *table, double intercept, double slope, int64_t xcol, const char *into);
+void *strand_csv_profile(const void *table);
+void strand_csv_date_col(void *table, int64_t col, const char *into);
+void *strand_csv_group_linreg(const void *table, int64_t key, int64_t xcol, int64_t ycol);
+void *strand_csv_group_corr(const void *table, int64_t key, int64_t xcol, int64_t ycol);
+void *strand_csv_mlinreg(const void *table, int64_t ycol, int64_t n, const int64_t *xs);
+void strand_csv_replace_part(void *table, int64_t col, const char *find, const char *repl);
+void *strand_csv_sort_by(const void *table, int64_t col, int64_t col2, int numeric);
+void *strand_read_rows(const char *path, int64_t start, int64_t count);
+bool strand_csv_failed(const void *table);
+void strand_assert(int64_t cond, const char *message);
+int64_t strand_write_xlsx_pair(const char *path, const void *left, const char *left_name, const void *right, const char *right_name);
 
 #endif

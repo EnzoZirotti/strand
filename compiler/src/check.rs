@@ -137,6 +137,32 @@ const RESERVED: &[&str] = &[
     "csv_corr_matrix",
     "csv_outliers",
     "csv_group_nunique",
+    "csv_linreg",
+    "csv_predict",
+    "csv_resid",
+    "csv_logistic",
+    "csv_mae",
+    "csv_rmse",
+    "csv_mape",
+    "csv_errors",
+    "csv_histogram",
+    "csv_crosstab",
+    "csv_ewma",
+    "csv_acf",
+    "csv_kmeans",
+    "csv_mark",
+    "csv_chart",
+    "csv_apply_line",
+    "csv_profile",
+    "csv_date_col",
+    "csv_group_linreg",
+    "csv_group_corr",
+    "csv_mlinreg",
+    "csv_replace_part",
+    "read_rows",
+    "failed",
+    "assert",
+    "write_book",
     "csv_text",
     "tsv_text",
     "json_text",
@@ -1872,7 +1898,20 @@ impl<'a> Checker<'a> {
                     text,
                 )))
             }
-            "csv_sort" | "csv_sort_num" | "csv_unique" | "csv_drop_row" | "csv_drop_col" | "csv_header" => {
+            "csv_sort" | "csv_sort_num" => {
+                if args.len() != 2 && args.len() != 3 {
+                    return Err(CompileError::new(span, format!("{name} expects one column, or two columns")));
+                }
+                let mut checked = vec![
+                    self.arg_table(&args[0], span, name)?,
+                    self.arg_col(&args[1], span, name)?,
+                ];
+                if args.len() == 3 {
+                    checked.push(self.arg_col(&args[2], span, name)?);
+                }
+                Ok(Some((checked, Ty::Table)))
+            }
+            "csv_unique" | "csv_drop_row" | "csv_drop_col" | "csv_header" => {
                 self.one_name(args, 2, span, name)?;
                 let sheet = self.arg_table(&args[0], span, name)?;
                 let second = if name == "csv_header" {
@@ -2428,6 +2467,229 @@ impl<'a> Checker<'a> {
                     ],
                     Ty::Void,
                 )))
+            }
+            "csv_linreg" | "csv_logistic" => {
+                self.one_name(args, 3, span, name)?;
+                Ok(Some((
+                    vec![
+                        self.arg_table(&args[0], span, name)?,
+                        self.arg_col(&args[1], span, name)?,
+                        self.arg_col(&args[2], span, name)?,
+                    ],
+                    Ty::Table,
+                )))
+            }
+            "csv_predict" | "csv_resid" => {
+                self.one_name(args, 4, span, name)?;
+                Ok(Some((
+                    vec![
+                        self.arg_table(&args[0], span, name)?,
+                        self.arg_col(&args[1], span, name)?,
+                        self.arg_col(&args[2], span, name)?,
+                        self.arg_str(&args[3])?,
+                    ],
+                    Ty::Void,
+                )))
+            }
+            "csv_mae" | "csv_rmse" | "csv_mape" => {
+                self.one_name(args, 3, span, name)?;
+                Ok(Some((
+                    vec![
+                        self.arg_table(&args[0], span, name)?,
+                        self.arg_col(&args[1], span, name)?,
+                        self.arg_col(&args[2], span, name)?,
+                    ],
+                    Ty::F64,
+                )))
+            }
+            "csv_errors" | "csv_crosstab" => {
+                self.one_name(args, 3, span, name)?;
+                Ok(Some((
+                    vec![
+                        self.arg_table(&args[0], span, name)?,
+                        self.arg_col(&args[1], span, name)?,
+                        self.arg_col(&args[2], span, name)?,
+                    ],
+                    Ty::Table,
+                )))
+            }
+            "csv_histogram" => {
+                self.one_name(args, 3, span, name)?;
+                Ok(Some((
+                    vec![
+                        self.arg_table(&args[0], span, name)?,
+                        self.arg_col(&args[1], span, name)?,
+                        self.arg_i64(&args[2])?,
+                    ],
+                    Ty::Table,
+                )))
+            }
+            "csv_ewma" => {
+                self.one_name(args, 4, span, name)?;
+                Ok(Some((
+                    vec![
+                        self.arg_table(&args[0], span, name)?,
+                        self.arg_col(&args[1], span, name)?,
+                        self.arg_f64(&args[2])?,
+                        self.arg_str(&args[3])?,
+                    ],
+                    Ty::Void,
+                )))
+            }
+            "csv_acf" => {
+                self.one_name(args, 3, span, name)?;
+                Ok(Some((
+                    vec![
+                        self.arg_table(&args[0], span, name)?,
+                        self.arg_col(&args[1], span, name)?,
+                        self.arg_i64(&args[2])?,
+                    ],
+                    Ty::F64,
+                )))
+            }
+            "csv_kmeans" => {
+                self.one_name(args, 4, span, name)?;
+                Ok(Some((
+                    vec![
+                        self.arg_table(&args[0], span, name)?,
+                        self.arg_col(&args[1], span, name)?,
+                        self.arg_i64(&args[2])?,
+                        self.arg_str(&args[3])?,
+                    ],
+                    Ty::Void,
+                )))
+            }
+            "csv_mark" => {
+                self.one_name(args, 4, span, name)?;
+                Ok(Some((
+                    vec![
+                        self.arg_table(&args[0], span, name)?,
+                        self.arg_f64(&args[1])?,
+                        self.arg_i64(&args[2])?,
+                        self.arg_str(&args[3])?,
+                    ],
+                    Ty::Void,
+                )))
+            }
+            "csv_apply_line" => {
+                self.one_name(args, 5, span, name)?;
+                Ok(Some((
+                    vec![
+                        self.arg_table(&args[0], span, name)?,
+                        self.arg_f64(&args[1])?,
+                        self.arg_f64(&args[2])?,
+                        self.arg_col(&args[3], span, name)?,
+                        self.arg_str(&args[4])?,
+                    ],
+                    Ty::Void,
+                )))
+            }
+            "csv_profile" => {
+                self.one_name(args, 1, span, name)?;
+                Ok(Some((vec![self.arg_table(&args[0], span, name)?], Ty::Table)))
+            }
+            "csv_date_col" => {
+                self.one_name(args, 3, span, name)?;
+                Ok(Some((
+                    vec![
+                        self.arg_table(&args[0], span, name)?,
+                        self.arg_col(&args[1], span, name)?,
+                        self.arg_str(&args[2])?,
+                    ],
+                    Ty::Void,
+                )))
+            }
+            "csv_group_linreg" | "csv_group_corr" => {
+                self.one_name(args, 4, span, name)?;
+                Ok(Some((
+                    vec![
+                        self.arg_table(&args[0], span, name)?,
+                        self.arg_col(&args[1], span, name)?,
+                        self.arg_col(&args[2], span, name)?,
+                        self.arg_col(&args[3], span, name)?,
+                    ],
+                    Ty::Table,
+                )))
+            }
+            "csv_mlinreg" => {
+                if args.len() < 3 || args.len() > 6 {
+                    return Err(CompileError::new(span, "mlinreg expects y and one to four x columns"));
+                }
+                let mut checked = vec![
+                    self.arg_table(&args[0], span, name)?,
+                    self.arg_col(&args[1], span, name)?,
+                ];
+                for arg in args.iter().skip(2) {
+                    checked.push(self.arg_col(arg, span, name)?);
+                }
+                Ok(Some((checked, Ty::Table)))
+            }
+            "csv_replace_part" => {
+                self.one_name(args, 4, span, name)?;
+                Ok(Some((
+                    vec![
+                        self.arg_table(&args[0], span, name)?,
+                        self.arg_col(&args[1], span, name)?,
+                        self.arg_str(&args[2])?,
+                        self.arg_str(&args[3])?,
+                    ],
+                    Ty::Void,
+                )))
+            }
+            "read_rows" => {
+                self.one_name(args, 3, span, name)?;
+                Ok(Some((
+                    vec![self.arg_str(&args[0])?, self.arg_i64(&args[1])?, self.arg_i64(&args[2])?],
+                    Ty::Table,
+                )))
+            }
+            "failed" => {
+                self.one_name(args, 1, span, name)?;
+                Ok(Some((vec![self.arg_table(&args[0], span, name)?], Ty::Bool)))
+            }
+            "assert" => {
+                if args.len() != 1 && args.len() != 2 {
+                    return Err(CompileError::new(span, "assert expects a condition, or a condition and a message"));
+                }
+                let cond = self.check_expr(&args[0], None)?;
+                if !(cond.ty == Ty::Bool || cond.ty.is_int()) {
+                    return Err(CompileError::new(span, "assert expects a condition"));
+                }
+                let mut checked = vec![cond];
+                if args.len() == 2 {
+                    checked.push(self.arg_str(&args[1])?);
+                }
+                Ok(Some((checked, Ty::Void)))
+            }
+            "write_book" => {
+                self.one_name(args, 5, span, name)?;
+                Ok(Some((
+                    vec![
+                        self.arg_str(&args[0])?,
+                        self.arg_table(&args[1], span, name)?,
+                        self.arg_str(&args[2])?,
+                        self.arg_table(&args[3], span, name)?,
+                        self.arg_str(&args[4])?,
+                    ],
+                    Ty::I64,
+                )))
+            }
+            "csv_chart" => {
+                if args.len() != 3 && args.len() != 4 {
+                    return Err(CompileError::new(
+                        span,
+                        "chart expects a kind and a column, or a kind and two columns",
+                    ));
+                }
+                let mut checked = vec![
+                    self.arg_table(&args[0], span, name)?,
+                    self.arg_str(&args[1])?,
+                    self.arg_col(&args[2], span, name)?,
+                ];
+                if args.len() == 4 {
+                    checked.push(self.arg_col(&args[3], span, name)?);
+                }
+                Ok(Some((checked, text)))
             }
             "csv_sample" => {
                 self.one_name(args, 3, span, name)?;
