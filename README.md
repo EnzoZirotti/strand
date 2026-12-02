@@ -232,4 +232,13 @@ A new call needs a checker arm and a codegen arm. A name that is only in the run
 
 A garbage collector, a borrow checker, a bytecode interpreter, macros, `eval`, and inline assembly. Reflection in Strand is `type_name`, `variant`, `is_case`, and `fields`. It is resolved while the program compiles.
 
-This repository does not include a license file yet. Open an issue before you contribute if you need a license chosen first.
+## License
+
+Copyright 2026 EnzoZirotti.
+
+Strand is licensed under either of these, at your option:
+
+- [Apache License, Version 2.0](LICENSE-APACHE)
+- [MIT license](LICENSE-MIT)
+
+The license covers the code. It does not grant the Strand name. A fork that is not this project needs its own name. Programs you write in Strand are yours. You can sell them, and you can sell support or a product built around the language.
