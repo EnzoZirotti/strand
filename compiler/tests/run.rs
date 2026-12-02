@@ -132,18 +132,18 @@ fn programs_match_their_expected_output() {
     assert!(err.contains("error"), "{err}");
 
     let scale_c = temp.join("scale.c.exe");
-    compile_c(&root().join("tests/c/scale.c"), &scale_c);
+    compile_c(&root().join("test files/c/scale.c"), &scale_c);
     assert_eq!(run(&scale_c, &temp), run(&temp.join("gpu.exe"), &temp));
 
     let parallel_c = temp.join("parallel.c.exe");
-    compile_c(&root().join("tests/c/parallel_dot.c"), &parallel_c);
+    compile_c(&root().join("test files/c/parallel_dot.c"), &parallel_c);
     assert_eq!(
         run(&parallel_c, &temp),
         run(&temp.join("parallel_sum.exe"), &temp)
     );
 
     let serial_c = temp.join("serial.c.exe");
-    compile_c(&root().join("tests/c/serial_dot.c"), &serial_c);
+    compile_c(&root().join("test files/c/serial_dot.c"), &serial_c);
     let bench = temp.join("bench.exe");
     compile(&examples.join("bench.strand"), &bench);
     let mut strand_times = Vec::new();
@@ -327,7 +327,7 @@ else: print(got)
     assert!(stdout.contains("file-var\n"), "variable csv path missing");
     assert!(stdout.contains("ada"), "variable csv path lost the row");
 
-    let book = root().join("bad_employee_data.xlsx");
+    let book = root().join("test files/bad_employee_data.xlsx");
     fs::copy(&book, temp.join("bad_employee_data.xlsx")).unwrap();
     let employee = temp.join("employee.strand");
     fs::write(

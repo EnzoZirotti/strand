@@ -2106,7 +2106,7 @@ mod tests {
 
     #[test]
     fn notebook_shows_the_last_expression_and_not_the_assignment() {
-        let assign = "df = open_file(r\"C:\\Users\\zirot\\New folder\\bad_employee_data.xlsx\")";
+        let assign = "df = open_file(r\"C:\\Users\\zirot\\New folder\\test files\\bad_employee_data.xlsx\")";
         assert_eq!(strandc::notebook_cell(assign), assign);
         assert_eq!(strandc::notebook_cell("df"), "print(df)");
         assert_eq!(strandc::notebook_cell("df // the table"), "print(df) // the table");

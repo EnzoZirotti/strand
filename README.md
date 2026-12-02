@@ -205,6 +205,8 @@ cargo test --manifest-path compiler/Cargo.toml --test run <name> -- --test-threa
 
 The `compile()` helper in that file passes `--cpu`. A test that must use the GPU should not.
 
+Sample data and the small C programs those tests compare against are in `test files/`. The compiler, runtime, examples, and guide stay outside that folder.
+
 4. When the language changes, update [docs/language.md](docs/language.md) and add a short program under `examples/`. Point the guide at that file instead of pasting a long program into the guide.
 5. Open a pull request. Say what a user can do after the change, and which test you ran.
 

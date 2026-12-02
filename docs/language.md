@@ -287,13 +287,13 @@ Row 0 holds the column names. Every later row is a record. A column name and a c
 `sheet['employee_id']` is a new table with that one column, header included. `sheet.pick('name', 'score')` keeps those columns, in the order you name them, up to 16 names. A missing name returns `null`. There is no class to declare. A table is a value. `sheet.name(args)` is a method, and `table.name(sheet, args)` is the same call. `csv` is the same module as `table`. `table.parse` is only the module form.
 
 ```strand
-sheet = open_file('bad_employee_data.xlsx')
+sheet = open_file('test files/bad_employee_data.xlsx')
 ids = sheet['employee_id']
 print(ids)
 print(sheet.sum('employee_id'))
 ```
 
-`bad_employee_data.xlsx` names its sheets `Bad Employee Data` and `Known Data Issues`. `open_file(path)` opens the first sheet. `open_file(path, 'Bad Employee Data')` selects that name, and letter case does not matter. A name that is not in the workbook still opens the first sheet. `open_xlsx` is that same opener when the type is already known. The first id in that sheet is `10001`. `sheet[row, col]` is one cell, and both indexes are numbers. `sheet.num(row, col)` is the number in that cell, or `nan` when the cell is not a number.
+`test files/bad_employee_data.xlsx` names its sheets `Bad Employee Data` and `Known Data Issues`. `open_file(path)` opens the first sheet. `open_file(path, 'Bad Employee Data')` selects that name, and letter case does not matter. A name that is not in the workbook still opens the first sheet. `open_xlsx` is that same opener when the type is already known. The first id in that sheet is `10001`. `sheet[row, col]` is one cell, and both indexes are numbers. `sheet.num(row, col)` is the number in that cell, or `nan` when the cell is not a number.
 
 In the IDE and in a notebook, a table is a sheet: letters across the top, row numbers down the side, and the cells scroll inside the grid. The horizontal scrollbar is at the top of the grid, above the letters. The vertical scrollbar is on the right. The bar above the sheet shows the address and the full value of the selected cell. Click a cell, or use the arrow keys. An empty cell is blank there. On the command line the same table is one `["cell", "cell"]` row per line, and an empty cell is `""`.
 
