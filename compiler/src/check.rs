@@ -1,3 +1,4 @@
+use std::cell::RefCell;
 use std::collections::{HashMap, HashSet};
 
 use crate::ast::{self, AssignOp, BinOp, UnaryOp};
@@ -162,6 +163,39 @@ const RESERVED: &[&str] = &[
     "read_rows",
     "failed",
     "assert",
+    "type_name",
+    "variant",
+    "is_case",
+    "fields",
+    "arg_count",
+    "arg",
+    "format",
+    "json_get",
+    "time_parse",
+    "hash",
+    "file_hash",
+    "map_file",
+    "map_len",
+    "unmap",
+    "write_cols",
+    "read_cols",
+    "tcp_connect",
+    "tcp_send",
+    "tcp_recv",
+    "tcp_close",
+    "serve",
+    "text_match_re",
+    "text_replace_re",
+    "replace_re",
+    "csv_match_col",
+    "csv_replace_re",
+    "csv_asof",
+    "csv_query",
+    "csv_time_col",
+    "csv_confusion",
+    "csv_tree",
+    "data_dot",
+    "data_matmul",
     "write_book",
     "csv_text",
     "tsv_text",
@@ -270,12 +304,21 @@ struct Checker<'a> {
     scopes: Vec<Scope>,
     ret: Ty,
     gpu: bool,
+    loops: i32,
+}
+
+thread_local! {
+    static STRUCTS: RefCell<Vec<(String, Vec<(String, Ty)>)>> = RefCell::new(Vec::new());
+    static ENUMS: RefCell<Vec<ir::EnumDef>> = RefCell::new(Vec::new());
 }
 
 pub fn check(program: ast::Program) -> Result<ir::Program> {
+    let structs = load_structs(&program.items)?;
+    let enums = load_enums(&program.items)?;
     let mut sigs = HashMap::new();
     for item in &program.items {
         match item {
+            ast::Item::Struct { .. } | ast::Item::Enum { .. } => {}
             ast::Item::Extern {
                 name,
                 params,
@@ -313,10 +356,12 @@ pub fn check(program: ast::Program) -> Result<ir::Program> {
                     ret: sig.ret.clone(),
                 });
             }
+            ast::Item::Struct { .. } | ast::Item::Enum { .. } => {}
             ast::Item::Function {
                 gpu,
                 name,
                 body,
+                ret,
                 span,
                 ..
             } => {
@@ -326,6 +371,7 @@ pub fn check(program: ast::Program) -> Result<ir::Program> {
                     scopes: Vec::new(),
                     ret: sig.ret.clone(),
                     gpu: *gpu,
+                    loops: 0,
                 };
                 checker.push();
                 for (pname, pty) in &sig.params {
@@ -335,7 +381,11 @@ pub fn check(program: ast::Program) -> Result<ir::Program> {
                     checker.define("gid", Ty::I64, *span)?;
                     checker.scopes.last_mut().unwrap().immutable.insert("gid".into());
                 }
-                let mut body = checker.check_block(body)?;
+                let mut source = body.clone();
+                if ret.is_some() && sig.ret != Ty::Void {
+                    promote_tail(&mut source);
+                }
+                let mut body = checker.check_block(&source)?;
                 if name == "main" && sig.ret == Ty::I32 && !always_returns(&body) {
                     body.push(ir::Stmt {
                         kind: ir::StmtKind::Return(Some(ir::Expr {
@@ -389,7 +439,58 @@ pub fn check(program: ast::Program) -> Result<ir::Program> {
         }
     }
 
-    Ok(ir::Program { externs, functions })
+    Ok(ir::Program {
+        externs,
+        functions,
+        structs,
+        enums,
+        break_line: 0,
+    })
+}
+
+fn load_structs(items: &[ast::Item]) -> Result<Vec<ir::StructDef>> {
+    STRUCTS.with(|slots| slots.borrow_mut().clear());
+    let mut defs = Vec::new();
+    for item in items {
+        let ast::Item::Struct { name, fields, span } = item else {
+            continue;
+        };
+        if STRUCTS.with(|slots| slots.borrow().iter().any(|(found, _)| found == name)) {
+            return Err(CompileError::new(*span, format!("'{name}' is already defined")));
+        }
+        STRUCTS.with(|slots| slots.borrow_mut().push((name.clone(), Vec::new())));
+        let mut resolved = Vec::new();
+        let mut seen = HashSet::new();
+        for field in fields {
+            if !seen.insert(field.name.clone()) {
+                return Err(CompileError::new(
+                    field.span,
+                    format!("duplicate field '{}'", field.name),
+                ));
+            }
+            let ty = resolve_type(&field.ty)?;
+            if ty == Ty::Void {
+                return Err(CompileError::new(field.span, "a field cannot have type void"));
+            }
+            if matches!(&ty, Ty::Struct(found) if found == name) {
+                return Err(CompileError::new(
+                    field.span,
+                    "a struct cannot contain itself by value",
+                ));
+            }
+            resolved.push((field.name.clone(), ty));
+        }
+        STRUCTS.with(|slots| {
+            if let Some(slot) = slots.borrow_mut().iter_mut().find(|(found, _)| found == name) {
+                slot.1 = resolved.clone();
+            }
+        });
+        defs.push(ir::StructDef {
+            name: name.clone(),
+            fields: resolved,
+        });
+    }
+    Ok(defs)
 }
 
 fn insert_sig(sigs: &mut HashMap<String, Sig>, name: &str, sig: Sig) -> Result<()> {
@@ -398,6 +499,12 @@ fn insert_sig(sigs: &mut HashMap<String, Sig>, name: &str, sig: Sig) -> Result<(
             sig.span,
             format!("'{name}' is a module"),
         ));
+    }
+    if STRUCTS.with(|slots| slots.borrow().iter().any(|(found, _)| found == name)) {
+        return Err(CompileError::new(sig.span, format!("'{name}' is a struct")));
+    }
+    if variant_owner(name).is_some() {
+        return Err(CompileError::new(sig.span, format!("'{name}' is a case")));
     }
     if RESERVED.contains(&name) || is_open_kind(name) || is_run_kind(name) || is_query_kind(name) || is_cloud_kind(name) {
         return Err(CompileError::new(
@@ -489,6 +596,119 @@ fn value_params(params: &[ast::Param]) -> Result<Vec<(String, Ty)>> {
     Ok(out)
 }
 
+fn load_enums(items: &[ast::Item]) -> Result<Vec<ir::EnumDef>> {
+    ENUMS.with(|slots| slots.borrow_mut().clear());
+    for item in items {
+        let ast::Item::Enum { name, span, .. } = item else {
+            continue;
+        };
+        if STRUCTS.with(|slots| slots.borrow().iter().any(|(found, _)| found == name))
+            || ENUMS.with(|slots| slots.borrow().iter().any(|def| def.name == *name))
+        {
+            return Err(CompileError::new(*span, format!("'{name}' is already defined")));
+        }
+        ENUMS.with(|slots| {
+            slots.borrow_mut().push(ir::EnumDef {
+                name: name.clone(),
+                variants: Vec::new(),
+            })
+        });
+    }
+    for item in items {
+        let ast::Item::Enum { name, variants, span } = item else {
+            continue;
+        };
+        let mut resolved = Vec::new();
+        let mut seen = HashSet::new();
+        for variant in variants {
+            if !seen.insert(variant.name.clone()) || variant_owner(&variant.name).is_some() {
+                return Err(CompileError::new(
+                    variant.span,
+                    format!("'{}' is already a case", variant.name),
+                ));
+            }
+            let mut fields = Vec::new();
+            let mut field_names = HashSet::new();
+            for field in &variant.fields {
+                if !field_names.insert(field.name.clone()) {
+                    return Err(CompileError::new(
+                        field.span,
+                        format!("duplicate field '{}'", field.name),
+                    ));
+                }
+                let ty = resolve_type(&field.ty)?;
+                if matches!(&ty, Ty::Enum(found) if found == name) {
+                    return Err(CompileError::new(*span, format!("'{name}' cannot contain itself")));
+                }
+                fields.push((field.name.clone(), ty));
+            }
+            resolved.push((variant.name.clone(), fields));
+        }
+        ENUMS.with(|slots| {
+            if let Some(def) = slots.borrow_mut().iter_mut().find(|def| def.name == *name) {
+                def.variants = resolved.clone();
+            }
+        });
+    }
+    Ok(ENUMS.with(|slots| slots.borrow().clone()))
+}
+
+pub fn enum_variant_names(name: &str) -> Vec<String> {
+    ENUMS.with(|slots| {
+        slots
+            .borrow()
+            .iter()
+            .find(|def| def.name == name)
+            .map(|def| def.variants.iter().map(|(variant, _)| variant.clone()).collect())
+            .unwrap_or_default()
+    })
+}
+
+fn variant_owner(name: &str) -> Option<(String, i64, Vec<(String, Ty)>)> {
+    ENUMS.with(|slots| {
+        for def in slots.borrow().iter() {
+            for (index, (variant, fields)) in def.variants.iter().enumerate() {
+                if variant == name {
+                    return Some((def.name.clone(), index as i64, fields.clone()));
+                }
+            }
+        }
+        None
+    })
+}
+
+fn promote_tail(stmts: &mut [ast::Stmt]) {
+    let Some(last) = stmts.last_mut() else {
+        return;
+    };
+    if last.semi {
+        return;
+    }
+    match &mut last.kind {
+        ast::StmtKind::Expr(expr) => {
+            let expr = expr.clone();
+            last.kind = ast::StmtKind::Return(Some(expr));
+        }
+        ast::StmtKind::If { then_body, else_body, .. } => {
+            promote_tail(then_body);
+            promote_tail(else_body);
+        }
+        ast::StmtKind::Switch { cases, default, .. } => {
+            for (_, body) in cases {
+                promote_tail(body);
+            }
+            promote_tail(default);
+        }
+        ast::StmtKind::Match { arms, default, .. } => {
+            for arm in arms {
+                promote_tail(&mut arm.body);
+            }
+            promote_tail(default);
+        }
+        _ => {}
+    }
+}
+
 fn resolve_type(ty: &ast::AstTy) -> Result<Ty> {
     match ty {
         ast::AstTy::Named(name, span) => match name.as_str() {
@@ -501,7 +721,16 @@ fn resolve_type(ty: &ast::AstTy) -> Result<Ty> {
             "void" => Ok(Ty::Void),
             "csv" | "table" => Ok(Ty::Table),
             "text" => Ok(Ty::Ptr(Box::new(Ty::I8))),
-            _ => Err(CompileError::new(*span, format!("unknown type '{name}'"))),
+            other => {
+                let known = STRUCTS.with(|slots| slots.borrow().iter().any(|(found, _)| found == other));
+                if known {
+                    Ok(Ty::Struct(other.to_string()))
+                } else if ENUMS.with(|slots| slots.borrow().iter().any(|def| def.name == other)) {
+                    Ok(Ty::Enum(other.to_string()))
+                } else {
+                    Err(CompileError::new(*span, format!("unknown type '{name}'")))
+                }
+            }
         },
         ast::AstTy::Ptr(inner) => Ok(Ty::Ptr(Box::new(resolve_type(inner)?))),
     }
@@ -699,6 +928,16 @@ impl<'a> Checker<'a> {
                         let rhs = self.check_expr(rhs, Some(lhs.ty()))?;
                         ir::StmtKind::Set { lhs, op: *op, rhs }
                     }
+                } else if let Some(place) = self.struct_place(lhs)? {
+                    if !matches!(op, AssignOp::Eq) && !place.ty().is_numeric() {
+                        return Err(CompileError::new(span, "a field is updated with ="));
+                    }
+                    let rhs = self.check_expr(rhs, Some(place.ty()))?;
+                    ir::StmtKind::Set {
+                        lhs: place,
+                        op: *op,
+                        rhs,
+                    }
                 } else {
                 let lhs = self.as_lvalue(lhs)?;
                 if let LValue::Var { name, .. } = &lhs {
@@ -744,10 +983,48 @@ impl<'a> Checker<'a> {
             }
             ast::StmtKind::While { cond, body } => {
                 let cond = self.check_expr(cond, Some(&Ty::Bool))?;
+                self.loops += 1;
                 self.push();
                 let body = self.check_block(body)?;
                 self.pop();
+                self.loops -= 1;
                 ir::StmtKind::While { cond, body }
+            }
+            ast::StmtKind::Break => {
+                if self.loops == 0 {
+                    return Err(CompileError::new(span, "break is outside a loop"));
+                }
+                ir::StmtKind::Break
+            }
+            ast::StmtKind::Continue => {
+                if self.loops == 0 {
+                    return Err(CompileError::new(span, "continue is outside a loop"));
+                }
+                ir::StmtKind::Continue
+            }
+            ast::StmtKind::Match { expr, arms, default } => self.check_match(expr, arms, default, span)?,
+            ast::StmtKind::Switch { expr, cases, default } => {
+                let expr = self.check_expr(expr, None)?;
+                let text = expr.ty == str_ty();
+                if !text && !expr.ty.is_int() {
+                    return Err(CompileError::new(span, "switch needs an int or text"));
+                }
+                let mut out = Vec::new();
+                for (label, body) in cases {
+                    let label = self.check_expr(label, Some(&expr.ty))?;
+                    self.push();
+                    let body = self.check_block(body)?;
+                    self.pop();
+                    out.push((label, body));
+                }
+                self.push();
+                let default = self.check_block(default)?;
+                self.pop();
+                ir::StmtKind::Switch {
+                    expr,
+                    cases: out,
+                    default,
+                }
             }
             ast::StmtKind::For {
                 parallel,
@@ -788,7 +1065,13 @@ impl<'a> Checker<'a> {
                 self.push();
                 self.define(index, Ty::I64, span)?;
                 self.scopes.last_mut().unwrap().immutable.insert(index.clone());
+                if !*parallel {
+                    self.loops += 1;
+                }
                 let body = self.check_block(body)?;
+                if !*parallel {
+                    self.loops -= 1;
+                }
                 self.pop();
                 if *parallel {
                     let reduce = match reduce {
@@ -943,13 +1226,16 @@ impl<'a> Checker<'a> {
                 }
             }
             ast::ExprKind::Var(name) => {
-                let ty = self.lookup(name).ok_or_else(|| {
-                    CompileError::new(span, format!("'{name}' is not defined"))
-                })?;
-                ir::Expr {
-                    kind: ir::ExprKind::Var(name.clone()),
-                    ty,
-                    span,
+                if let Some(ty) = self.lookup(name) {
+                    ir::Expr {
+                        kind: ir::ExprKind::Var(name.clone()),
+                        ty,
+                        span,
+                    }
+                } else if let Some(expr) = self.unit_case(name, span)? {
+                    expr
+                } else {
+                    return Err(CompileError::new(span, format!("'{name}' is not defined")));
                 }
             }
             ast::ExprKind::Unary { op, expr } => self.check_unary(*op, expr, span, expect)?,
@@ -1417,7 +1703,256 @@ impl<'a> Checker<'a> {
         }
     }
 
+    fn check_match(
+        &mut self,
+        expr: &ast::Expr,
+        arms: &[ast::MatchArm],
+        default: &[ast::Stmt],
+        span: Span,
+    ) -> Result<ir::StmtKind> {
+        let expr = self.check_expr(expr, None)?;
+        let Ty::Enum(enum_name) = expr.ty.clone() else {
+            return Err(CompileError::new(span, "match needs an enum value"));
+        };
+        let variants = ENUMS.with(|slots| {
+            slots
+                .borrow()
+                .iter()
+                .find(|def| def.name == enum_name)
+                .map(|def| def.variants.clone())
+                .unwrap_or_default()
+        });
+        let mut seen = HashSet::new();
+        let mut out = Vec::new();
+        for arm in arms {
+            let Some(index) = variants.iter().position(|(name, _)| name == &arm.variant) else {
+                return Err(CompileError::new(
+                    arm.span,
+                    format!("'{}' is not a case of {enum_name}", arm.variant),
+                ));
+            };
+            if !seen.insert(arm.variant.clone()) {
+                return Err(CompileError::new(arm.span, format!("'{}' is already matched", arm.variant)));
+            }
+            let fields = &variants[index].1;
+            if fields.len() != arm.bindings.len() {
+                return Err(CompileError::new(
+                    arm.span,
+                    format!("'{}' has {} fields", arm.variant, fields.len()),
+                ));
+            }
+            self.push();
+            let mut bindings = Vec::new();
+            for (name, (_, ty)) in arm.bindings.iter().zip(fields) {
+                self.define(name, ty.clone(), arm.span)?;
+                bindings.push((name.clone(), ty.clone()));
+            }
+            let body = self.check_block(&arm.body)?;
+            self.pop();
+            out.push(ir::MatchArm {
+                tag: index as i64,
+                bindings,
+                body,
+            });
+        }
+        self.push();
+        let default = self.check_block(default)?;
+        self.pop();
+        if default.is_empty() {
+            for (name, _) in &variants {
+                if !seen.contains(name) {
+                    return Err(CompileError::new(span, format!("match needs a case for {name}")));
+                }
+            }
+        }
+        Ok(ir::StmtKind::Match {
+            expr,
+            arms: out,
+            default,
+        })
+    }
+
+    fn unit_case(&self, name: &str, span: Span) -> Result<Option<ir::Expr>> {
+        let Some((enum_name, tag, fields)) = variant_owner(name) else {
+            return Ok(None);
+        };
+        if !fields.is_empty() {
+            return Err(CompileError::new(
+                span,
+                format!("'{name}' needs {} fields", fields.len()),
+            ));
+        }
+        Ok(Some(ir::Expr {
+            kind: ir::ExprKind::Make { tag, args: Vec::new() },
+            ty: Ty::Enum(enum_name),
+            span,
+        }))
+    }
+
+    fn case_call(&mut self, name: &str, args: &[ast::Expr], span: Span) -> Result<Option<ir::Expr>> {
+        let Some((enum_name, tag, fields)) = variant_owner(name) else {
+            return Ok(None);
+        };
+        if args.len() != fields.len() {
+            return Err(CompileError::new(
+                span,
+                format!("'{name}' needs {} fields", fields.len()),
+            ));
+        }
+        let mut checked = Vec::new();
+        for (arg, (_, ty)) in args.iter().zip(&fields) {
+            checked.push(self.check_expr(arg, Some(ty))?);
+        }
+        Ok(Some(ir::Expr {
+            kind: ir::ExprKind::Make { tag, args: checked },
+            ty: Ty::Enum(enum_name),
+            span,
+        }))
+    }
+
+    fn reflect_call(&mut self, name: &str, args: &[ast::Expr], span: Span) -> Result<Option<ir::Expr>> {
+        match name {
+            "type_name" => {
+                if args.len() != 1 {
+                    return Err(CompileError::new(span, "type_name expects one value"));
+                }
+                let base = self.check_expr(&args[0], None)?;
+                let shown = base.ty.display();
+                Ok(Some(ir::Expr {
+                    kind: ir::ExprKind::TypeName {
+                        base: Box::new(base),
+                        name: shown,
+                    },
+                    ty: str_ty(),
+                    span,
+                }))
+            }
+            "variant" => {
+                if args.len() != 1 {
+                    return Err(CompileError::new(span, "variant expects one enum"));
+                }
+                let base = self.check_expr(&args[0], None)?;
+                let Ty::Enum(enum_name) = &base.ty else {
+                    return Err(CompileError::new(span, "variant expects an enum"));
+                };
+                let names = ENUMS.with(|slots| {
+                    slots
+                        .borrow()
+                        .iter()
+                        .find(|def| def.name == *enum_name)
+                        .map(|def| def.variants.iter().map(|(name, _)| name.clone()).collect())
+                        .unwrap_or_default()
+                });
+                Ok(Some(ir::Expr {
+                    kind: ir::ExprKind::VariantName {
+                        base: Box::new(base),
+                        names,
+                    },
+                    ty: str_ty(),
+                    span,
+                }))
+            }
+            "is_case" => {
+                if args.len() != 2 {
+                    return Err(CompileError::new(span, "is_case expects an enum and a name"));
+                }
+                let base = self.check_expr(&args[0], None)?;
+                let Ty::Enum(enum_name) = &base.ty else {
+                    return Err(CompileError::new(span, "is_case expects an enum"));
+                };
+                let name_expr = self.check_expr(&args[1], Some(&str_ty()))?;
+                let tag = if let ir::ExprKind::Str(text) = &name_expr.kind {
+                    let variants = ENUMS.with(|slots| {
+                        slots
+                            .borrow()
+                            .iter()
+                            .find(|def| def.name == *enum_name)
+                            .map(|def| def.variants.clone())
+                            .unwrap_or_default()
+                    });
+                    let Some(index) = variants.iter().position(|(variant, _)| variant == text) else {
+                        return Err(CompileError::new(span, format!("'{text}' is not a case of {enum_name}")));
+                    };
+                    Some(index as i64)
+                } else {
+                    None
+                };
+                Ok(Some(ir::Expr {
+                    kind: ir::ExprKind::IsCase {
+                        base: Box::new(base),
+                        name: Box::new(name_expr),
+                        tag,
+                    },
+                    ty: Ty::Bool,
+                    span,
+                }))
+            }
+            "fields" => {
+                if args.len() != 1 {
+                    return Err(CompileError::new(span, "fields expects one value"));
+                }
+                let base = self.check_expr(&args[0], None)?;
+                let groups = match &base.ty {
+                    Ty::Struct(struct_name) => {
+                        let fields = STRUCTS.with(|slots| {
+                            slots
+                                .borrow()
+                                .iter()
+                                .find(|(name, _)| name == struct_name)
+                                .map(|(_, fields)| fields.clone())
+                                .unwrap_or_default()
+                        });
+                        if fields.len() > 8 {
+                            return Err(CompileError::new(span, "fields keeps up to 8 names"));
+                        }
+                        vec![ir::FieldGroup { tag: -1, fields }]
+                    }
+                    Ty::Enum(enum_name) => {
+                        let variants = ENUMS.with(|slots| {
+                            slots
+                                .borrow()
+                                .iter()
+                                .find(|def| def.name == *enum_name)
+                                .map(|def| def.variants.clone())
+                                .unwrap_or_default()
+                        });
+                        let mut groups = Vec::new();
+                        for (index, (_, fields)) in variants.into_iter().enumerate() {
+                            if fields.len() > 8 {
+                                return Err(CompileError::new(span, "fields keeps up to 8 names"));
+                            }
+                            groups.push(ir::FieldGroup {
+                                tag: index as i64,
+                                fields,
+                            });
+                        }
+                        groups
+                    }
+                    _ => return Err(CompileError::new(span, "fields expects a struct or an enum")),
+                };
+                Ok(Some(ir::Expr {
+                    kind: ir::ExprKind::Fields {
+                        base: Box::new(base),
+                        groups,
+                    },
+                    ty: Ty::Table,
+                    span,
+                }))
+            }
+            _ => Ok(None),
+        }
+    }
+
     fn check_call(&mut self, name: &str, args: &[ast::Expr], span: Span) -> Result<ir::Expr> {
+        if let Some(expr) = self.case_call(name, args, span)? {
+            return Ok(expr);
+        }
+        if let Some(expr) = self.reflect_call(name, args, span)? {
+            return Ok(expr);
+        }
+        if let Some(expr) = self.struct_read(name, args, span)? {
+            return Ok(expr);
+        }
         if is_builtin(name) {
             return self.check_builtin(name, args, span);
         }
@@ -2731,6 +3266,263 @@ impl<'a> Checker<'a> {
                 }
                 Ok(Some((checked, text)))
             }
+            _ => self.added_call(name, args, span),
+        }
+    }
+
+    fn struct_fields(name: &str) -> Vec<(String, Ty)> {
+        STRUCTS.with(|slots| {
+            slots
+                .borrow()
+                .iter()
+                .find(|(found, _)| found == name)
+                .map(|(_, fields)| fields.clone())
+                .unwrap_or_default()
+        })
+    }
+
+    fn struct_read(&mut self, name: &str, args: &[ast::Expr], span: Span) -> Result<Option<ir::Expr>> {
+        if args.len() != 1 {
+            return Ok(None);
+        }
+        let ast::ExprKind::Var(var) = &args[0].kind else {
+            return Ok(None);
+        };
+        let Some(Ty::Struct(struct_name)) = self.lookup(var) else {
+            return Ok(None);
+        };
+        let fields = Self::struct_fields(&struct_name);
+        let Some((_, ty)) = fields.iter().find(|(field, _)| field == name) else {
+            return Err(CompileError::new(
+                span,
+                format!("{struct_name} has no field '{name}'"),
+            ));
+        };
+        let base = self.check_expr(&args[0], None)?;
+        Ok(Some(ir::Expr {
+            kind: ir::ExprKind::Field {
+                base: Box::new(base),
+                name: name.to_string(),
+            },
+            ty: ty.clone(),
+            span,
+        }))
+    }
+
+    fn struct_place(&mut self, expr: &ast::Expr) -> Result<Option<LValue>> {
+        let ast::ExprKind::Call { name, args } = &expr.kind else {
+            return Ok(None);
+        };
+        if args.len() != 1 {
+            return Ok(None);
+        }
+        let ast::ExprKind::Var(var) = &args[0].kind else {
+            return Ok(None);
+        };
+        let Some(Ty::Struct(struct_name)) = self.lookup(var) else {
+            return Ok(None);
+        };
+        let fields = Self::struct_fields(&struct_name);
+        let Some((_, ty)) = fields.iter().find(|(field, _)| field == name) else {
+            return Err(CompileError::new(
+                expr.span,
+                format!("{struct_name} has no field '{name}'"),
+            ));
+        };
+        let base = self.check_expr(&args[0], None)?;
+        Ok(Some(LValue::Field {
+            base,
+            name: name.clone(),
+            ty: ty.clone(),
+        }))
+    }
+
+    fn added_call(
+        &mut self,
+        name: &str,
+        args: &[ast::Expr],
+        span: Span,
+    ) -> Result<Option<(Vec<ir::Expr>, Ty)>> {
+        let text = str_ty();
+        let table = |this: &mut Self, expr: &ast::Expr| this.arg_table(expr, span, name);
+        match name {
+            "arg_count" => {
+                self.one_name(args, 0, span, name)?;
+                Ok(Some((Vec::new(), Ty::I64)))
+            }
+            "arg" => {
+                self.one_name(args, 1, span, name)?;
+                Ok(Some((vec![self.arg_i64(&args[0])?], text)))
+            }
+            "format" => {
+                if args.is_empty() || args.len() > 9 {
+                    return Err(CompileError::new(span, "format expects a pattern and up to 8 values"));
+                }
+                let mut checked = vec![self.arg_str(&args[0])?];
+                for arg in args.iter().skip(1) {
+                    let value = self.check_expr(arg, None)?;
+                    if value.ty != text && !value.ty.is_numeric() && value.ty != Ty::Bool {
+                        return Err(CompileError::new(arg.span, "format fills {} with text or a number"));
+                    }
+                    checked.push(value);
+                }
+                Ok(Some((checked, text)))
+            }
+            "json_get" | "hash" | "file_hash" => {
+                self.one_name(args, if name == "json_get" { 2 } else { 1 }, span, name)?;
+                let mut checked = vec![self.arg_str(&args[0])?];
+                if name == "json_get" {
+                    checked.push(self.arg_str(&args[1])?);
+                }
+                Ok(Some((checked, text)))
+            }
+            "time_parse" => {
+                self.one_name(args, 1, span, name)?;
+                Ok(Some((vec![self.arg_str(&args[0])?], Ty::I64)))
+            }
+            "map_file" => {
+                self.one_name(args, 1, span, name)?;
+                Ok(Some((vec![self.arg_str(&args[0])?], text.clone())))
+            }
+            "map_len" => {
+                self.one_name(args, 1, span, name)?;
+                let arg = self.check_expr(&args[0], None)?;
+                if !arg.ty.is_ptr() {
+                    return Err(CompileError::new(span, "map_len expects a mapped file"));
+                }
+                Ok(Some((vec![arg], Ty::I64)))
+            }
+            "unmap" | "tcp_close" => {
+                self.one_name(args, 1, span, name)?;
+                let arg = if name == "unmap" {
+                    let arg = self.check_expr(&args[0], None)?;
+                    if !arg.ty.is_ptr() {
+                        return Err(CompileError::new(span, "unmap expects a mapped file"));
+                    }
+                    arg
+                } else {
+                    self.arg_i64(&args[0])?
+                };
+                Ok(Some((vec![arg], Ty::Void)))
+            }
+            "write_cols" => {
+                self.one_name(args, 2, span, name)?;
+                Ok(Some((vec![self.arg_str(&args[0])?, table(self, &args[1])?], Ty::I64)))
+            }
+            "read_cols" => {
+                self.one_name(args, 1, span, name)?;
+                Ok(Some((vec![self.arg_str(&args[0])?], Ty::Table)))
+            }
+            "tcp_connect" => {
+                self.one_name(args, 2, span, name)?;
+                Ok(Some((vec![self.arg_str(&args[0])?, self.arg_i64(&args[1])?], Ty::I64)))
+            }
+            "tcp_send" => {
+                self.one_name(args, 2, span, name)?;
+                Ok(Some((vec![self.arg_i64(&args[0])?, self.arg_str(&args[1])?], Ty::I64)))
+            }
+            "tcp_recv" => {
+                self.one_name(args, 2, span, name)?;
+                Ok(Some((vec![self.arg_i64(&args[0])?, self.arg_i64(&args[1])?], text)))
+            }
+            "serve" => {
+                self.one_name(args, 2, span, name)?;
+                Ok(Some((vec![self.arg_i64(&args[0])?, table(self, &args[1])?], Ty::I64)))
+            }
+            "text_match_re" => {
+                self.one_name(args, 2, span, name)?;
+                Ok(Some((vec![self.arg_str(&args[0])?, self.arg_str(&args[1])?], Ty::Bool)))
+            }
+            "text_replace_re" => {
+                self.one_name(args, 3, span, name)?;
+                Ok(Some((
+                    vec![self.arg_str(&args[0])?, self.arg_str(&args[1])?, self.arg_str(&args[2])?],
+                    text,
+                )))
+            }
+            "replace_re" | "csv_replace_re" => {
+                if args.len() == 3 {
+                    Ok(Some((
+                        vec![self.arg_str(&args[0])?, self.arg_str(&args[1])?, self.arg_str(&args[2])?],
+                        text,
+                    )))
+                } else if args.len() == 4 {
+                    Ok(Some((
+                        vec![
+                            table(self, &args[0])?,
+                            self.arg_col(&args[1], span, name)?,
+                            self.arg_str(&args[2])?,
+                            self.arg_str(&args[3])?,
+                        ],
+                        Ty::Void,
+                    )))
+                } else {
+                    Err(CompileError::new(span, "replace_re expects text or a column"))
+                }
+            }
+            "csv_match_col" => {
+                self.one_name(args, 3, span, name)?;
+                Ok(Some((
+                    vec![table(self, &args[0])?, self.arg_col(&args[1], span, name)?, self.arg_str(&args[2])?],
+                    Ty::Table,
+                )))
+            }
+            "csv_asof" => {
+                self.one_name(args, 4, span, name)?;
+                Ok(Some((
+                    vec![
+                        table(self, &args[0])?,
+                        table(self, &args[1])?,
+                        self.arg_col(&args[2], span, name)?,
+                        self.arg_col(&args[3], span, name)?,
+                    ],
+                    Ty::Table,
+                )))
+            }
+            "csv_query" => {
+                self.one_name(args, 2, span, name)?;
+                Ok(Some((vec![table(self, &args[0])?, self.arg_str(&args[1])?], Ty::Table)))
+            }
+            "csv_time_col" => {
+                self.one_name(args, 3, span, name)?;
+                Ok(Some((
+                    vec![table(self, &args[0])?, self.arg_col(&args[1], span, name)?, self.arg_str(&args[2])?],
+                    Ty::Void,
+                )))
+            }
+            "csv_confusion" | "csv_tree" => {
+                self.one_name(args, 3, span, name)?;
+                Ok(Some((
+                    vec![
+                        table(self, &args[0])?,
+                        self.arg_col(&args[1], span, name)?,
+                        self.arg_col(&args[2], span, name)?,
+                    ],
+                    Ty::Table,
+                )))
+            }
+            "data_dot" => {
+                self.one_name(args, 3, span, name)?;
+                let a = self.check_expr(&args[0], Some(&Ty::Ptr(Box::new(Ty::F32))))?;
+                let b = self.check_expr(&args[1], Some(&Ty::Ptr(Box::new(Ty::F32))))?;
+                let n = self.arg_i64(&args[2])?;
+                Ok(Some((vec![a, b, n], Ty::F32)))
+            }
+            "data_matmul" => {
+                self.one_name(args, 6, span, name)?;
+                let f32p = Ty::Ptr(Box::new(Ty::F32));
+                Ok(Some((
+                    vec![
+                        self.check_expr(&args[0], Some(&f32p))?,
+                        self.check_expr(&args[1], Some(&f32p))?,
+                        self.check_expr(&args[2], Some(&f32p))?,
+                        self.arg_i64(&args[3])?,
+                        self.arg_i64(&args[4])?,
+                        self.arg_i64(&args[5])?,
+                    ],
+                    Ty::Void,
+                )))
+            }
             _ => Ok(None),
         }
     }
@@ -3299,6 +4091,13 @@ fn always_returns(stmts: &[ir::Stmt]) -> bool {
                     return true;
                 }
             }
+            ir::StmtKind::Match { arms, default, .. } => {
+                let arms_return = arms.iter().all(|arm| always_returns(&arm.body));
+                let default_returns = default.is_empty() || always_returns(default);
+                if arms_return && default_returns {
+                    return true;
+                }
+            }
             _ => {}
         }
     }
@@ -3454,6 +4253,21 @@ fn walk_effect(stmts: &[ir::Stmt], effect: &mut DirectEffect) {
                     walk_effect_expr(expr, effect);
                 }
             }
+            ir::StmtKind::Break | ir::StmtKind::Continue => {}
+            ir::StmtKind::Switch { expr, cases, default } => {
+                walk_effect_expr(expr, effect);
+                for (_, body) in cases {
+                    walk_effect(body, effect);
+                }
+                walk_effect(default, effect);
+            }
+            ir::StmtKind::Match { expr, arms, default } => {
+                walk_effect_expr(expr, effect);
+                for arm in arms {
+                    walk_effect(&arm.body, effect);
+                }
+                walk_effect(default, effect);
+            }
         }
     }
 }
@@ -3466,6 +4280,7 @@ fn walk_effect_lvalue(lvalue: &LValue, effect: &mut DirectEffect) {
             walk_effect_expr(index, effect);
         }
         LValue::Deref { ptr, .. } => walk_effect_expr(ptr, effect),
+        LValue::Field { base, .. } => walk_effect_expr(base, effect),
     }
 }
 
@@ -3491,6 +4306,19 @@ fn walk_effect_expr(expr: &ir::Expr, effect: &mut DirectEffect) {
         }
         ir::ExprKind::Addr(lvalue) => walk_effect_lvalue(lvalue, effect),
         ir::ExprKind::Spawn { .. } => effect.ok = false,
+        ir::ExprKind::Make { args, .. } => {
+            for arg in args {
+                walk_effect_expr(arg, effect);
+            }
+        }
+        ir::ExprKind::TypeName { base, .. } | ir::ExprKind::VariantName { base, .. } => {
+            walk_effect_expr(base, effect);
+        }
+        ir::ExprKind::IsCase { base, name, .. } => {
+            walk_effect_expr(base, effect);
+            walk_effect_expr(name, effect);
+        }
+        ir::ExprKind::Fields { base, .. } => walk_effect_expr(base, effect),
         _ => {}
     }
 }
@@ -3640,6 +4468,34 @@ impl<'a> ParWalk<'a> {
                 self.lvalue_atomic(lhs)?;
                 self.expr(rhs, ParMode::Normal)?;
             }
+            ir::StmtKind::Break | ir::StmtKind::Continue => {
+                return Err(CompileError::new(
+                    stmt.span,
+                    "break and continue are not allowed inside parallel for",
+                ));
+            }
+            ir::StmtKind::Switch { expr, cases, default } => {
+                self.expr(expr, ParMode::Normal)?;
+                for (_, body) in cases {
+                    self.locals.push(HashSet::new());
+                    self.stmts(body)?;
+                    self.locals.pop();
+                }
+                self.locals.push(HashSet::new());
+                self.stmts(default)?;
+                self.locals.pop();
+            }
+            ir::StmtKind::Match { expr, arms, default } => {
+                self.expr(expr, ParMode::Normal)?;
+                for arm in arms {
+                    self.locals.push(HashSet::new());
+                    self.stmts(&arm.body)?;
+                    self.locals.pop();
+                }
+                self.locals.push(HashSet::new());
+                self.stmts(default)?;
+                self.locals.pop();
+            }
         }
         Ok(())
     }
@@ -3674,6 +4530,10 @@ impl<'a> ParWalk<'a> {
             LValue::Deref { .. } => Err(CompileError::new(
                 span,
                 "a parallel loop cannot write through an unindexed pointer",
+            )),
+            LValue::Field { .. } => Err(CompileError::new(
+                span,
+                "a parallel loop cannot write a struct field",
             )),
         }
     }
@@ -3762,6 +4622,19 @@ impl<'a> ParWalk<'a> {
             | ir::ExprKind::Bool(_)
             | ir::ExprKind::Str(_)
             | ir::ExprKind::Null => Ok(()),
+            ir::ExprKind::Field { base, .. } => self.expr(base, mode),
+            ir::ExprKind::Make { args, .. } => {
+                for arg in args {
+                    self.expr(arg, mode)?;
+                }
+                Ok(())
+            }
+            ir::ExprKind::TypeName { base, .. } | ir::ExprKind::VariantName { base, .. } => self.expr(base, mode),
+            ir::ExprKind::IsCase { base, name, .. } => {
+                self.expr(base, mode)?;
+                self.expr(name, mode)
+            }
+            ir::ExprKind::Fields { base, .. } => self.expr(base, mode),
         }
     }
 
@@ -3773,6 +4646,7 @@ impl<'a> ParWalk<'a> {
                 self.expr(index, ParMode::Normal)
             }
             LValue::Deref { ptr, .. } => self.expr(ptr, ParMode::Normal),
+            LValue::Field { base, .. } => self.expr(base, ParMode::Normal),
         }
     }
 
@@ -3837,7 +4711,14 @@ fn uses_var(expr: &ir::Expr, name: &str) -> bool {
             LValue::Var { name: found, .. } => found == name,
             LValue::Index { base, index, .. } => uses_var(base, name) || uses_var(index, name),
             LValue::Deref { ptr, .. } => uses_var(ptr, name),
+            LValue::Field { base, .. } => uses_var(base, name),
         },
+        ir::ExprKind::Field { base, .. } => uses_var(base, name),
+        ir::ExprKind::Make { args, .. } => args.iter().any(|arg| uses_var(arg, name)),
+        ir::ExprKind::TypeName { base, .. } | ir::ExprKind::VariantName { base, .. } | ir::ExprKind::Fields { base, .. } => {
+            uses_var(base, name)
+        }
+        ir::ExprKind::IsCase { base, name: case, .. } => uses_var(base, name) || uses_var(case, name),
         _ => false,
     }
 }
@@ -3941,6 +4822,17 @@ fn device_stmt(stmt: &ir::Stmt, index: &str, ptrs: &mut HashMap<String, Affine>)
         | ir::StmtKind::Return(_)
         | ir::StmtKind::Overlap { .. }
         | ir::StmtKind::AtomicAdd { .. } => false,
+        ir::StmtKind::Break | ir::StmtKind::Continue => true,
+        ir::StmtKind::Switch { expr, cases, default } => {
+            device_expr(expr, index, ptrs)
+                && cases.iter().all(|(_, body)| device_stmts(body, index, ptrs))
+                && device_stmts(default, index, ptrs)
+        }
+        ir::StmtKind::Match { expr, arms, default } => {
+            device_expr(expr, index, ptrs)
+                && arms.iter().all(|arm| device_stmts(&arm.body, index, ptrs))
+                && device_stmts(default, index, ptrs)
+        }
     }
 }
 
@@ -3948,7 +4840,7 @@ fn device_lvalue(lvalue: &LValue, index: &str, ptrs: &mut HashMap<String, Affine
     match lvalue {
         LValue::Var { .. } => true,
         LValue::Index { base, index: at, .. } => device_index(base, at, index, ptrs),
-        LValue::Deref { .. } => false,
+        LValue::Deref { .. } | LValue::Field { .. } => false,
     }
 }
 
@@ -3976,7 +4868,14 @@ fn device_expr(expr: &ir::Expr, index: &str, ptrs: &mut HashMap<String, Affine>)
     match &expr.kind {
         ir::ExprKind::Index { base, index: at } => device_index(base, at, index, ptrs),
         ir::ExprKind::Var(_) => !expr.ty.is_ptr(),
-        ir::ExprKind::Call { .. } | ir::ExprKind::Spawn { .. } | ir::ExprKind::Addr(_) => false,
+        ir::ExprKind::Call { .. }
+        | ir::ExprKind::Spawn { .. }
+        | ir::ExprKind::Addr(_)
+        | ir::ExprKind::TypeName { .. }
+        | ir::ExprKind::VariantName { .. }
+        | ir::ExprKind::IsCase { .. }
+        | ir::ExprKind::Fields { .. } => false,
+        ir::ExprKind::Make { args, .. } => args.iter().all(|arg| device_expr(arg, index, ptrs)),
         ir::ExprKind::Unary {
             op: UnaryOp::Deref, ..
         } => false,
@@ -4019,6 +4918,18 @@ fn validate_gpu(function: &ir::Function) -> Result<()> {
                     walk(else_body)?;
                 }
                 ir::StmtKind::While { body, .. } | ir::StmtKind::For { body, .. } => walk(body)?,
+                ir::StmtKind::Switch { cases, default, .. } => {
+                    for (_, body) in cases {
+                        walk(body)?;
+                    }
+                    walk(default)?;
+                }
+                ir::StmtKind::Match { arms, default, .. } => {
+                    for arm in arms {
+                        walk(&arm.body)?;
+                    }
+                    walk(default)?;
+                }
                 _ => {}
             }
         }

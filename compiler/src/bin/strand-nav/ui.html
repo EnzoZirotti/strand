@@ -80,7 +80,7 @@
   .wrap { max-width: 1040px; padding: 28px 32px 64px; }
   h1 { font-size: 28px; font-weight: 650; margin: 0 0 6px; }
   .lede { color: var(--muted); margin: 0 0 22px; max-width: 62ch; }
-  .cards { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 14px; }
+  .cards, .starters { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 10px; }
   .card, .env, .tool {
     background: var(--card);
     border: 1px solid var(--line);
@@ -103,6 +103,20 @@
   .danger { background: white; color: var(--danger); border-color: #e4c1c1; }
   h2.section { margin: 28px 0 10px; font-size: 18px; }
   .chips { display: flex; flex-wrap: wrap; gap: 8px; }
+  .starter {
+    display: flex;
+    flex-direction: column;
+    align-items: flex-start;
+    gap: 2px;
+    text-align: left;
+    background: white;
+    border: 1px solid var(--line);
+    border-radius: 12px;
+    padding: 12px 14px;
+  }
+  .starter strong { font-weight: 650; }
+  .starter span { color: var(--muted); font-size: 13px; }
+  .starter:hover { border-color: var(--green); }
   .chip, .file {
     background: white;
     border: 1px solid var(--line);
@@ -119,6 +133,7 @@
     padding: 8px 10px;
     min-width: 180px;
   }
+  form.create select { width: 280px; max-width: 100%; }
   .error { color: var(--danger); min-height: 1.2em; margin: 8px 0 0; }
   table { width: 100%; border-collapse: collapse; background: white; border-radius: 12px; overflow: hidden; }
   th, td { text-align: left; padding: 8px 10px; border-bottom: 1px solid var(--line); vertical-align: top; }
@@ -152,31 +167,32 @@
   #doc-toc { position: sticky; top: 16px; display: flex; flex-direction: column; gap: 6px; }
   #doc-toc a { color: var(--muted); text-decoration: none; font-size: 13px; }
   #doc-toc a:hover { color: var(--text); }
-  #page-ide { height: 100%; display: flex; flex-direction: column; background: #101814; color: #d7eee2; }
+  #page-ide { height: 100%; display: flex; flex-direction: column; background: #101814; color: #f4fff8; }
   #ide-welcome { margin: auto; max-width: 460px; text-align: center; padding: 32px; }
   #ide-welcome h2 { margin-bottom: 8px; }
-  #ide-welcome p { color: #8eaa9b; }
+  #ide-welcome p { color: #d7eee2; }
   #ide-app { flex: 1; min-height: 0; display: grid; grid-template-rows: auto minmax(0, 1fr) minmax(260px, 40vh) auto; }
   .toolbar {
     display: flex; gap: 8px; align-items: center; padding: 8px 12px;
     background: #0c1612; border-bottom: 1px solid #24362c;
   }
   .toolbar .name { font-weight: 650; }
-  .toolbar .file-label { color: #8eaa9b; }
+  .toolbar .name { color: #f7fffb; }
+  .toolbar .file-label { color: #d7eee2; }
   .spacer { flex: 1; }
   .seg { display: flex; border: 1px solid #345444; border-radius: 8px; overflow: hidden; }
-  .seg button { background: transparent; color: #d7eee2; border: 0; padding: 6px 10px; }
+  .seg button { background: transparent; color: #f4fff8; border: 0; padding: 6px 10px; }
   .seg button.on { background: var(--green); color: white; }
-  .act { background: #1c3328; color: #e7f5ec; border: 1px solid #345444; border-radius: 8px; padding: 6px 12px; }
+  .act { background: #1c3328; color: #f7fffb; border: 1px solid #345444; border-radius: 8px; padding: 6px 12px; }
   .act:disabled { opacity: 0.55; cursor: default; }
   .act.primary { background: var(--green); border-color: var(--green); color: white; }
   .unsaved { color: #e3b341; font-size: 12px; }
   .workspace { display: grid; grid-template-columns: 210px minmax(0, 1fr); min-height: 0; }
   .tree { background: #0c1612; border-right: 1px solid #24362c; padding: 8px; overflow: auto; display: flex; flex-direction: column; gap: 4px; }
-  .tree button.file { display: block; width: 100%; text-align: left; background: transparent; color: #d7eee2; border: 0; border-radius: 6px; padding: 6px 8px; }
+  .tree button.file { display: block; width: 100%; text-align: left; background: transparent; color: #f4fff8; border: 0; border-radius: 6px; padding: 6px 8px; }
   .tree button.file.on { background: #1c3328; }
   .tree form { display: flex; gap: 4px; margin-top: auto; }
-  .tree input { min-width: 0; flex: 1; background: #14221c; color: #d7eee2; border-color: #345444; }
+  .tree input { min-width: 0; flex: 1; background: #14221c; color: #f7fffb; border-color: #345444; }
   .stage { min-width: 0; min-height: 0; display: grid; }
   .cell-mark {
     width: 14px; height: 14px; flex: 0 0 auto; box-sizing: border-box;
@@ -197,12 +213,12 @@
   .notebook { overflow: auto; padding: 16px 18px 28px; background: #101814; display: flex; flex-direction: column; gap: 12px; }
   .notebook[hidden] { display: none; }
   .cell { border: 1px solid #345444; border-radius: 10px; background: #14221c; }
-  .cell-bar { display: flex; gap: 8px; align-items: center; padding: 6px 8px; color: #8eaa9b; font-size: 12px; }
-  .cell textarea { display: block; width: 100%; min-height: 72px; border: 0; border-top: 1px solid #24362c; background: #101c16; color: #f4fff8; font: 15px/22px "Cascadia Code", Consolas, monospace; padding: 8px 10px; resize: vertical; }
+  .cell-bar { display: flex; gap: 8px; align-items: center; padding: 6px 8px; color: #d7eee2; font-size: 13px; }
+  .cell textarea { display: block; width: 100%; min-height: 72px; border: 0; border-top: 1px solid #24362c; background: #101c16; color: #f7fffb; font: 600 16px/24px "Cascadia Code", Consolas, monospace; padding: 8px 10px; resize: vertical; }
   .cell textarea:focus { outline: none; }
-  .cell-out { display: block; margin: 0; white-space: normal; overflow: hidden; color: #d7eee2; background: #0c1612; border-top: 1px solid #24362c; }
+  .cell-out { display: block; margin: 0; white-space: normal; overflow: hidden; color: #f4fff8; background: #0c1612; border-top: 1px solid #24362c; }
   .cell-out:empty { display: none; }
-  .cell-out-text { margin: 0; padding: 8px 10px; white-space: pre-wrap; color: #d7eee2; font: 13px/1.45 "Cascadia Code", Consolas, monospace; }
+  .cell-out-text { margin: 0; padding: 8px 10px; white-space: pre-wrap; color: #f4fff8; font: 600 14px/1.5 "Cascadia Code", Consolas, monospace; }
   .cell-out .sheet-block { height: 420px; max-height: 420px; border-top: 0; }
   .cell-out .sheet-body { overflow-x: hidden; overflow-y: scroll; overscroll-behavior: contain; }
   .cell-out .sheet-x { overflow-x: scroll; }
@@ -211,28 +227,29 @@
   .cell-out .sheet-body::-webkit-scrollbar-track { background: #e7f2eb; }
   .cell-tools { display: flex; gap: 8px; }
   .gutter {
-    overflow: hidden; padding: 8px 8px 8px 0; text-align: right; color: #6d8478;
+    overflow: hidden; padding: 8px 8px 8px 0; text-align: right; color: #d7eee2;
     background: #101c16; user-select: none;
-    font: 15px/22px "Cascadia Code", Consolas, monospace;
+    font: 600 16px/24px "Cascadia Code", Consolas, monospace;
   }
-  .gutter div { height: 22px; line-height: 22px; }
+  .gutter div { height: 24px; line-height: 24px; cursor: pointer; }
   .gutter div.bad { color: #ffb4b4; background: rgba(224, 108, 108, 0.18); }
+  .gutter div.stop { background: rgba(196, 72, 72, 0.55); color: #fff; }
   .codewrap { position: relative; min-width: 0; min-height: 0; }
   #hl, #src {
     position: absolute; inset: 0; box-sizing: border-box; margin: 0; border: 0; padding: 8px 12px;
-    font: 15px/22px "Cascadia Code", Consolas, monospace; tab-size: 2; white-space: pre; overflow: auto;
+    font: 600 16px/24px "Cascadia Code", Consolas, monospace; tab-size: 2; white-space: pre; overflow: auto;
   }
-  #hl { color: #d7eee2; pointer-events: none; overflow: hidden; }
+  #hl { color: #f7fffb; pointer-events: none; overflow: hidden; }
   #src { color: transparent; background: transparent; caret-color: #f4fff8; resize: none; }
   #src::selection { background: rgba(61, 190, 120, 0.35); }
   #src:focus { outline: none; }
   .cell-code { position: relative; }
   .cell-code pre, .cell-code textarea {
     display: block; width: 100%; min-height: 72px; margin: 0; border: 0; border-top: 1px solid #24362c;
-    box-sizing: border-box; padding: 8px 10px; font: 15px/22px "Cascadia Code", Consolas, monospace;
+    box-sizing: border-box; padding: 8px 10px; font: 600 16px/24px "Cascadia Code", Consolas, monospace;
     tab-size: 2; white-space: pre-wrap; overflow: auto;
   }
-  .cell-code pre { position: absolute; inset: 0; height: 100%; color: #d7eee2; pointer-events: none; background: #101c16; }
+  .cell-code pre { position: absolute; inset: 0; height: 100%; color: #f7fffb; pointer-events: none; background: #101c16; }
   .cell-code textarea { position: relative; color: transparent; caret-color: #f4fff8; background: transparent; resize: vertical; }
   .cell-code textarea:focus { outline: none; }
   .cell-code textarea::selection { background: rgba(61, 190, 120, 0.35); }
@@ -242,31 +259,31 @@
     padding: 4px;
   }
   #complete[hidden] { display: none; }
-  #complete button { display: flex; width: 100%; gap: 12px; align-items: center; text-align: left; background: transparent; color: #e7f5ec; border: 0; border-radius: 6px; padding: 4px 8px; font: 13px/20px "Cascadia Code", Consolas, monospace; }
+  #complete button { display: flex; width: 100%; gap: 12px; align-items: center; text-align: left; background: transparent; color: #f7fffb; border: 0; border-radius: 6px; padding: 4px 8px; font: 600 14px/22px "Cascadia Code", Consolas, monospace; }
   #complete button.on, #complete button:hover { background: #1c3328; }
-  #complete .tag { margin-left: auto; color: #8eaa9b; font-size: 11px; }
+  #complete .tag { margin-left: auto; color: #d7eee2; font-size: 12px; }
   #sig {
     position: fixed; z-index: 31; width: 340px; height: 176px; max-width: calc(100vw - 16px);
     display: flex; flex-direction: column; overflow: hidden;
     background: #0c1612; border: 1px solid #345444; border-radius: 8px; box-shadow: 0 10px 28px rgba(0, 0, 0, 0.35);
-    padding: 10px 0 8px; color: #d7eee2;
+    padding: 10px 0 8px; color: #f4fff8;
   }
   #sig[hidden] { display: none; }
-  #sig .sig-name { flex: none; padding: 0 12px; color: #79c0ff; font: 13px/1.4 "Cascadia Code", Consolas, monospace; }
+  #sig .sig-name { flex: none; padding: 0 12px; color: #9dccff; font: 600 14px/1.4 "Cascadia Code", Consolas, monospace; }
   #sig .sig-scroll { flex: 1; min-height: 0; overflow: auto; overscroll-behavior: contain; padding: 0 12px 2px; }
   #sig .sig-scroll::-webkit-scrollbar { width: 8px; }
   #sig .sig-scroll::-webkit-scrollbar-thumb { background: #345444; border-radius: 4px; }
-  #sig .sig-about { margin: 8px 0 0; color: #d7eee2; font: 13px/1.45 "Segoe UI", sans-serif; }
-  #sig .sig-ex { margin: 4px 0 0; color: #f0c48a; font: 12px/1.45 "Cascadia Code", Consolas, monospace; white-space: pre-wrap; }
-  .kw { color: #7dcea0; }
-  .fn { color: #79c0ff; }
-  .ty { color: #e3b341; }
-  .st { color: #f0c48a; }
-  .cm { color: #6d8478; }
-  .nu { color: #e0a36a; }
+  #sig .sig-about { margin: 8px 0 0; color: #f4fff8; font: 14px/1.45 "Segoe UI", sans-serif; }
+  #sig .sig-ex { margin: 4px 0 0; color: #ffd7a3; font: 600 13px/1.45 "Cascadia Code", Consolas, monospace; white-space: pre-wrap; }
+  .kw { color: #b6f5cf; }
+  .fn { color: #9dccff; }
+  .ty { color: #ffd166; }
+  .st { color: #ffd7a3; }
+  .cm { color: #d5e6dc; }
+  .nu { color: #ffc48a; }
   .panel { background: #0c1612; border-top: 1px solid #24362c; display: grid; grid-template-rows: auto minmax(0, 1fr); min-height: 0; }
   .tabs { display: flex; gap: 4px; padding: 4px 8px 0; }
-  .tabs button { background: transparent; color: #8aa394; border: 0; border-bottom: 2px solid transparent; padding: 6px 10px; }
+  .tabs button { background: transparent; color: #d7eee2; border: 0; border-bottom: 2px solid transparent; padding: 6px 10px; }
   .tabs button.on { color: white; border-bottom-color: var(--green); }
   .view { margin: 0; border-radius: 0; white-space: pre-wrap; min-height: 0; }
   #output {
@@ -283,9 +300,9 @@
     padding: 8px 12px;
     overflow: visible;
     white-space: pre-wrap;
-    color: #d7eee2;
+    color: #f4fff8;
     background: transparent;
-    font: 13px/1.5 "Cascadia Code", Consolas, monospace;
+    font: 600 14px/1.5 "Cascadia Code", Consolas, monospace;
   }
   #output.only-text .out-text { flex: 0 0 auto; }
   .sheet-block {
@@ -411,14 +428,14 @@
   .chart-fig svg { max-width: 100%; height: auto; display: block; }
   #problems { padding: 8px 12px; overflow: auto; }
   #problems button { display: block; width: 100%; text-align: left; background: transparent; color: #ffb4b4; border: 0; padding: 4px 0; font-family: Consolas, monospace; font-size: 13px; }
-  #problems .ok { color: #8eaa9b; margin: 0; }
+  #problems .ok { color: #d7eee2; margin: 0; }
   .statusbar {
     display: flex; gap: 16px; align-items: center; padding: 4px 12px;
-    background: #0c1612; color: #8eaa9b; font-size: 12px; border-top: 1px solid #24362c;
+    background: #0c1612; color: #d7eee2; font-size: 13px; border-top: 1px solid #24362c;
   }
-  .mode-note { color: #8eaa9b; font-size: 12px; }
+  .mode-note { color: #d7eee2; font-size: 13px; }
   @media (max-width: 980px) {
-    .cards, .tools, .learn { grid-template-columns: 1fr; }
+    .cards, .starters, .tools, .learn { grid-template-columns: 1fr; }
     #doc-toc { position: static; }
   }
   @media (max-width: 800px) {
@@ -470,29 +487,9 @@
 <main>
   <section id="page-home">
     <div class="wrap">
-      <h1>Strand Navigator</h1>
-      <p class="lede">Create a project, edit a program, and compile it to a native binary. This is the home for the language: the IDE, the guide, and the toolchain.</p>
-      <div class="cards">
-        <article class="card">
-          <h2>Strand IDE</h2>
-          <p>Edit, check, build, and run the open project.</p>
-          <button type="button" id="launch-ide">Launch</button>
-        </article>
-        <article class="card amber">
-          <h2>Learning</h2>
-          <p>Development, data, and systems. Data includes how a table uses cores, and how to shape an analytics or file job.</p>
-          <button type="button" data-page="learn">Open</button>
-        </article>
-        <article class="card slate">
-          <h2>Toolchain</h2>
-          <p>The C compiler and CUDA toolkit this machine will use, plus every command.</p>
-          <button type="button" data-page="toolchain">Open</button>
-        </article>
-      </div>
-      <h2 class="section">Open an example</h2>
-      <div class="chips" id="example-chips"></div>
-      <h2 class="section">Projects</h2>
-      <div class="chips" id="home-projects"></div>
+      <h1>Strand</h1>
+      <p class="lede">A systems language that compiles to a native program. The same file can hold a table, a thread pool, an enum, or a notebook.</p>
+      <h2 class="section">Start a project</h2>
       <form class="create" id="create-form">
         <label>Name <input id="new-name" name="name" autocomplete="off" required pattern="[A-Za-z][A-Za-z0-9_-]{0,40}" title="A letter, then letters, digits, _ or -"></label>
         <label>Start from
@@ -501,28 +498,11 @@
         <button class="primary" type="submit">Create and open</button>
       </form>
       <p class="error" id="create-error"></p>
-      <h2 class="section">Ways to handle a program</h2>
-      <table>
-        <thead><tr><th>Way</th><th>In the IDE</th><th>Command</th></tr></thead>
-        <tbody>
-          <tr><td>Edit</td><td>IDE</td><td class="mono">.strand compiles; other source opens as code</td></tr>
-          <tr><td>Typecheck</td><td>Check</td><td class="mono">strandc file.strand --check</td></tr>
-          <tr><td>Compile</td><td>Build</td><td class="mono">strandc file.strand -o file.exe</td></tr>
-          <tr><td>Run</td><td>Run</td><td class="mono">a .strand program, or the open source file</td></tr>
-          <tr><td>Last run</td><td>the gauge at the top</td><td class="mono">green is the CPU cores, amber is the GPU</td></tr>
-          <tr><td>Read generated C</td><td>Emit C, or the C tab</td><td class="mono">strandc file.strand --emit-c file.c</td></tr>
-          <tr><td>Read generated CUDA</td><td>CUDA tab</td><td class="mono">the .cu file beside the C</td></tr>
-          <tr><td>CPU and GPU together</td><td><code>parallel for</code></td><td class="mono">the loop uses both when nvcc is installed</td></tr>
-          <tr><td>Call C</td><td><code>extern fn</code></td><td class="mono">the system C compiler links it</td></tr>
-          <tr><td>Open a file</td><td><code>open_csv</code>, <code>open_xlsx</code>, <code>open_py</code></td><td class="mono">the extension is the call</td></tr>
-          <tr><td>Run another language</td><td>open the file, then Run</td><td class="mono"><code>run_py</code>, <code>run_c</code>, <code>run_rs</code>, <code>run_ipynb</code></td></tr>
-          <tr><td>Query a database</td><td><code>query_sqlite</code> and the other <code>query_</code> calls</td><td class="mono">the rows are a spreadsheet</td></tr>
-          <tr><td>Cloud and HTTP</td><td><code>cloud_s3</code>, <code>http_get</code>, <code>http_call</code></td><td class="mono">the body comes back as text</td></tr>
-          <tr><td>OS thread</td><td><code>spawn</code> and <code>join</code></td><td class="mono">shared integers use atomic</td></tr>
-          <tr><td>Many cores</td><td><code>parallel for</code></td><td class="mono">rejected unless it is race-free or a reduce</td></tr>
-          <tr><td>Other host work beside a kernel</td><td><code>overlap</code></td><td class="mono">cpu block beside one gpu call</td></tr>
-        </tbody>
-      </table>
+      <h2 class="section">Projects</h2>
+      <div class="chips" id="home-projects"></div>
+      <h2 class="section">Try a program</h2>
+      <p class="lede">Each one opens in the IDE. The full list is in Start from.</p>
+      <div class="starters" id="example-chips"></div>
     </div>
   </section>
 
@@ -589,6 +569,7 @@ strand-nav</pre>
         <button type="button" class="act" id="emit">Emit C</button>
         <button type="button" class="act" id="build">Build</button>
         <button type="button" class="act primary" id="run">Run</button>
+        <button type="button" class="act" id="continue" hidden>Continue</button>
         <button type="button" class="act" id="restart" hidden>Restart</button>
         <button type="button" class="act" data-page="learn">Guide</button>
       </div>
@@ -637,7 +618,7 @@ strand-nav</pre>
 <div id="complete" role="listbox" hidden></div>
 <div id="sig" hidden><div class="sig-name"></div><div class="sig-scroll"></div></div>
 <script>
-const KEYWORDS = new Set("fn def gpu var if else elif end while for parallel in reduce return overlap cpu atomic extern spawn true false null True False None and or not is as sizeof file thread data csv table".split(" "));
+const KEYWORDS = new Set("fn def gpu var if else elif end while for parallel in reduce return overlap cpu atomic extern spawn break continue switch case struct enum match true false null True False None and or not is as sizeof file thread data csv table".split(" "));
 const TYPES = new Set("i8 i32 i64 f32 f64 bool void csv int byte float text table".split(" "));
 const FUNCTIONS = new Set(`print alloc free open read write close join clock_ns atomic_load atomic_store atomic_add range
 open_text open_csv open_tsv open_tab open_ini open_json open_xlsx open_xlsm open_html open_docx open_pdf open_zip_text open_bytes open_file
@@ -666,7 +647,7 @@ const MODULES = {
 };
 let completeItems = [];
 let completeIndex = 0;
-const state = { page: "home", status: null, projects: [], examples: [], project: null, file: "main.strand", dirty: false, problems: [], busy: false, docs: "", docTabs: [], docTab: 0, notebookRan: new Set(), notebookShown: {}, notebookHidden: new Set() };
+const state = { page: "home", status: null, projects: [], examples: [], project: null, file: "main.strand", dirty: false, problems: [], busy: false, docs: "", docTabs: [], docTab: 0, notebookRan: new Set(), notebookShown: {}, notebookHidden: new Set(), breakLine: 0 };
 const input = document.getElementById("src");
 const hl = document.getElementById("hl");
 const gutter = document.getElementById("gutter");
@@ -754,6 +735,7 @@ function showRunStats(info) {
   }
   if (info && info.timedOut) parts.push("stopped at 20 s");
   else if (info && info.code != null && info.code !== "") parts.push("exit " + info.code);
+  if (info && info.times) parts.push(info.times);
   box.textContent = parts.length ? parts.join(" · ") : "No run yet";
   showProgramCpu(info);
 }
@@ -1618,7 +1600,7 @@ function paint() {
   hl.innerHTML = highlight(input.value);
   const lines = input.value.split("\n");
   const bad = new Set(state.problems.map(p => p.line));
-  gutter.innerHTML = lines.map((_, n) => `<div data-line="${n + 1}" class="${bad.has(n + 1) ? "bad" : ""}">${n + 1}</div>`).join("");
+  gutter.innerHTML = lines.map((_, n) => `<div data-line="${n + 1}" class="${bad.has(n + 1) ? "bad" : ""}${state.breakLine === n + 1 ? " stop" : ""}">${n + 1}</div>`).join("");
   document.getElementById("dirty").hidden = !state.dirty;
   syncScroll();
 }
@@ -2091,6 +2073,9 @@ function toggleCellOutput(index) {
 }
 
 function restartNotebook() {
+  if (state.project) {
+    api(`/api/projects/${encodeURIComponent(state.project.name)}/restart`, { method: "POST" });
+  }
   resetNotebookSession();
   document.querySelectorAll(".cell-out").forEach(el => el.replaceChildren());
   document.getElementById("output").replaceChildren();
@@ -2240,22 +2225,41 @@ function toolCard(title, path, version, ready) {
   return card;
 }
 
+const STARTERS = [
+  ["hello.strand", "Print a number"],
+  ["adt.strand", "Enums, match, and the type of a value"],
+  ["csv.strand", "Open a table"],
+  ["frame.strand", "Filter, group, and join"],
+  ["next.strand", "A struct, a switch, and a formatted line"],
+  ["parallel.strand", "A checked parallel loop"],
+  ["gpu.strand", "A function on the GPU"],
+  ["easy.strand", "A file, an array, and one thread"],
+];
+
 function fillExamples(list) {
   const select = document.getElementById("new-example");
   select.innerHTML = `<option value="">Empty program</option>`;
-  const chips = document.getElementById("example-chips");
-  chips.innerHTML = "";
+  const known = new Set();
   for (const example of list) {
+    known.add(example.name);
     const option = document.createElement("option");
     option.value = example.name;
     option.textContent = `${example.name} — ${example.blurb}`;
     select.appendChild(option);
+  }
+  const chips = document.getElementById("example-chips");
+  chips.replaceChildren();
+  for (const [name, line] of STARTERS) {
+    if (!known.has(name)) continue;
     const button = document.createElement("button");
     button.type = "button";
-    button.className = "chip";
-    button.textContent = example.name.replace(/\.strand$/, "");
-    button.title = example.blurb;
-    button.addEventListener("click", () => quickExample(example.name));
+    button.className = "starter";
+    const title = document.createElement("strong");
+    title.textContent = name.replace(/\.(strand|snb)$/, "");
+    const sub = document.createElement("span");
+    sub.textContent = line;
+    button.append(title, sub);
+    button.addEventListener("click", () => quickExample(name));
     chips.appendChild(button);
   }
 }
@@ -2550,7 +2554,7 @@ async function runNotebook(through) {
     }
   }
   document.getElementById("activity").textContent = data.timed_out ? "Timed out" : data.ok ? "Ran" : "Failed";
-  showRunStats({ run: Number(data.ms), cpuUs: Number(data.cpu_us), lifeUs: Number(data.life_us), cores: Number(data.cpu_cores || data.cores), cpuCores: Number(data.cpu_cores || data.cores), gpuCores: Number(data.gpu_cores) || 0, gpuUs: Number(data.gpu_us) || 0, code: data.code, timedOut: !!data.timed_out });
+  showRunStats({ run: Number(data.ms), cpuUs: Number(data.cpu_us), lifeUs: Number(data.life_us), cores: Number(data.cpu_cores || data.cores), cpuCores: Number(data.cpu_cores || data.cores), gpuCores: Number(data.gpu_cores) || 0, gpuUs: Number(data.gpu_us) || 0, code: data.code, timedOut: !!data.timed_out, times: data.times || "" });
 }
 
 async function check() {
@@ -2602,7 +2606,7 @@ async function build(link, show) {
   const data = await api(`/api/projects/${encodeURIComponent(state.project.name)}/build`, {
     method: "POST",
     headers: { "Content-Type": "application/json" },
-    body: JSON.stringify({ file: state.file, link, show: !!show, source: input.value })
+    body: JSON.stringify({ file: state.file, link, show: !!show, source: input.value, break: state.breakLine || 0 })
   });
   setBusy(false);
   state.dirty = false;
@@ -2647,7 +2651,7 @@ async function run() {
     showOutput(text);
     selectTab("output");
     document.getElementById("activity").textContent = data.timed_out ? "Timed out" : `Exited ${data.code}`;
-    showRunStats({ run: Number(data.ms), cpuUs: Number(data.cpu_us), lifeUs: Number(data.life_us), cores: Number(data.cpu_cores || data.cores), cpuCores: Number(data.cpu_cores || data.cores), gpuCores: Number(data.gpu_cores) || 0, gpuUs: Number(data.gpu_us) || 0, code: data.code, timedOut: !!data.timed_out });
+    showRunStats({ run: Number(data.ms), cpuUs: Number(data.cpu_us), lifeUs: Number(data.life_us), cores: Number(data.cpu_cores || data.cores), cpuCores: Number(data.cpu_cores || data.cores), gpuCores: Number(data.gpu_cores) || 0, gpuUs: Number(data.gpu_us) || 0, code: data.code, timedOut: !!data.timed_out, times: data.times || "" });
     return;
   }
   const built = await build(true, true);
@@ -2659,22 +2663,43 @@ async function run() {
   const data = await api(`/api/projects/${encodeURIComponent(state.project.name)}/run`, {
     method: "POST",
     headers: { "Content-Type": "application/json" },
-    body: JSON.stringify({ file: state.file })
+    body: JSON.stringify({ file: state.file, break: state.breakLine || 0 })
   });
   setBusy(false);
-  let text = (built.message || "Built.") + "\n\n";
-  if (data.timed_out) text += "Stopped after 20 seconds.\n";
-  text += data.stdout || "";
-  if (data.stderr) text += (text.endsWith("\n") ? "" : "\n") + data.stderr;
-  if (!data.stdout && !data.stderr) text += "(no output)\n";
-  text += `\nexited ${data.code}`;
+  presentRun(built, data);
+}
+
+function presentRun(built, data) {
+  const cont = document.getElementById("continue");
+  if (cont) cont.hidden = !data.paused;
+  let text = built && built.message ? (built.message + "\n\n") : "";
+  if (data.paused) {
+    text += "Paused on line " + data.line + "\n" + (data.locals || "");
+    if (data.stdout) text += "\n" + data.stdout;
+    document.getElementById("activity").textContent = "Paused on line " + data.line;
+  } else {
+    if (data.timed_out) text += "Stopped after 20 seconds.\n";
+    text += data.stdout || "";
+    if (data.stderr) text += (text.endsWith("\n") || !text ? "" : "\n") + data.stderr;
+    if (!data.stdout && !data.stderr && !data.paused) text += "(no output)\n";
+    if (data.code != null) text += `\nexited ${data.code}`;
+    document.getElementById("activity").textContent = data.timed_out ? "Timed out" : `Exited ${data.code}`;
+  }
   showOutput(text);
-  document.getElementById("activity").textContent = data.timed_out ? "Timed out" : `Exited ${data.code}`;
-  showRunStats({ build: Number(built.ms), run: Number(data.ms), cpuUs: Number(data.cpu_us), lifeUs: Number(data.life_us), cores: Number(data.cpu_cores || data.cores), cpuCores: Number(data.cpu_cores || data.cores), gpuCores: Number(data.gpu_cores) || 0, gpuUs: Number(data.gpu_us) || 0, code: data.code, timedOut: !!data.timed_out });
+  selectTab("output");
+  showRunStats({ build: built && Number(built.ms), run: Number(data.ms), cpuUs: Number(data.cpu_us), lifeUs: Number(data.life_us), cores: Number(data.cpu_cores || data.cores), cpuCores: Number(data.cpu_cores || data.cores), gpuCores: Number(data.gpu_cores) || 0, gpuUs: Number(data.gpu_us) || 0, code: data.paused ? null : data.code, timedOut: !!data.timed_out, times: data.times || "" });
+}
+
+async function resume() {
+  if (!state.project) return;
+  setBusy(true, "Continuing");
+  const data = await api(`/api/projects/${encodeURIComponent(state.project.name)}/continue`, { method: "POST" });
+  setBusy(false);
+  presentRun(null, data);
 }
 
 async function quickExample(example) {
-  const base = example.replace(/\.strand$/, "").replace(/[^A-Za-z0-9_-]/g, "") || "example";
+  const base = example.replace(/\.[^.]+$/, "").replace(/[^A-Za-z0-9_-]/g, "") || "example";
   const taken = new Set(state.projects.map(p => p.name));
   let name = base;
   let n = 2;
@@ -2809,7 +2834,6 @@ document.body.addEventListener("click", (event) => {
   if (tab) selectTab(tab.dataset.tab);
 });
 
-document.getElementById("launch-ide").addEventListener("click", () => show("ide"));
 document.getElementById("welcome-create").addEventListener("click", () => { show("home"); document.getElementById("new-name").focus(); });
 document.getElementById("projects-new").addEventListener("click", () => { show("home"); document.getElementById("new-name").focus(); });
 document.getElementById("create-form").addEventListener("submit", async (event) => {
@@ -2894,8 +2918,11 @@ input.addEventListener("keydown", (event) => {
 });
 gutter.addEventListener("click", (event) => {
   const line = Number(event.target.dataset.line);
-  if (line) jump(line, 1);
+  if (!line) return;
+  state.breakLine = state.breakLine === line ? 0 : line;
+  paint();
 });
+document.getElementById("continue").addEventListener("click", resume);
 window.addEventListener("beforeunload", (event) => {
   if (state.dirty) { event.preventDefault(); event.returnValue = ""; }
 });

@@ -12,6 +12,8 @@ pub enum Ty {
     Void,
     Table,
     Ptr(Box<Ty>),
+    Struct(String),
+    Enum(String),
 }
 
 impl Ty {
@@ -41,6 +43,7 @@ impl Ty {
             Ty::Bool => "bool".into(),
             Ty::Void => "void".into(),
             Ty::Table => "table".into(),
+            Ty::Struct(name) | Ty::Enum(name) => name.clone(),
             Ty::Ptr(inner) if **inner == Ty::I8 => "text".into(),
             Ty::Ptr(inner) => format!("*{}", inner.display()),
         }
@@ -63,9 +66,23 @@ pub enum CallKind {
 }
 
 #[derive(Clone, Debug)]
+pub struct StructDef {
+    pub name: String,
+    pub fields: Vec<(String, Ty)>,
+}
+
+#[derive(Clone, Debug)]
+pub struct EnumDef {
+    pub name: String,
+    pub variants: Vec<(String, Vec<(String, Ty)>)>,
+}
+
 pub struct Program {
     pub externs: Vec<Extern>,
     pub functions: Vec<Function>,
+    pub structs: Vec<StructDef>,
+    pub enums: Vec<EnumDef>,
+    pub break_line: u32,
 }
 
 #[derive(Clone, Debug)]
@@ -143,6 +160,25 @@ pub enum StmtKind {
         lhs: LValue,
         rhs: Expr,
     },
+    Break,
+    Continue,
+    Switch {
+        expr: Expr,
+        cases: Vec<(Expr, Vec<Stmt>)>,
+        default: Vec<Stmt>,
+    },
+    Match {
+        expr: Expr,
+        arms: Vec<MatchArm>,
+        default: Vec<Stmt>,
+    },
+}
+
+#[derive(Clone, Debug)]
+pub struct MatchArm {
+    pub tag: i64,
+    pub bindings: Vec<(String, Ty)>,
+    pub body: Vec<Stmt>,
 }
 
 #[derive(Clone, Debug)]
@@ -150,14 +186,24 @@ pub enum LValue {
     Var { name: String, ty: Ty },
     Index { base: Expr, index: Expr, elem: Ty },
     Deref { ptr: Expr, elem: Ty },
+    Field { base: Expr, name: String, ty: Ty },
 }
 
 impl LValue {
     pub fn ty(&self) -> &Ty {
         match self {
-            LValue::Var { ty, .. } | LValue::Index { elem: ty, .. } | LValue::Deref { elem: ty, .. } => ty,
+            LValue::Var { ty, .. }
+            | LValue::Index { elem: ty, .. }
+            | LValue::Deref { elem: ty, .. }
+            | LValue::Field { ty, .. } => ty,
         }
     }
+}
+
+#[derive(Clone, Debug)]
+pub struct FieldGroup {
+    pub tag: i64,
+    pub fields: Vec<(String, Ty)>,
 }
 
 #[derive(Clone, Debug)]
@@ -198,6 +244,28 @@ pub enum ExprKind {
     },
     Sizeof(Ty),
     Addr(Box<LValue>),
+    Field { base: Box<Expr>, name: String },
+    Make {
+        tag: i64,
+        args: Vec<Expr>,
+    },
+    TypeName {
+        base: Box<Expr>,
+        name: String,
+    },
+    VariantName {
+        base: Box<Expr>,
+        names: Vec<String>,
+    },
+    IsCase {
+        base: Box<Expr>,
+        name: Box<Expr>,
+        tag: Option<i64>,
+    },
+    Fields {
+        base: Box<Expr>,
+        groups: Vec<FieldGroup>,
+    },
     Spawn {
         name: String,
         args: Vec<Expr>,

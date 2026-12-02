@@ -2,8 +2,8 @@ use std::fs;
 use std::io::{Read, Write};
 use std::net::{TcpListener, TcpStream};
 use std::path::{Path, PathBuf};
-use std::process::{Command, Stdio};
-use std::sync::OnceLock;
+use std::process::{Child, ChildStdin, ChildStdout, Command, Stdio};
+use std::sync::{Arc, Mutex, OnceLock};
 use std::thread;
 use std::time::{Duration, Instant};
 
@@ -24,6 +24,13 @@ struct Tool {
 
 fn main() {
     let mut args = std::env::args().skip(1);
+    if std::env::args().nth(1).as_deref() == Some("--kernel") {
+        if let Err(err) = strandc::kernel_main() {
+            eprintln!("{err}");
+            std::process::exit(1);
+        }
+        return;
+    }
     let mut port = 47321u16;
     let mut open = true;
     while let Some(arg) = args.next() {
@@ -141,6 +148,8 @@ fn dispatch(method: &str, segs: &[String], body: &str) -> Reply {
         ("POST", ["api", "projects", name, "settings"]) => save_settings(name, body),
         ("POST", ["api", "projects", name, "build"]) => build_project(name, body),
         ("POST", ["api", "projects", name, "run"]) => run_project(name, body),
+        ("POST", ["api", "projects", name, "continue"]) => continue_project(name),
+        ("POST", ["api", "projects", name, "restart"]) => restart_project(name),
         ("POST", ["api", "check"]) => check_source(body),
         _ => json_err(404, "not found"),
     }
@@ -249,7 +258,9 @@ fn example_names() -> Vec<String> {
 
 fn blurb(name: &str) -> &'static str {
     match name {
-        "hello.strand" => "Print 42 and return.",
+        "hello.strand" => "Print a number.",
+        "adt.strand" => "Enums, match, and the type of a value.",
+        "next.strand" => "A struct, a switch, and a formatted line.",
         "pointers.strand" => "Allocate a buffer, sum it, and free it.",
         "control.strand" => "while and if. Prints 45.",
         "files.strand" => "Write note.txt with file.open and read it back.",
@@ -497,6 +508,7 @@ fn build_project(name: &str, body: &str) -> Reply {
         emit_c: if link { None } else { Some(c_path.clone()) },
         check_only: false,
         force_cpu: false,
+        break_line: json_u64_field(body, "break") as u32,
     };
     if let Err(message) = strandc::drive(&opts) {
         let message = message.replace(&compile_label, &saved_label);
@@ -898,7 +910,7 @@ fn run_project(name: &str, body: &str) -> Reply {
     if valid_notebook(&file) {
         let source = json_string_field(body, "source").unwrap_or_default();
         let cell = json_string_field(body, "cell").unwrap_or_else(|| "all".into());
-        return run_notebook(&dir, &file, &source, &cell, body);
+        return run_notebook(name, &dir, &file, &source, &cell, body);
     }
     if valid_source(&file) {
         let source = json_string_field(body, "source").unwrap_or_default();
@@ -911,6 +923,11 @@ fn run_project(name: &str, body: &str) -> Reply {
     if !exe.is_file() {
         return json_err(400, "build the program before running it");
     }
+    let break_line = json_u64_field(body, "break") as u32;
+    if break_line > 0 {
+        return json_ok(run_paused(name, &exe, &dir, project_timeout(&dir)));
+    }
+    stop_live();
     json_ok(run_exe(&exe, &dir, project_timeout(&dir)))
 }
 
@@ -938,6 +955,7 @@ fn run_source(dir: &Path, file: &str, source: &str) -> Reply {
         emit_c: None,
         check_only: false,
         force_cpu: true,
+        break_line: 0,
     };
     if let Err(message) = strandc::drive(&opts) {
         return json_ok(format!(
@@ -948,7 +966,7 @@ fn run_source(dir: &Path, file: &str, source: &str) -> Reply {
     json_ok(run_exe(&exe, dir, project_timeout(dir)))
 }
 
-fn run_notebook(dir: &Path, file: &str, source: &str, cell: &str, body: &str) -> Reply {
+fn run_notebook(name: &str, dir: &Path, file: &str, source: &str, cell: &str, body: &str) -> Reply {
     let path = dir.join(file);
     if source.len() > 1_000_000 {
         return json_err(400, "file is too large");
@@ -978,35 +996,32 @@ fn run_notebook(dir: &Path, file: &str, source: &str, cell: &str, body: &str) ->
         ),
         );
     }
-    let temp = std::env::temp_dir().join(format!("strand-ide-nb-{}", std::process::id()));
-    if fs::create_dir_all(&temp).is_err() {
-        return json_err(500, "could not prepare a run");
-    }
-    let strand_path = temp.join("notebook.strand");
-    if fs::write(&strand_path, &program).is_err() {
-        return json_err(500, "could not prepare a run");
-    }
-    let exe = temp.join(if cfg!(windows) { "notebook.exe" } else { "notebook" });
-    let opts = strandc::Options {
-        input: strand_path,
-        output: Some(exe.clone()),
-        emit_c: None,
-        check_only: false,
-        force_cpu: false,
+    let started = Instant::now();
+    let ran = match kernel_exec(name, dir, &program, project_timeout(dir)) {
+        Err(message) => {
+            let line = notebook_error_line(&message).unwrap_or(1);
+            let index = cell_at_line(&spans, line).unwrap_or(spans[spans.len() - 1].0);
+            return json_ok(format!(
+                r#"{{"ok":false,"code":1,"cells":[{{"index":{index},"output":"","error":"{}"}}],"stderr":"","timed_out":false,"ms":0,"cpu_us":0,"life_us":0,"cores":{cores},"kernel":0}}"#,
+                js_escape(&message),
+                cores = machine_cores()
+            ));
+        }
+        Ok(ran) => ran,
     };
-    if let Err(message) = strandc::drive(&opts) {
-        let line = notebook_error_line(&message).unwrap_or(1);
+    if ran.code != 0 && ran.stdout.is_empty() && ran.stderr.contains("error:") {
+        let line = notebook_error_line(&ran.stderr).unwrap_or(1);
         let index = cell_at_line(&spans, line).unwrap_or(spans[spans.len() - 1].0);
         return json_ok(format!(
-            r#"{{"ok":false,"code":1,"cells":[{{"index":{index},"output":"","error":"{}"}}],"stderr":"","timed_out":false,"ms":0,"cpu_us":0,"life_us":0,"cores":{cores}}}"#,
-            js_escape(&message),
-            cores = machine_cores()
+            r#"{{"ok":false,"code":1,"cells":[{{"index":{index},"output":"","error":"{}"}}],"stderr":"","timed_out":false,"ms":{},"cpu_us":0,"life_us":0,"cores":{cores},"kernel":{pid}}}"#,
+            js_escape(&ran.stderr),
+            started.elapsed().as_millis(),
+            cores = machine_cores(),
+            pid = ran.pid,
         ));
     }
-    let ran = run_exe(&exe, dir, project_timeout(dir));
-    let stdout = json_string_field(&ran, "stdout").unwrap_or_default();
-    let stderr = json_string_field(&ran, "stderr").unwrap_or_default();
-    let outputs = split_cell_outputs(&stdout, spans.len());
+    let (stderr, gpu_us, reported_gpu, times) = take_marks(&ran.stderr);
+    let outputs = split_cell_outputs(&ran.stdout, spans.len());
     let listed = spans
         .iter()
         .enumerate()
@@ -1018,24 +1033,345 @@ fn run_notebook(dir: &Path, file: &str, source: &str, cell: &str, body: &str) ->
         })
         .collect::<Vec<_>>()
         .join(",");
-    let code = ran
-        .split("\"code\":")
-        .nth(1)
-        .and_then(|rest| rest.split([',', '}']).next())
-        .unwrap_or("1");
-    let timed_out = ran.contains("\"timed_out\":true");
-    let ms = json_u64_field(&ran, "ms");
-    let cpu_us = json_u64_field(&ran, "cpu_us");
-    let life_us = json_u64_field(&ran, "life_us");
+    let gpu = if reported_gpu > 0 { reported_gpu } else { gpu_cores() as u64 };
+    let ok = if ran.code == 0 && !ran.timed_out { "true" } else { "false" };
+    let code = ran.code;
+    let stderr = js_escape(&stderr);
+    let timed = if ran.timed_out { "true" } else { "false" };
+    let ms = started.elapsed().as_millis();
+    let cpu_us = ran.cpu_us;
+    let life_us = ran.life_us;
+    let cpu = machine_cores();
+    let times = js_escape(&times);
+    let pid = ran.pid;
     json_ok(format!(
-        r#"{{"ok":{},"code":{code},"cells":[{listed}],"stderr":"{}","timed_out":{},"ms":{ms},"cpu_us":{cpu_us},"life_us":{life_us},"cores":{cpu},"cpu_cores":{cpu},"gpu_cores":{gpu},"gpu_us":{gpu_us}}}"#,
-        if code == "0" && !timed_out { "true" } else { "false" },
-        js_escape(&stderr),
-        if timed_out { "true" } else { "false" },
-        cpu = machine_cores(),
-        gpu = gpu_cores(),
-        gpu_us = json_u64_field(&ran, "gpu_us"),
+        r#"{{"ok":{ok},"code":{code},"cells":[{listed}],"stderr":"{stderr}","timed_out":{timed},"ms":{ms},"cpu_us":{cpu_us},"life_us":{life_us},"cores":{cpu},"cpu_cores":{cpu},"gpu_cores":{gpu},"gpu_us":{gpu_us},"times":"{times}","kernel":{pid}}}"#
     ))
+}
+
+struct LiveRun {
+    name: String,
+    child: Child,
+    stdout: Arc<Mutex<Vec<u8>>>,
+    stderr: Arc<Mutex<Vec<u8>>>,
+    go: PathBuf,
+    limit: Duration,
+    started: Instant,
+}
+
+struct KernelProc {
+    child: Child,
+    stdin: ChildStdin,
+    stdout: ChildStdout,
+}
+
+struct KernelResult {
+    pid: u32,
+    code: i32,
+    stdout: String,
+    stderr: String,
+    cpu_us: u64,
+    life_us: u64,
+    timed_out: bool,
+}
+
+fn lives() -> &'static Mutex<Option<LiveRun>> {
+    static SLOT: OnceLock<Mutex<Option<LiveRun>>> = OnceLock::new();
+    SLOT.get_or_init(|| Mutex::new(None))
+}
+
+fn kernels() -> &'static Mutex<Vec<(String, KernelProc)>> {
+    static SLOT: OnceLock<Mutex<Vec<(String, KernelProc)>>> = OnceLock::new();
+    SLOT.get_or_init(|| Mutex::new(Vec::new()))
+}
+
+fn stop_live() {
+    if let Ok(mut slot) = lives().lock() {
+        if let Some(mut live) = slot.take() {
+            let _ = live.child.kill();
+            let _ = live.child.wait();
+            let _ = fs::remove_file(&live.go);
+        }
+    }
+}
+
+fn pump(mut pipe: impl Read + Send + 'static, slot: Arc<Mutex<Vec<u8>>>) {
+    thread::spawn(move || {
+        let mut buf = [0u8; 512];
+        loop {
+            match pipe.read(&mut buf) {
+                Ok(0) | Err(_) => break,
+                Ok(n) => {
+                    if let Ok(mut guard) = slot.lock() {
+                        guard.extend_from_slice(&buf[..n]);
+                    }
+                }
+            }
+        }
+    });
+}
+
+fn run_paused(name: &str, exe: &Path, cwd: &Path, limit_secs: u64) -> String {
+    stop_live();
+    let go = std::env::temp_dir().join(format!("strand-go-{}-{name}", std::process::id()));
+    let _ = fs::remove_file(&go);
+    let mut child = match Command::new(exe)
+        .current_dir(cwd)
+        .env("STRAND_GPU_REPORT", "1")
+        .env("STRAND_TIME_REPORT", "1")
+        .env("STRAND_DEBUG_GO", &go)
+        .stdout(Stdio::piped())
+        .stderr(Stdio::piped())
+        .spawn()
+    {
+        Ok(child) => child,
+        Err(err) => {
+            return format!(
+                r#"{{"ok":false,"paused":false,"code":1,"stdout":"","stderr":"{}","timed_out":false,"ms":0,"times":""}}"#,
+                js_escape(&err.to_string())
+            );
+        }
+    };
+    let stdout = Arc::new(Mutex::new(Vec::new()));
+    let stderr = Arc::new(Mutex::new(Vec::new()));
+    pump(child.stdout.take().expect("stdout"), stdout.clone());
+    pump(child.stderr.take().expect("stderr"), stderr.clone());
+    if let Ok(mut slot) = lives().lock() {
+        *slot = Some(LiveRun {
+            name: name.to_string(),
+            child,
+            stdout,
+            stderr,
+            go,
+            limit: Duration::from_secs(limit_secs.max(1)),
+            started: Instant::now(),
+        });
+    }
+    finish_live(0)
+}
+
+fn continue_project(name: &str) -> Reply {
+    let mark = {
+        let Ok(mut slot) = lives().lock() else {
+            return json_err(500, "could not continue");
+        };
+        let Some(live) = slot.as_mut() else {
+            return json_err(400, "nothing is paused");
+        };
+        if live.name != name {
+            return json_err(400, "nothing is paused");
+        }
+        let mark = live.stderr.lock().map(|buf| buf.len()).unwrap_or(0);
+        if fs::write(&live.go, b"go\n").is_err() {
+            return json_err(500, "could not continue");
+        }
+        mark
+    };
+    json_ok(finish_live(mark))
+}
+
+fn finish_live(mark: usize) -> String {
+    let deadline = {
+        let Ok(slot) = lives().lock() else {
+            return r#"{"ok":false,"paused":false,"code":1,"stdout":"","stderr":"could not read the pause","timed_out":false,"ms":0,"times":""}"#.into();
+        };
+        match slot.as_ref() {
+            Some(live) => live.started + live.limit,
+            None => return r#"{"ok":false,"paused":false,"code":1,"stdout":"","stderr":"nothing is paused","timed_out":false,"ms":0,"times":""}"#.into(),
+        }
+    };
+    loop {
+        {
+            let Ok(mut slot) = lives().lock() else {
+                return r#"{"ok":false,"paused":false,"code":1,"stdout":"","stderr":"could not read the pause","timed_out":false,"ms":0,"times":""}"#.into();
+            };
+            let Some(live) = slot.as_mut() else {
+                return r#"{"ok":false,"paused":false,"code":1,"stdout":"","stderr":"nothing is paused","timed_out":false,"ms":0,"times":""}"#.into();
+            };
+            let out = live.stdout.lock().map(|buf| String::from_utf8_lossy(&buf).into_owned()).unwrap_or_default();
+            let err = live.stderr.lock().map(|buf| String::from_utf8_lossy(&buf).into_owned()).unwrap_or_default();
+            if let Some((line, locals)) = parse_break_from(&err, mark) {
+                let shown = strip_break(&err);
+                return format!(
+                    r#"{{"ok":true,"paused":true,"line":{line},"locals":"{}","stdout":"{}","stderr":"{}","code":null,"times":""}}"#,
+                    js_escape(&locals),
+                    js_escape(&clip(&out)),
+                    js_escape(&clip(&shown))
+                );
+            }
+            match live.child.try_wait() {
+                Ok(Some(status)) => {
+                    let code = status.code().unwrap_or(1);
+                    let (cpu_us, life_us) = process_cpu(&live.child);
+                    let elapsed = live.started.elapsed().as_millis();
+                    let (stderr, gpu_us, reported_gpu, times) = take_marks(&strip_break(&err));
+                    let gpu = if reported_gpu > 0 { reported_gpu } else { gpu_cores() as u64 };
+                    slot.take();
+                    return format!(
+                        r#"{{"ok":{},"paused":false,"code":{code},"stdout":"{}","stderr":"{}","timed_out":false,"ms":{elapsed},"cpu_us":{cpu_us},"life_us":{life_us},"cores":{cpu},"cpu_cores":{cpu},"gpu_cores":{gpu},"gpu_us":{gpu_us},"times":"{}"}}"#,
+                        if code == 0 { "true" } else { "false" },
+                        js_escape(&clip(&out)),
+                        js_escape(&clip(&stderr)),
+                        js_escape(&times),
+                        cpu = machine_cores(),
+                    );
+                }
+                Ok(None) if Instant::now() > deadline => {
+                    let _ = live.child.kill();
+                    let _ = live.child.wait();
+                    let elapsed = live.started.elapsed().as_millis();
+                    slot.take();
+                    return format!(
+                        r#"{{"ok":false,"paused":false,"code":-1,"stdout":"{}","stderr":"{}","timed_out":true,"ms":{elapsed},"times":""}}"#,
+                        js_escape(&clip(&out)),
+                        js_escape(&clip(&strip_break(&err)))
+                    );
+                }
+                Ok(None) => {}
+                Err(_) => {
+                    slot.take();
+                    return r#"{"ok":false,"paused":false,"code":1,"stdout":"","stderr":"the program stopped","timed_out":false,"ms":0,"times":""}"#.into();
+                }
+            }
+        }
+        thread::sleep(Duration::from_millis(20));
+    }
+}
+
+fn parse_break_from(err: &str, from: usize) -> Option<(u32, String)> {
+    let err = err.get(from..)?;
+    let start = err.rfind("@@strand-break ")?;
+    let rest = err.get(start + "@@strand-break ".len()..)?;
+    let (line, after) = rest.split_once('\n')?;
+    let end = after.find("@@strand-break-end")?;
+    Some((line.trim().parse().ok()?, after[..end].to_string()))
+}
+
+fn strip_break(err: &str) -> String {
+    let mut kept = String::new();
+    let mut rest = err;
+    while let Some(start) = rest.find("@@strand-break ") {
+        kept.push_str(&rest[..start]);
+        let Some(end) = rest[start..].find("@@strand-break-end") else {
+            break;
+        };
+        let next = start + end + "@@strand-break-end".len();
+        rest = rest.get(next..).unwrap_or("");
+        if let Some(stripped) = rest.strip_prefix('\n') {
+            rest = stripped;
+        }
+    }
+    kept.push_str(rest);
+    kept
+}
+
+fn restart_project(name: &str) -> Reply {
+    if let Ok(mut slot) = kernels().lock() {
+        if let Some(pos) = slot.iter().position(|(key, _)| key == name) {
+            let (_, mut proc) = slot.remove(pos);
+            let _ = proc.child.kill();
+            let _ = proc.child.wait();
+        }
+    }
+    json_ok(r#"{"ok":true}"#.into())
+}
+
+fn kernel_exec(name: &str, dir: &Path, source: &str, timeout: u64) -> std::result::Result<KernelResult, String> {
+    let mut slot = kernels().lock().map_err(|_| "could not run the notebook".to_string())?;
+    if let Some(pos) = slot.iter().position(|(key, _)| key == name) {
+        let alive = slot[pos].1.child.try_wait().ok().flatten().is_none();
+        if !alive {
+            slot.remove(pos);
+        }
+    }
+    if !slot.iter().any(|(key, _)| key == name) {
+        let proc = start_kernel()?;
+        slot.push((name.to_string(), proc));
+    }
+    let proc = slot.iter_mut().find(|(key, _)| key == name).map(|(_, proc)| proc).unwrap();
+    if writeln!(proc.stdin, "CD {}", dir.display()).is_err() || write!(proc.stdin, "RUN {} {timeout}\n", source.len()).is_err() || proc.stdin.write_all(source.as_bytes()).is_err() || proc.stdin.flush().is_err() {
+        let pos = slot.iter().position(|(key, _)| key == name).unwrap();
+        let (_, mut dead) = slot.remove(pos);
+        let _ = dead.child.kill();
+        let _ = dead.child.wait();
+        return Err("the notebook kernel stopped".into());
+    }
+    let pid_line = read_pipe_line(&mut proc.stdout).map_err(|err| err.to_string())?;
+    let code_line = read_pipe_line(&mut proc.stdout).map_err(|err| err.to_string())?;
+    let out_line = read_pipe_line(&mut proc.stdout).map_err(|err| err.to_string())?;
+    let out_len: usize = out_line.trim().trim_start_matches("OUT ").parse().unwrap_or(0);
+    let mut out_buf = vec![0u8; out_len];
+    if out_len > 0 {
+        proc.stdout.read_exact(&mut out_buf).map_err(|err| err.to_string())?;
+    }
+    let err_line = loop {
+        let line = read_pipe_line(&mut proc.stdout).map_err(|err| err.to_string())?;
+        if line.is_empty() {
+            return Err("the notebook kernel stopped".into());
+        }
+        if line.trim().starts_with("ERR ") {
+            break line;
+        }
+    };
+    let err_len: usize = err_line.trim().trim_start_matches("ERR ").parse().unwrap_or(0);
+    let mut err_buf = vec![0u8; err_len];
+    if err_len > 0 {
+        proc.stdout.read_exact(&mut err_buf).map_err(|err| err.to_string())?;
+    }
+    let mut cpu_us = 0u64;
+    let mut life_us = 0u64;
+    loop {
+        let line = read_pipe_line(&mut proc.stdout).map_err(|err| err.to_string())?;
+        let trimmed = line.trim();
+        if let Some(rest) = trimmed.strip_prefix("CPU ") {
+            let mut parts = rest.split_whitespace();
+            cpu_us = parts.next().unwrap_or("0").parse().unwrap_or(0);
+            life_us = parts.next().unwrap_or("0").parse().unwrap_or(0);
+        }
+        if trimmed == "DONE" || trimmed.is_empty() && line.is_empty() {
+            break;
+        }
+    }
+    let pid = pid_line.trim().trim_start_matches("PID ").parse().unwrap_or(0);
+    let code = code_line.trim().trim_start_matches("CODE ").parse().unwrap_or(1);
+    Ok(KernelResult {
+        pid,
+        code,
+        stdout: String::from_utf8_lossy(&out_buf).replace("\r\n", "\n"),
+        stderr: String::from_utf8_lossy(&err_buf).replace("\r\n", "\n"),
+        cpu_us,
+        life_us,
+        timed_out: code < 0,
+    })
+}
+
+fn start_kernel() -> std::result::Result<KernelProc, String> {
+    let exe = std::env::current_exe().map_err(|err| err.to_string())?;
+    let mut child = Command::new(exe)
+        .arg("--kernel")
+        .stdin(Stdio::piped())
+        .stdout(Stdio::piped())
+        .stderr(Stdio::null())
+        .spawn()
+        .map_err(|err| format!("could not start the notebook kernel: {err}"))?;
+    let stdin = child.stdin.take().ok_or("could not start the notebook kernel")?;
+    let stdout = child.stdout.take().ok_or("could not start the notebook kernel")?;
+    Ok(KernelProc { child, stdin, stdout })
+}
+
+fn read_pipe_line(pipe: &mut ChildStdout) -> std::io::Result<String> {
+    let mut line = Vec::new();
+    let mut byte = [0u8; 1];
+    loop {
+        if pipe.read(&mut byte)? == 0 {
+            break;
+        }
+        line.push(byte[0]);
+        if byte[0] == b'\n' {
+            break;
+        }
+    }
+    Ok(String::from_utf8_lossy(&line).into_owned())
 }
 
 fn run_exe(exe: &Path, cwd: &Path, limit_secs: u64) -> String {
@@ -1044,6 +1380,7 @@ fn run_exe(exe: &Path, cwd: &Path, limit_secs: u64) -> String {
     command
         .current_dir(cwd)
         .env("STRAND_GPU_REPORT", "1")
+        .env("STRAND_TIME_REPORT", "1")
         .stdout(Stdio::piped())
         .stderr(Stdio::piped());
     let mut child = match command.spawn() {
@@ -1083,19 +1420,20 @@ fn run_exe(exe: &Path, cwd: &Path, limit_secs: u64) -> String {
     };
     let stdout = String::from_utf8_lossy(&out_handle.join().unwrap_or_default()).into_owned();
     let raw_err = String::from_utf8_lossy(&err_handle.join().unwrap_or_default()).into_owned();
-    let (stderr, gpu_us, reported_gpu) = take_gpu_mark(&raw_err);
+    let (stderr, gpu_us, reported_gpu, times) = take_marks(&raw_err);
     let elapsed = started.elapsed().as_millis();
     let proc = process_cpu(&child);
     let cpu_us = proc.0;
     let life_us = proc.1;
     let gpu = if reported_gpu > 0 { reported_gpu } else { gpu_cores() as u64 };
     format!(
-        r#"{{"ok":{},"code":{code},"stdout":"{}","stderr":"{}","timed_out":{},"ms":{},"cpu_us":{cpu_us},"life_us":{life_us},"cores":{cpu},"cpu_cores":{cpu},"gpu_cores":{gpu},"gpu_us":{gpu_us}}}"#,
+        r#"{{"ok":{},"code":{code},"stdout":"{}","stderr":"{}","timed_out":{},"ms":{},"cpu_us":{cpu_us},"life_us":{life_us},"cores":{cpu},"cpu_cores":{cpu},"gpu_cores":{gpu},"gpu_us":{gpu_us},"times":"{}","paused":false}}"#,
         if code == 0 && !timed_out { "true" } else { "false" },
         js_escape(&clip(&stdout)),
         js_escape(&clip(&stderr)),
         if timed_out { "true" } else { "false" },
         elapsed,
+        js_escape(&times),
         cpu = machine_cores(),
     )
 }
@@ -1119,6 +1457,37 @@ fn take_gpu_mark(stderr: &str) -> (String, u64, u64) {
         kept.push_str(line);
     }
     (kept, busy, cores)
+}
+
+fn take_marks(stderr: &str) -> (String, u64, u64, String) {
+    let (text, busy, cores) = take_gpu_mark(stderr);
+    let mut kept = String::new();
+    let mut rows = Vec::new();
+    for line in text.split_inclusive('\n') {
+        let trimmed = line.trim();
+        if let Some(rest) = trimmed.strip_prefix("@@strand-time ") {
+            let mut parts = rest.split_whitespace();
+            let name = parts.next().unwrap_or("call").to_string();
+            let us: u64 = parts.next().unwrap_or("0").parse().unwrap_or(0);
+            rows.push((us, name));
+            continue;
+        }
+        kept.push_str(line);
+    }
+    rows.sort_by(|a, b| b.0.cmp(&a.0));
+    let times = rows
+        .iter()
+        .take(4)
+        .map(|(us, name)| {
+            if *us >= 1000 {
+                format!("{name} {} ms", us / 1000)
+            } else {
+                format!("{name} {us} us")
+            }
+        })
+        .collect::<Vec<_>>()
+        .join(" · ");
+    (kept, busy, cores, times)
 }
 
 fn problem_json(line: u32, col: u32, message: &str, c: &str, cuda: &str) -> String {

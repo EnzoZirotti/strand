@@ -1281,7 +1281,10 @@ static void *open_sep(const char *path, const char *encoding, char sep) {
 }
 
 void *strand_open_csv(const char *path) {
-    return open_sep(path, NULL, ',');
+    int64_t t0 = strand_clock_ns();
+    void *table = open_sep(path, NULL, ',');
+    strand_time_add("open", strand_clock_ns() - t0);
+    return table;
 }
 
 void *strand_open_csv_enc(const char *path, const char *encoding) {
@@ -2748,39 +2751,66 @@ static double *nums_for(const void *table, int64_t col, int64_t *n_out) {
 }
 
 double strand_csv_col_sum(const void *table, int64_t col) {
+    int64_t t0 = strand_clock_ns();
     int64_t n = 0;
     double *vals = nums_for(table, col, &n);
     double sum = 0;
+#ifdef STRAND_CUDA
+    if (n >= 1024 && strand_gpu_reduce(vals, n, 0, &sum)) {
+        free(vals);
+        strand_time_add("sum", strand_clock_ns() - t0);
+        return sum;
+    }
+#endif
     for (int64_t i = 0; i < n; i++) {
         sum += vals[i];
     }
     free(vals);
+    strand_time_add("sum", strand_clock_ns() - t0);
     return sum;
 }
 
 double strand_csv_col_min(const void *table, int64_t col) {
+    int64_t t0 = strand_clock_ns();
     int64_t n = 0;
     double *vals = nums_for(table, col, &n);
     double value = NAN;
+#ifdef STRAND_CUDA
+    if (n >= 1024 && strand_gpu_reduce(vals, n, 1, &value)) {
+        free(vals);
+        strand_time_add("min", strand_clock_ns() - t0);
+        return value;
+    }
+#endif
     for (int64_t i = 0; i < n; i++) {
         if (!isfinite(value) || vals[i] < value) {
             value = vals[i];
         }
     }
     free(vals);
+    strand_time_add("min", strand_clock_ns() - t0);
     return value;
 }
 
 double strand_csv_col_max(const void *table, int64_t col) {
+    int64_t t0 = strand_clock_ns();
     int64_t n = 0;
     double *vals = nums_for(table, col, &n);
     double value = NAN;
+#ifdef STRAND_CUDA
+    if (n >= 1024 && strand_gpu_reduce(vals, n, 2, &value)) {
+        free(vals);
+        strand_time_add("max", strand_clock_ns() - t0);
+        return value;
+    }
+#endif
     for (int64_t i = 0; i < n; i++) {
         if (!isfinite(value) || vals[i] > value) {
             value = vals[i];
         }
     }
     free(vals);
+    strand_time_add("max", strand_clock_ns() - t0);
     return value;
 }
 
@@ -3222,7 +3252,7 @@ void *strand_csv_between(const void *table, int64_t col, double lo, double hi) {
     return filter_rows(csv, 3, col, NULL, NULL, lo, hi);
 }
 
-void *strand_csv_join(const void *left, const void *right, const char *key, int mode) {
+static void *join_impl(const void *left, const void *right, const char *key, int mode) {
     StrandCsv *a = live(left);
     StrandCsv *b = live(right);
     key = cstr(key);
@@ -3346,6 +3376,13 @@ void *strand_csv_join(const void *left, const void *right, const char *key, int 
         }
     }
     return dst;
+}
+
+void *strand_csv_join(const void *left, const void *right, const char *key, int mode) {
+    int64_t t0 = strand_clock_ns();
+    void *out = join_impl(left, right, key, mode);
+    strand_time_add("join", strand_clock_ns() - t0);
+    return out;
 }
 
 static int64_t ensure_named(StrandCsv *csv, const char *name) {

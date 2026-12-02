@@ -13,6 +13,7 @@ pub struct Emitted {
 struct Binding {
     expr: String,
     addr: String,
+    ty: Ty,
 }
 
 struct Gen {
@@ -26,6 +27,8 @@ struct Gen {
     hid: u32,
     scopes: Vec<HashMap<String, Binding>>,
     reduce_atomic: Option<(String, Ty, String)>,
+    break_line: u32,
+    in_gpu: bool,
 }
 
 pub fn emit(program: &Program, header: &str) -> Emitted {
@@ -40,6 +43,8 @@ pub fn emit(program: &Program, header: &str) -> Emitted {
         hid: 0,
         scopes: Vec::new(),
         reduce_atomic: None,
+        break_line: program.break_line,
+        in_gpu: false,
     };
     gen.emit_program(program, header);
     let cuda = if program.functions.iter().any(|f| f.gpu) || !gen.par_cuda.is_empty() {
@@ -73,6 +78,15 @@ impl Gen {
         }
         if !program.externs.is_empty() {
             c.push('\n');
+        }
+        for def in &program.structs {
+            c.push_str(&struct_text(
+                &format!("StrandRec_{}", c_ident(&def.name)),
+                &def.fields,
+            ));
+        }
+        for def in &program.enums {
+            c.push_str(&enum_text(def));
         }
         for function in &program.functions {
             c.push_str(&format!("{};\n", signature(function)));
@@ -111,6 +125,8 @@ impl Gen {
     }
 
     fn gpu_body_text(&mut self, function: &Function, device: bool) -> String {
+        let saved_gpu = self.in_gpu;
+        self.in_gpu = true;
         let saved = self.take_env();
         self.indent = 1;
         self.push_scope();
@@ -124,6 +140,7 @@ impl Gen {
         }
         let body = mem::take(&mut self.out);
         self.restore_env(saved);
+        self.in_gpu = saved_gpu;
         format!("{} {{\n{}}}\n\n", gpu_body_signature(function, device), body)
     }
 
@@ -131,9 +148,13 @@ impl Gen {
         let saved = self.take_env();
         self.indent = 1;
         self.push_scope();
-        for (name, _) in &function.params {
+        for (name, ty) in &function.params {
             let c = c_ident(name);
             self.bind(name, &c, &format!("&{c}"));
+            self.note_ty(name, ty);
+        }
+        if function.name == "main" {
+            self.emit("strand_set_args(argc, argv);");
         }
         if function.gpu {
             self.gen_gpu_launcher(function);
@@ -248,8 +269,48 @@ impl Gen {
             Binding {
                 expr: expr.to_string(),
                 addr: addr.to_string(),
+                ty: Ty::I64,
             },
         );
+    }
+
+    fn note_ty(&mut self, name: &str, ty: &Ty) {
+        for scope in self.scopes.iter_mut().rev() {
+            if let Some(binding) = scope.get_mut(name) {
+                binding.ty = ty.clone();
+                return;
+            }
+        }
+    }
+
+    fn maybe_break(&mut self, span: crate::error::Span) {
+        if self.in_gpu || self.break_line == 0 || span.line != self.break_line {
+            return;
+        }
+        self.emit("strand_debug_clear();");
+        let mut seen = HashSet::new();
+        let mut locals = Vec::new();
+        for scope in self.scopes.iter().rev() {
+            for (name, binding) in scope {
+                if seen.insert(name.clone()) {
+                    locals.push((name.clone(), binding.expr.clone(), binding.ty.clone()));
+                }
+            }
+        }
+        for (name, expr, ty) in locals {
+            let shown = match &ty {
+                Ty::F64 => format!("strand_fmt_f64({expr})"),
+                Ty::F32 => format!("strand_fmt_f64((double)({expr}))"),
+                Ty::Bool => format!("strand_fmt_i64((int64_t)({expr}))"),
+                Ty::Ptr(inner) if **inner == Ty::I8 => format!("strand_fmt_text((const char *)({expr}))"),
+                Ty::Table => format!("strand_fmt_i64(strand_csv_rows({expr}))"),
+                Ty::Struct(_) => continue,
+                Ty::Enum(_) => format!("strand_fmt_i64({expr}.tag)"),
+                _ => format!("strand_fmt_i64((int64_t)({expr}))"),
+            };
+            self.emit(&format!("strand_debug_bind(\"{name}\", {shown});"));
+        }
+        self.emit(&format!("strand_debug_pause({});", span.line));
     }
 
     fn lookup(&self, name: &str) -> String {
@@ -295,6 +356,7 @@ impl Gen {
                     self.emit(&format!("{} {cname} = {};", ctype(ty), zero(ty)));
                 }
                 self.bind(name, &cname, &format!("&{cname}"));
+                self.note_ty(name, ty);
             }
             ir::StmtKind::Set { lhs, op, rhs } => {
                 if let (LValue::Var { name, .. }, Some((red, ty, acc))) = (lhs, self.reduce_atomic.clone()) {
@@ -404,6 +466,10 @@ impl Gen {
                 }
             }
             ir::StmtKind::Overlap { cpu, gpu } => self.gen_overlap(cpu, gpu),
+            ir::StmtKind::Break => self.emit("break;"),
+            ir::StmtKind::Continue => self.emit("continue;"),
+            ir::StmtKind::Switch { expr, cases, default } => self.gen_switch(expr, cases, default),
+            ir::StmtKind::Match { expr, arms, default } => self.gen_match(expr, arms, default),
             ir::StmtKind::AtomicAdd { lhs, rhs } => {
                 let elem = match lhs.ty() {
                     Ty::Ptr(inner) => inner.as_ref().clone(),
@@ -423,6 +489,211 @@ impl Gen {
                 self.emit(&format!("{func}({addr}, {value});"));
             }
         }
+        self.maybe_break(stmt.span);
+    }
+
+    fn gen_switch(&mut self, expr: &Expr, cases: &[(Expr, Vec<Stmt>)], default: &[Stmt]) {
+        let value = self.gen_value(expr);
+        let text = matches!(&expr.ty, Ty::Ptr(inner) if **inner == Ty::I8);
+        self.emit("{");
+        self.indent += 1;
+        let mut opened = false;
+        for (label, body) in cases {
+            let lab = self.gen_value(label);
+            let cond = if text {
+                format!("strand_text_eq((const char *)({value}), (const char *)({lab}))")
+            } else {
+                format!("(({value}) == ({lab}))")
+            };
+            if opened {
+                self.emit(&format!("}} else if ({cond}) {{"));
+            } else {
+                self.emit(&format!("if ({cond}) {{"));
+                opened = true;
+            }
+            self.indent += 1;
+            self.push_scope();
+            for stmt in body {
+                self.gen_stmt(stmt);
+            }
+            self.pop_scope();
+            self.indent -= 1;
+        }
+        if !default.is_empty() {
+            if opened {
+                self.emit("} else {");
+            } else {
+                self.emit("{");
+            }
+            self.indent += 1;
+            self.push_scope();
+            for stmt in default {
+                self.gen_stmt(stmt);
+            }
+            self.pop_scope();
+            self.indent -= 1;
+            opened = true;
+        }
+        if opened {
+            self.emit("}");
+        }
+        self.indent -= 1;
+        self.emit("}");
+    }
+
+    fn gen_match(&mut self, expr: &Expr, arms: &[ir::MatchArm], default: &[Stmt]) {
+        let value = self.gen_value(expr);
+        let scrut = self.fresh();
+        self.emit("{");
+        self.indent += 1;
+        self.emit(&format!("{} {scrut} = {value};", ctype(&expr.ty)));
+        let mut opened = false;
+        for arm in arms {
+            let cond = format!("{scrut}.tag == {}", arm.tag);
+            if opened {
+                self.emit(&format!("}} else if ({cond}) {{"));
+            } else {
+                self.emit(&format!("if ({cond}) {{"));
+                opened = true;
+            }
+            self.indent += 1;
+            self.push_scope();
+            for (index, (name, ty)) in arm.bindings.iter().enumerate() {
+                let local = c_ident(name);
+                self.emit(&format!(
+                    "{} {local} = {scrut}.data.v{}.f{index};",
+                    ctype(ty),
+                    arm.tag
+                ));
+                self.bind(name, &local, &format!("&{local}"));
+                self.note_ty(name, ty);
+            }
+            for stmt in &arm.body {
+                self.gen_stmt(stmt);
+            }
+            self.pop_scope();
+            self.indent -= 1;
+        }
+        if !default.is_empty() {
+            if opened {
+                self.emit("} else {");
+            } else {
+                self.emit("{");
+            }
+            self.indent += 1;
+            self.push_scope();
+            for stmt in default {
+                self.gen_stmt(stmt);
+            }
+            self.pop_scope();
+            self.indent -= 1;
+            opened = true;
+        }
+        if opened {
+            self.emit("}");
+        }
+        self.indent -= 1;
+        self.emit("}");
+    }
+
+    fn emit_make(&mut self, ty: &Ty, tag: i64, args: &[Expr]) -> String {
+        let values: Vec<String> = args.iter().map(|arg| self.gen_value(arg)).collect();
+        let tmp = self.fresh();
+        self.emit(&format!("{} {tmp} = {{0}};", ctype(ty)));
+        self.emit(&format!("{tmp}.tag = {tag};"));
+        for (index, value) in values.iter().enumerate() {
+            self.emit(&format!("{tmp}.data.v{tag}.f{index} = {value};"));
+        }
+        tmp
+    }
+
+    fn emit_variant(&mut self, base: &Expr, names: &[String]) -> String {
+        let value = self.gen_value(base);
+        let scrut = self.fresh();
+        self.emit(&format!("{} {scrut} = {value};", ctype(&base.ty)));
+        let mut text = "(int8_t *)\"\"".to_string();
+        for (index, name) in names.iter().enumerate().rev() {
+            text = format!(
+                "({scrut}.tag == {index} ? (int8_t *){} : {text})",
+                c_string(name)
+            );
+        }
+        self.def_tmp(&str_ptr(), &text)
+    }
+
+    fn emit_is_case(&mut self, base: &Expr, name: &Expr, tag: Option<i64>) -> String {
+        let value = self.gen_value(base);
+        let scrut = self.fresh();
+        self.emit(&format!("{} {scrut} = {value};", ctype(&base.ty)));
+        if let Some(tag) = tag {
+            return self.def_tmp(&Ty::Bool, &format!("({scrut}.tag == {tag})"));
+        }
+        let names = match &base.ty {
+            Ty::Enum(enum_name) => crate::check::enum_variant_names(enum_name),
+            _ => Vec::new(),
+        };
+        let mut text = "(int8_t *)\"\"".to_string();
+        for (index, variant) in names.iter().enumerate().rev() {
+            text = format!(
+                "({scrut}.tag == {index} ? (int8_t *){} : {text})",
+                c_string(variant)
+            );
+        }
+        let wanted = self.gen_value(name);
+        self.def_tmp(
+            &Ty::Bool,
+            &format!("strand_text_eq((const char *)({text}), (const char *)({wanted}))"),
+        )
+    }
+
+    fn emit_fields(&mut self, base: &Expr, groups: &[ir::FieldGroup]) -> String {
+        let value = self.gen_value(base);
+        let scrut = self.fresh();
+        self.emit(&format!("{} {scrut} = {value};", ctype(&base.ty)));
+        let out = self.fresh();
+        self.emit(&format!("void *{out} = 0;"));
+        let tagged = groups.iter().any(|group| group.tag >= 0);
+        for (index, group) in groups.iter().enumerate() {
+            if group.tag >= 0 {
+                if index == 0 {
+                    self.emit(&format!("if ({scrut}.tag == {}) {{", group.tag));
+                } else {
+                    self.emit(&format!("}} else if ({scrut}.tag == {}) {{", group.tag));
+                }
+                self.indent += 1;
+            }
+            self.emit_group(&scrut, group, &out);
+            if group.tag >= 0 {
+                self.indent -= 1;
+            }
+        }
+        if tagged {
+            self.emit("}");
+        }
+        out
+    }
+
+    fn emit_group(&mut self, scrut: &str, group: &ir::FieldGroup, out: &str) {
+        if group.fields.is_empty() {
+            self.emit(&format!("{out} = strand_field_table(0, 0, 0);"));
+            return;
+        }
+        let id = self.fresh();
+        self.emit(&format!("const char *{id}_n[8];"));
+        self.emit(&format!("const char *{id}_v[8];"));
+        for (index, (name, ty)) in group.fields.iter().enumerate() {
+            let access = if group.tag < 0 {
+                format!("{scrut}.{}", c_ident(name))
+            } else {
+                format!("{scrut}.data.v{}.f{index}", group.tag)
+            };
+            self.emit(&format!("{id}_n[{index}] = {};", c_string(name)));
+            self.emit(&format!("{id}_v[{index}] = {};", field_text(ty, &access)));
+        }
+        self.emit(&format!(
+            "{out} = strand_field_table({}, {id}_n, {id}_v);",
+            group.fields.len()
+        ));
     }
 
     fn gen_for(&mut self, index: &str, start: &Expr, end: &Expr, body: &[Stmt]) {
@@ -788,6 +1059,15 @@ impl Gen {
                 }
             }
             ir::ExprKind::Spawn { name, args } => self.emit_spawn(name, args),
+            ir::ExprKind::Make { tag, args } => self.emit_make(&expr.ty, *tag, args),
+            ir::ExprKind::TypeName { base, name } => {
+                let value = self.gen_value(base);
+                self.emit(&format!("(void)({value});"));
+                self.def_tmp(&expr.ty, &format!("(int8_t *){}", c_string(name)))
+            }
+            ir::ExprKind::VariantName { base, names } => self.emit_variant(base, names),
+            ir::ExprKind::IsCase { base, name, tag } => self.emit_is_case(base, name, *tag),
+            ir::ExprKind::Fields { base, groups } => self.emit_fields(base, groups),
             _ => self.gen_inline(expr),
         }
     }
@@ -890,6 +1170,14 @@ impl Gen {
             ir::ExprKind::Sizeof(ty) => format!("((int64_t)sizeof({}))", ctype(ty)),
             ir::ExprKind::Addr(lvalue) => self.addr_inline(lvalue),
             ir::ExprKind::Call { .. } | ir::ExprKind::Spawn { .. } => "0".into(),
+            ir::ExprKind::Field { base, name } => {
+                format!("({}).{}", self.gen_inline(base), c_ident(name))
+            }
+            ir::ExprKind::Make { .. }
+            | ir::ExprKind::TypeName { .. }
+            | ir::ExprKind::VariantName { .. }
+            | ir::ExprKind::IsCase { .. }
+            | ir::ExprKind::Fields { .. } => "0".into(),
         }
     }
 
@@ -902,6 +1190,7 @@ impl Gen {
                 format!("({base})[{index}]")
             }
             LValue::Deref { ptr, .. } => format!("(*({}))", self.gen_value(ptr)),
+            LValue::Field { base, name, .. } => format!("({}).{}", self.gen_value(base), c_ident(name)),
         }
     }
 
@@ -914,6 +1203,9 @@ impl Gen {
                 format!("(&({base})[{index}])")
             }
             LValue::Deref { ptr, .. } => self.gen_value(ptr),
+            LValue::Field { base, name, .. } => {
+                format!("(&(({}.{})))", self.gen_value(base), c_ident(name))
+            }
         }
     }
 
@@ -924,6 +1216,9 @@ impl Gen {
                 format!("(&({})[{}])", self.gen_inline(base), self.gen_inline(index))
             }
             LValue::Deref { ptr, .. } => self.gen_inline(ptr),
+            LValue::Field { base, name, .. } => {
+                format!("(&(({}.{})))", self.gen_inline(base), c_ident(name))
+            }
         }
     }
 }
@@ -999,6 +1294,32 @@ fn captures(body: &[Stmt], index: &str, reduce: Option<&str>) -> Vec<(String, Ty
                     walk_lvalue(lhs, index, reduce, defined, found, seen);
                     walk_expr(rhs, index, reduce, defined, found, seen);
                 }
+                ir::StmtKind::Break | ir::StmtKind::Continue => {}
+                ir::StmtKind::Switch { expr, cases, default } => {
+                    walk_expr(expr, index, reduce, defined, found, seen);
+                    for (_, body) in cases {
+                        defined.push(HashSet::new());
+                        walk_stmts(body, index, reduce, defined, found, seen);
+                        defined.pop();
+                    }
+                    defined.push(HashSet::new());
+                    walk_stmts(default, index, reduce, defined, found, seen);
+                    defined.pop();
+                }
+                ir::StmtKind::Match { expr, arms, default } => {
+                    walk_expr(expr, index, reduce, defined, found, seen);
+                    for arm in arms {
+                        defined.push(HashSet::new());
+                        for (name, _) in &arm.bindings {
+                            defined.last_mut().unwrap().insert(name.clone());
+                        }
+                        walk_stmts(&arm.body, index, reduce, defined, found, seen);
+                        defined.pop();
+                    }
+                    defined.push(HashSet::new());
+                    walk_stmts(default, index, reduce, defined, found, seen);
+                    defined.pop();
+                }
             }
         }
     }
@@ -1042,10 +1363,21 @@ fn captures(body: &[Stmt], index: &str, reduce: Option<&str>) -> Vec<(String, Ty
                 walk_expr(base, index, reduce, defined, found, seen);
                 walk_expr(ix, index, reduce, defined, found, seen);
             }
-            ir::ExprKind::Call { args, .. } | ir::ExprKind::Spawn { args, .. } => {
+            ir::ExprKind::Call { args, .. }
+            | ir::ExprKind::Spawn { args, .. }
+            | ir::ExprKind::Make { args, .. } => {
                 for arg in args {
                     walk_expr(arg, index, reduce, defined, found, seen);
                 }
+            }
+            ir::ExprKind::TypeName { base, .. }
+            | ir::ExprKind::VariantName { base, .. }
+            | ir::ExprKind::Fields { base, .. } => {
+                walk_expr(base, index, reduce, defined, found, seen);
+            }
+            ir::ExprKind::IsCase { base, name, .. } => {
+                walk_expr(base, index, reduce, defined, found, seen);
+                walk_expr(name, index, reduce, defined, found, seen);
             }
             ir::ExprKind::Addr(lvalue) => walk_lvalue(lvalue, index, reduce, defined, found, seen),
             _ => {}
@@ -1066,10 +1398,43 @@ fn captures(body: &[Stmt], index: &str, reduce: Option<&str>) -> Vec<(String, Ty
                 walk_expr(ix, index, reduce, defined, found, seen);
             }
             LValue::Deref { ptr, .. } => walk_expr(ptr, index, reduce, defined, found, seen),
+            LValue::Field { base, .. } => walk_expr(base, index, reduce, defined, found, seen),
         }
     }
     walk_stmts(body, index, reduce, &mut defined, &mut found, &mut seen);
     found
+}
+
+fn str_ptr() -> Ty {
+    Ty::Ptr(Box::new(Ty::I8))
+}
+
+fn enum_text(def: &ir::EnumDef) -> String {
+    let mut out = format!("typedef struct StrandAdt_{} {{\n  int64_t tag;\n  union {{\n", c_ident(&def.name));
+    for (index, (_, fields)) in def.variants.iter().enumerate() {
+        out.push_str("    struct { ");
+        if fields.is_empty() {
+            out.push_str("int64_t unused; ");
+        }
+        for (field_index, (_, ty)) in fields.iter().enumerate() {
+            out.push_str(&format!("{} f{field_index}; ", ctype(ty)));
+        }
+        out.push_str(&format!("}} v{index};\n"));
+    }
+    out.push_str(&format!("  }} data;\n}} StrandAdt_{};\n\n", c_ident(&def.name)));
+    out
+}
+
+fn field_text(ty: &Ty, access: &str) -> String {
+    match ty {
+        Ty::F64 => format!("strand_fmt_f64({access})"),
+        Ty::F32 => format!("strand_fmt_f64((double)({access}))"),
+        Ty::Bool => format!("strand_fmt_text(({access}) ? \"true\" : \"false\")"),
+        Ty::Ptr(inner) if **inner == Ty::I8 => format!("strand_fmt_text((const char *)({access}))"),
+        Ty::Struct(name) | Ty::Enum(name) => format!("strand_fmt_text(\"{name}\")"),
+        other if other.is_int() => format!("strand_fmt_i64((int64_t)({access}))"),
+        _ => "strand_fmt_text(\"\")".into(),
+    }
 }
 
 fn struct_text(name: &str, fields: &[(String, Ty)]) -> String {
@@ -1086,7 +1451,13 @@ fn struct_text(name: &str, fields: &[(String, Ty)]) -> String {
 
 fn contains_call(expr: &Expr) -> bool {
     match &expr.kind {
-        ir::ExprKind::Call { .. } | ir::ExprKind::Spawn { .. } => true,
+        ir::ExprKind::Call { .. }
+        | ir::ExprKind::Spawn { .. }
+        | ir::ExprKind::Make { .. }
+        | ir::ExprKind::TypeName { .. }
+        | ir::ExprKind::VariantName { .. }
+        | ir::ExprKind::IsCase { .. }
+        | ir::ExprKind::Fields { .. } => true,
         ir::ExprKind::Unary { expr, .. } | ir::ExprKind::Cast { expr } => contains_call(expr),
         ir::ExprKind::Binary { left, right, .. } => contains_call(left) || contains_call(right),
         ir::ExprKind::Index { base, index } => contains_call(base) || contains_call(index),
@@ -1094,7 +1465,9 @@ fn contains_call(expr: &Expr) -> bool {
             LValue::Index { base, index, .. } => contains_call(base) || contains_call(index),
             LValue::Deref { ptr, .. } => contains_call(ptr),
             LValue::Var { .. } => false,
+            LValue::Field { base, .. } => contains_call(base),
         },
+        ir::ExprKind::Field { base, .. } => contains_call(base),
         _ => false,
     }
 }
@@ -1606,6 +1979,94 @@ fn builtin_text(name: &str, args: &[Expr], values: &[String]) -> String {
             }
         }
         "csv_free" => format!("strand_csv_free({})", values[0]),
+        _ => added_c(name, args, values),
+    }
+}
+
+fn added_c(name: &str, args: &[Expr], values: &[String]) -> String {
+    let s = |i: usize| format!("(const char *)({})", values[i]);
+    match name {
+        "arg_count" => "strand_arg_count()".into(),
+        "arg" => format!("strand_arg({})", values[0]),
+        "format" => {
+            let mut slots = vec![s(0)];
+            for i in 1..values.len() {
+                let piece = match &args[i].ty {
+                    Ty::F64 => format!("strand_fmt_f64({})", values[i]),
+                    Ty::F32 => format!("strand_fmt_f64((double)({}))", values[i]),
+                    Ty::Ptr(inner) if **inner == Ty::I8 => format!("strand_fmt_text({})", s(i)),
+                    Ty::Bool => format!("strand_fmt_i64((int64_t)({}))", values[i]),
+                    _ => format!("strand_fmt_i64((int64_t)({}))", values[i]),
+                };
+                slots.push(piece);
+            }
+            while slots.len() < 9 {
+                slots.push("0".into());
+            }
+            format!("strand_format({})", slots.join(", "))
+        }
+        "json_get" => format!("strand_json_get({}, {})", s(0), s(1)),
+        "time_parse" => format!("strand_time_parse({})", s(0)),
+        "hash" => format!("strand_hash({})", s(0)),
+        "file_hash" => format!("strand_file_hash({})", s(0)),
+        "map_file" => format!("strand_map_file({})", s(0)),
+        "map_len" => format!("strand_map_len({})", values[0]),
+        "unmap" => format!("strand_unmap({})", values[0]),
+        "write_cols" => format!("strand_write_cols({}, {})", s(0), values[1]),
+        "read_cols" => format!("strand_read_cols({})", s(0)),
+        "tcp_connect" => format!("strand_tcp_connect({}, {})", s(0), values[1]),
+        "tcp_send" => format!("strand_tcp_send({}, {})", values[0], s(1)),
+        "tcp_recv" => format!("strand_tcp_recv({}, {})", values[0], values[1]),
+        "tcp_close" => format!("strand_tcp_close({})", values[0]),
+        "serve" => format!("strand_serve({}, {})", values[0], values[1]),
+        "text_match_re" => format!("strand_re_match({}, {})", s(0), s(1)),
+        "text_replace_re" | "replace_re" | "csv_replace_re" if values.len() == 3 => {
+            format!("strand_re_replace({}, {}, {})", s(0), s(1), s(2))
+        }
+        "csv_replace_re" | "replace_re" => format!(
+            "strand_csv_replace_re({}, {}, {}, {})",
+            values[0],
+            csv_col(&values[0], &args[1], &values[1]),
+            s(2),
+            s(3)
+        ),
+        "csv_match_col" => format!(
+            "strand_csv_match_col({}, {}, {})",
+            values[0],
+            csv_col(&values[0], &args[1], &values[1]),
+            s(2)
+        ),
+        "csv_asof" => format!(
+            "strand_csv_asof({}, {}, {}, {})",
+            values[0],
+            values[1],
+            csv_col(&values[0], &args[2], &values[2]),
+            csv_col(&values[1], &args[3], &values[3])
+        ),
+        "csv_query" => format!("strand_csv_query({}, {})", values[0], s(1)),
+        "csv_time_col" => format!(
+            "strand_csv_time_col({}, {}, {})",
+            values[0],
+            csv_col(&values[0], &args[1], &values[1]),
+            s(2)
+        ),
+        "csv_confusion" => format!(
+            "strand_csv_confusion({}, {}, {})",
+            values[0],
+            csv_col(&values[0], &args[1], &values[1]),
+            csv_col(&values[0], &args[2], &values[2])
+        ),
+        "csv_tree" => format!(
+            "strand_csv_tree({}, {}, {})",
+            values[0],
+            csv_col(&values[0], &args[1], &values[1]),
+            csv_col(&values[0], &args[2], &values[2])
+        ),
+        "data_dot" => format!("strand_dot_f32({}, {}, {})", values[0], values[1], values[2]),
+        "data_matmul" => format!(
+            "strand_matmul_f32({}, {}, {}, {}, {}, {})",
+            values[0], values[1], values[2], values[3], values[4], values[5]
+        ),
         _ => "0".into(),
     }
 }
@@ -1664,13 +2125,11 @@ fn reduce_runtime(op: &ReduceOp, ty: &Ty) -> &'static str {
 }
 
 fn signature(function: &Function) -> String {
-    let ret = if function.name == "main" {
-        "int".to_string()
-    } else {
-        ctype(&function.ret)
-    };
+    if function.name == "main" {
+        return "int main(int argc, char **argv)".into();
+    }
     let params = param_list(&function.params, true);
-    format!("{ret} {}({params})", c_ident(&function.name))
+    format!("{} {}({params})", ctype(&function.ret), c_ident(&function.name))
 }
 
 fn signature_extern(ext: &ir::Extern) -> String {
@@ -1800,6 +2259,8 @@ fn ctype(ty: &Ty) -> String {
         Ty::Bool => "bool".into(),
         Ty::Void => "void".into(),
         Ty::Table => "void *".into(),
+        Ty::Struct(name) => format!("StrandRec_{}", c_ident(name)),
+        Ty::Enum(name) => format!("StrandAdt_{}", c_ident(name)),
         Ty::Ptr(inner) => format!("{} *", ctype(inner)),
     }
 }
@@ -1817,6 +2278,7 @@ fn zero(ty: &Ty) -> &'static str {
         Ty::F32 => "0.0f",
         Ty::F64 => "0.0",
         Ty::Ptr(_) => "0",
+        Ty::Struct(_) | Ty::Enum(_) => "{0}",
         _ => "0",
     }
 }

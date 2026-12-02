@@ -245,3 +245,196 @@ extern "C" int strand_gpu_map(const double *nums, int64_t rows, int64_t cols, in
     free(out);
     return ok;
 }
+
+extern "C" int64_t strand_cpu_share(int64_t n);
+
+__global__ void strand_reduce_kernel(const double *vals, int64_t n, int op, double *partial) {
+    __shared__ double buf[256];
+    int64_t i = (int64_t)blockIdx.x * blockDim.x + threadIdx.x;
+    double acc = op == 0 ? 0.0 : nan("");
+    int seen = 0;
+    for (int64_t j = i; j < n; j += (int64_t)gridDim.x * blockDim.x) {
+        double v = vals[j];
+        if (op == 0) {
+            acc += v;
+            seen = 1;
+        } else if (!seen || (op == 1 && v < acc) || (op == 2 && v > acc)) {
+            acc = v;
+            seen = 1;
+        }
+    }
+    buf[threadIdx.x] = seen ? acc : nan("");
+    __syncthreads();
+    for (int span = 128; span > 0; span >>= 1) {
+        if (threadIdx.x < span) {
+            double other = buf[threadIdx.x + span];
+            double mine = buf[threadIdx.x];
+            int other_ok = isfinite(other);
+            int mine_ok = isfinite(mine);
+            if (op == 0) {
+                buf[threadIdx.x] = (mine_ok ? mine : 0) + (other_ok ? other : 0);
+            } else if (other_ok && (!mine_ok || (op == 1 && other < mine) || (op == 2 && other > mine))) {
+                buf[threadIdx.x] = other;
+            }
+        }
+        __syncthreads();
+    }
+    if (threadIdx.x == 0) partial[blockIdx.x] = buf[0];
+}
+
+extern "C" int strand_gpu_reduce(const double *vals, int64_t n, int op, double *out) {
+    if (!vals || !out || n < 1 || op < 0 || op > 2 || strand_gpu_cores() <= 0) return 0;
+    double *dev = 0;
+    double *part = 0;
+    int blocks = (int)((n + 255) / 256);
+    if (blocks < 1) blocks = 1;
+    if (blocks > 256) blocks = 256;
+    double host_part[256];
+    int ok = 0;
+    cudaEvent_t ev0, ev1;
+    if (cudaMalloc((void **)&dev, (size_t)n * sizeof(double)) == cudaSuccess &&
+        cudaMalloc((void **)&part, (size_t)blocks * sizeof(double)) == cudaSuccess &&
+        cudaMemcpy(dev, vals, (size_t)n * sizeof(double), cudaMemcpyHostToDevice) == cudaSuccess &&
+        cudaEventCreate(&ev0) == cudaSuccess && cudaEventCreate(&ev1) == cudaSuccess) {
+        cudaEventRecord(ev0);
+        strand_reduce_kernel<<<blocks, 256>>>(dev, n, op, part);
+        cudaEventRecord(ev1);
+        if (cudaMemcpy(host_part, part, (size_t)blocks * sizeof(double), cudaMemcpyDeviceToHost) == cudaSuccess &&
+            cudaDeviceSynchronize() == cudaSuccess) {
+            double acc = op == 0 ? 0.0 : nan("");
+            int seen = 0;
+            for (int i = 0; i < blocks; i++) {
+                double v = host_part[i];
+                if (!isfinite(v)) continue;
+                if (op == 0) acc += v;
+                else if (!seen || (op == 1 && v < acc) || (op == 2 && v > acc)) acc = v;
+                seen = 1;
+            }
+            if (seen) {
+                *out = acc;
+                ok = 1;
+            }
+        }
+        charge_pair(ev0, ev1);
+        cudaEventDestroy(ev0);
+        cudaEventDestroy(ev1);
+    }
+    if (dev) cudaFree(dev);
+    if (part) cudaFree(part);
+    return ok;
+}
+
+__global__ void strand_dot_kernel(const float *a, const float *b, int64_t begin, int64_t n, float *partial) {
+    __shared__ float buf[256];
+    int64_t i = begin + (int64_t)blockIdx.x * blockDim.x + threadIdx.x;
+    int64_t step = (int64_t)gridDim.x * blockDim.x;
+    float acc = 0;
+    for (int64_t j = i; j < n; j += step) acc += a[j] * b[j];
+    buf[threadIdx.x] = acc;
+    __syncthreads();
+    for (int span = 128; span > 0; span >>= 1) {
+        if (threadIdx.x < span) buf[threadIdx.x] += buf[threadIdx.x + span];
+        __syncthreads();
+    }
+    if (threadIdx.x == 0) partial[blockIdx.x] = buf[0];
+}
+
+extern "C" int strand_gpu_dot(const float *a, const float *b, int64_t n, float *out) {
+    if (!a || !b || !out || n < 2 || strand_gpu_cores() <= 0) return 0;
+    int64_t cpu_n = strand_cpu_share(n);
+    if (cpu_n < 0) cpu_n = 0;
+    if (cpu_n > n) cpu_n = n;
+    float cpu = 0;
+    for (int64_t i = 0; i < cpu_n; i++) cpu += a[i] * b[i];
+    if (cpu_n >= n) {
+        *out = cpu;
+        return 1;
+    }
+    float *da = 0, *db = 0, *part = 0;
+    int64_t gpu_n = n - cpu_n;
+    int blocks = (int)((gpu_n + 255) / 256);
+    if (blocks < 1) blocks = 1;
+    if (blocks > 256) blocks = 256;
+    float host_part[256];
+    int ok = 0;
+    cudaEvent_t ev0, ev1;
+    if (cudaMalloc((void **)&da, (size_t)n * sizeof(float)) == cudaSuccess &&
+        cudaMalloc((void **)&db, (size_t)n * sizeof(float)) == cudaSuccess &&
+        cudaMalloc((void **)&part, (size_t)blocks * sizeof(float)) == cudaSuccess &&
+        cudaMemcpy(da, a, (size_t)n * sizeof(float), cudaMemcpyHostToDevice) == cudaSuccess &&
+        cudaMemcpy(db, b, (size_t)n * sizeof(float), cudaMemcpyHostToDevice) == cudaSuccess &&
+        cudaEventCreate(&ev0) == cudaSuccess && cudaEventCreate(&ev1) == cudaSuccess) {
+        cudaEventRecord(ev0);
+        strand_dot_kernel<<<blocks, 256>>>(da, db, cpu_n, n, part);
+        cudaEventRecord(ev1);
+        if (cudaMemcpy(host_part, part, (size_t)blocks * sizeof(float), cudaMemcpyDeviceToHost) == cudaSuccess &&
+            cudaDeviceSynchronize() == cudaSuccess) {
+            float gpu = 0;
+            for (int i = 0; i < blocks; i++) gpu += host_part[i];
+            *out = cpu + gpu;
+            ok = 1;
+        }
+        charge_pair(ev0, ev1);
+        cudaEventDestroy(ev0);
+        cudaEventDestroy(ev1);
+    }
+    if (da) cudaFree(da);
+    if (db) cudaFree(db);
+    if (part) cudaFree(part);
+    return ok;
+}
+
+__global__ void strand_matmul_kernel(const float *a, const float *b, float *c, int64_t m, int64_t n, int64_t k, int64_t row0) {
+    int64_t idx = (int64_t)blockIdx.x * blockDim.x + threadIdx.x;
+    int64_t rows = m - row0;
+    if (rows < 0) rows = 0;
+    if (idx >= rows * k) return;
+    int64_t row = row0 + idx / k;
+    int64_t col = idx % k;
+    float sum = 0;
+    for (int64_t t = 0; t < n; t++) sum += a[row * n + t] * b[t * k + col];
+    c[row * k + col] = sum;
+}
+
+extern "C" int strand_gpu_matmul(const float *a, const float *b, float *c, int64_t m, int64_t n, int64_t k) {
+    if (!a || !b || !c || m < 1 || n < 1 || k < 1 || strand_gpu_cores() <= 0) return 0;
+    int64_t cpu_n = strand_cpu_share(m);
+    if (cpu_n < 0) cpu_n = 0;
+    if (cpu_n > m) cpu_n = m;
+    for (int64_t row = 0; row < cpu_n; row++) {
+        for (int64_t col = 0; col < k; col++) {
+            float sum = 0;
+            for (int64_t t = 0; t < n; t++) sum += a[row * n + t] * b[t * k + col];
+            c[row * k + col] = sum;
+        }
+    }
+    if (cpu_n >= m) return 1;
+    float *da = 0, *db = 0, *dc = 0;
+    int64_t gpu_rows = m - cpu_n;
+    int64_t cells = gpu_rows * k;
+    int blocks = (int)((cells + 255) / 256);
+    if (blocks < 1) blocks = 1;
+    int ok = 0;
+    cudaEvent_t ev0, ev1;
+    if (cudaMalloc((void **)&da, (size_t)m * (size_t)n * sizeof(float)) == cudaSuccess &&
+        cudaMalloc((void **)&db, (size_t)n * (size_t)k * sizeof(float)) == cudaSuccess &&
+        cudaMalloc((void **)&dc, (size_t)m * (size_t)k * sizeof(float)) == cudaSuccess &&
+        cudaMemcpy(da, a, (size_t)m * (size_t)n * sizeof(float), cudaMemcpyHostToDevice) == cudaSuccess &&
+        cudaMemcpy(db, b, (size_t)n * (size_t)k * sizeof(float), cudaMemcpyHostToDevice) == cudaSuccess &&
+        cudaEventCreate(&ev0) == cudaSuccess && cudaEventCreate(&ev1) == cudaSuccess) {
+        cudaEventRecord(ev0);
+        strand_matmul_kernel<<<blocks, 256>>>(da, db, dc, m, n, k, cpu_n);
+        cudaEventRecord(ev1);
+        if (cudaMemcpy(c + cpu_n * k, dc + cpu_n * k, (size_t)gpu_rows * (size_t)k * sizeof(float), cudaMemcpyDeviceToHost) == cudaSuccess &&
+            cudaDeviceSynchronize() == cudaSuccess) {
+            ok = 1;
+        }
+        charge_pair(ev0, ev1);
+        cudaEventDestroy(ev0);
+        cudaEventDestroy(ev1);
+    }
+    if (da) cudaFree(da);
+    if (db) cudaFree(db);
+    if (dc) cudaFree(dc);
+    return ok;
+}

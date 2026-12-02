@@ -1,0 +1,28 @@
+enum Shape:
+  Circle(r: float)
+  Rect(w: float, h: float)
+  Empty
+end
+
+fn area(s: Shape) -> float:
+  match s:
+  case Circle(r):
+    3.0 * r * r
+  case Rect(w, h):
+    w * h
+  case Empty:
+    0.0
+  end
+end
+
+fn id(n: int) -> int:
+  n
+end
+
+c = Circle(2.0)
+print(area(c))
+print(variant(c))
+print(type_name(c))
+print(is_case(c, 'Circle'))
+print(fields(c))
+print(id(9))

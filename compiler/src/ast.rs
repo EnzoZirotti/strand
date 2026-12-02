@@ -28,6 +28,23 @@ pub enum Item {
         body: Vec<Stmt>,
         span: Span,
     },
+    Struct {
+        name: String,
+        fields: Vec<Param>,
+        span: Span,
+    },
+    Enum {
+        name: String,
+        variants: Vec<Variant>,
+        span: Span,
+    },
+}
+
+#[derive(Clone, Debug)]
+pub struct Variant {
+    pub name: String,
+    pub fields: Vec<Param>,
+    pub span: Span,
 }
 
 #[derive(Clone, Debug)]
@@ -83,6 +100,7 @@ pub enum BinOp {
 pub struct Stmt {
     pub kind: StmtKind,
     pub span: Span,
+    pub semi: bool,
 }
 
 #[derive(Clone, Debug)]
@@ -124,6 +142,26 @@ pub enum StmtKind {
         lhs: Expr,
         rhs: Expr,
     },
+    Break,
+    Continue,
+    Switch {
+        expr: Expr,
+        cases: Vec<(Expr, Vec<Stmt>)>,
+        default: Vec<Stmt>,
+    },
+    Match {
+        expr: Expr,
+        arms: Vec<MatchArm>,
+        default: Vec<Stmt>,
+    },
+}
+
+#[derive(Clone, Debug)]
+pub struct MatchArm {
+    pub variant: String,
+    pub bindings: Vec<String>,
+    pub body: Vec<Stmt>,
+    pub span: Span,
 }
 
 #[derive(Clone, Debug)]

@@ -665,3 +665,411 @@ fn gpu_cores_share_numeric_work() {
     assert!(busy > 0, "gpu did no timed work: {stderr}");
     let _ = fs::remove_dir_all(&temp);
 }
+
+fn fnv64(bytes: &[u8]) -> String {
+    let mut hash: u64 = 14695981039346656037;
+    for &byte in bytes {
+        hash ^= byte as u64;
+        hash = hash.wrapping_mul(1099511628211);
+    }
+    format!("{hash:016x}")
+}
+
+fn link(dir: &std::path::Path, name: &str, source: &str, cpu: bool) -> PathBuf {
+    let src = dir.join(format!("{name}.strand"));
+    fs::write(&src, source).unwrap();
+    let exe = dir.join(format!("{name}.exe"));
+    let mut cmd = Command::new(bin());
+    cmd.arg(&src).arg("-o").arg(&exe);
+    if cpu {
+        cmd.arg("--cpu");
+    }
+    let output = cmd.output().expect("run strandc");
+    assert!(
+        output.status.success(),
+        "strandc failed for {name}: {}",
+        String::from_utf8_lossy(&output.stderr)
+    );
+    exe
+}
+
+fn system_only(exe: &std::path::Path, dir: &std::path::Path) -> std::process::Output {
+    Command::new(exe)
+        .current_dir(dir)
+        .env("PATH", r"C:\Windows\System32")
+        .output()
+        .expect("run bundled program")
+}
+
+#[test]
+fn next_features() {
+    use std::io::{Read, Write};
+    if cc().is_none() {
+        eprintln!("skipping run tests: clang is not installed");
+        return;
+    }
+    let temp = std::env::temp_dir().join(format!("strand-next-{}", std::process::id()));
+    let _ = fs::remove_dir_all(&temp);
+    fs::create_dir_all(&temp).unwrap();
+    let source = r#"struct Point:
+  x: int
+  y: int
+end
+found = 0
+i = 1
+while i < 10 {
+  if i == 4 {
+    found = i
+    break
+  }
+  i = i + 1
+}
+print(found)
+total = 0
+i = 0
+while i < 6 {
+  i = i + 1
+  if i == 2 {
+    continue
+  }
+  total = total + i
+}
+print(total)
+n = 2
+switch n:
+case 1:
+  print(10)
+case 2:
+  print(20)
+else:
+  print(30)
+end
+word = 'be'
+switch word:
+case 'a':
+  print(1)
+case 'be':
+  print(2)
+else:
+  print(0)
+end
+print(format('{} scored {}', 'ada', 10))
+print('abc'.match_re('a.c'))
+print('abab'.replace_re('ab', 'x'))
+sheet = table.parse('name,city\nAda,Austin\nBea,Boston\n')
+kept = sheet.match_col('name', '^A')
+print(kept.rows())
+sheet.replace_re('city', 'o', '0')
+print(sheet[2, 1])
+left = table.parse('t,name\n1,a\n3,c\n')
+right = table.parse('t,price\n1,10\n2,20\n4,40\n')
+joined = left.asof(right, 't', 't')
+print(joined[1, 2])
+print(joined[2, 2])
+scores = table.parse('name,score\nada,10\nada,30\nbea,5\n')
+print(scores.query('name, sum(score) by name'))
+print(json_get('{"user":{"id":7}}', 'user.id'))
+print(time_parse('1970-01-02 00:00:01'))
+cls = table.parse('actual,pred\n1,1\n1,0\n0,1\n0,0\n')
+print(cls.confusion('actual', 'pred'))
+model = table.parse('x,y\n1,0\n1,0\n3,1\n3,1\n')
+print(model.tree('x', 'y'))
+p: Point
+p.x = 3
+p.y = 4
+q: Point
+q = p
+print(q.x)
+print(p.y)
+print(hash('ab'))
+write_text('note.txt', 'hello')
+print(file_hash('note.txt'))
+write_text('blob.bin', 'Za')
+view = map_file('blob.bin')
+print(view[0])
+print(map_len(view))
+unmap(view)
+write_cols('sheet.col', scores)
+back = read_cols('sheet.col')
+print(back[1, 0])
+print(back[1, 1])
+write_text('tiny.csv', 'name,score\nada,10\n')
+opened = open_csv('tiny.csv')
+print(opened[1, 0])
+people = table.parse('id,name\n1,ada\n')
+extra = table.parse('id,city\n1,Austin\n')
+both = people.join(extra, 'id')
+print(both[1, 1])
+print(arg(1))
+print(arg(2))
+print(arg_count())
+"#;
+    let exe = link(&temp, "features", source, true);
+    let output = Command::new(&exe)
+        .current_dir(&temp)
+        .arg("one")
+        .arg("two")
+        .env("STRAND_TIME_REPORT", "1")
+        .output()
+        .expect("run features");
+    let stdout = String::from_utf8_lossy(&output.stdout).replace("\r\n", "\n");
+    let stderr = String::from_utf8_lossy(&output.stderr).replace("\r\n", "\n");
+    assert!(output.status.success(), "{stderr}\n{stdout}");
+    let expect = format!(
+        "4\n19\n20\n2\nada scored 10\ntrue\nxx\n2\nB0st0n\n10\n20\n[\"name\", \"sum\"]\n[\"ada\", \"40\"]\n[\"bea\", \"5\"]\n7\n86401\n[\"tp\", \"fp\", \"tn\", \"fn\"]\n[\"1\", \"1\", \"1\", \"1\"]\n[\"accuracy\", \"cut\", \"splits\"]\n[\"1\", \"2\", \"1\"]\n3\n4\n{}\n{}\n90\n2\nada\n10\nada\nada\none\ntwo\n3\n",
+        fnv64(b"ab"),
+        fnv64(b"hello")
+    );
+    assert_eq!(stdout, expect, "{stdout}");
+    assert!(stderr.contains("@@strand-time open "), "{stderr}");
+    assert!(stderr.contains("@@strand-time join "), "{stderr}");
+
+    let paused = link(&temp, "pause", "n = 7\nprint(n)\n", true);
+    let break_src = temp.join("pause.strand");
+    let paused_exe = temp.join("paused.exe");
+    let built = Command::new(bin())
+        .arg(&break_src)
+        .arg("-o")
+        .arg(&paused_exe)
+        .arg("--cpu")
+        .arg("--break")
+        .arg("1")
+        .output()
+        .expect("break build");
+    assert!(built.status.success(), "{}", String::from_utf8_lossy(&built.stderr));
+    let paused_out = Command::new(&paused_exe).current_dir(&temp).output().expect("paused run");
+    let paused_err = String::from_utf8_lossy(&paused_out.stderr).replace("\r\n", "\n");
+    assert!(paused_out.status.success(), "{paused_err}");
+    assert!(paused_err.contains("@@strand-break 1\n"), "{paused_err}");
+    assert!(paused_err.contains("n = 7\n"), "{paused_err}");
+    let _ = paused;
+
+    let mut kernel = Command::new(bin())
+        .arg("--kernel")
+        .stdin(std::process::Stdio::piped())
+        .stdout(std::process::Stdio::piped())
+        .spawn()
+        .expect("kernel");
+    let mut kin = kernel.stdin.take().unwrap();
+    let mut kout = kernel.stdout.take().unwrap();
+    let mut pid = String::new();
+    for (nth, body) in ["print(1)\n", "print(2)\n"].iter().enumerate() {
+        write!(kin, "RUN {} 30\n", body.len()).unwrap();
+        kin.write_all(body.as_bytes()).unwrap();
+        kin.flush().unwrap();
+        let mut header = String::new();
+        loop {
+            let mut byte = [0u8; 1];
+            assert_eq!(kout.read(&mut byte).unwrap(), 1);
+            header.push(byte[0] as char);
+            if header.ends_with("OUT ") {
+                break;
+            }
+            assert!(header.len() < 400, "{header}");
+        }
+        let this_pid = header.lines().find(|line| line.starts_with("PID ")).unwrap().to_string();
+        if nth == 0 {
+            pid = this_pid;
+        } else {
+            assert_eq!(this_pid, pid, "kernel process changed");
+        }
+        let mut digits = String::new();
+        loop {
+            let mut byte = [0u8; 1];
+            kout.read_exact(&mut byte).unwrap();
+            if byte[0] == b'\n' {
+                break;
+            }
+            digits.push(byte[0] as char);
+        }
+        let len: usize = digits.trim().parse().unwrap();
+        let mut body_out = vec![0u8; len];
+        kout.read_exact(&mut body_out).unwrap();
+        let text = String::from_utf8_lossy(&body_out).replace("\r\n", "\n");
+        assert_eq!(text, format!("{}\n", nth + 1), "{text}");
+        let mut rest = String::new();
+        loop {
+            let mut byte = [0u8; 1];
+            kout.read_exact(&mut byte).unwrap();
+            rest.push(byte[0] as char);
+            if rest.contains("DONE\n") {
+                break;
+            }
+        }
+    }
+    writeln!(kin, "QUIT").unwrap();
+    drop(kin);
+    let status = kernel.wait().unwrap();
+    assert!(status.success(), "kernel exit {status}");
+
+    let port = 25000 + (std::process::id() % 10000) as u16;
+    let serve = link(
+        &temp,
+        "serve",
+        &format!("sheet = table.parse('name,score\\nada,10\\n')\nserve({port}, sheet)\n"),
+        true,
+    );
+    let child = Command::new(&serve).current_dir(&temp).spawn().expect("serve");
+    let mut body = String::new();
+    for _ in 0..50 {
+        std::thread::sleep(std::time::Duration::from_millis(50));
+        if let Ok(mut stream) = std::net::TcpStream::connect(format!("127.0.0.1:{port}")) {
+            stream.set_read_timeout(Some(std::time::Duration::from_secs(2))).ok();
+            stream.write_all(b"GET /json HTTP/1.0\r\n\r\n").ok();
+            let _ = stream.read_to_string(&mut body);
+            break;
+        }
+    }
+    let _ = child.wait_with_output();
+    assert!(body.contains("ada"), "serve body: {body}");
+
+    let tcp_port = port + 1;
+    let listener = std::net::TcpListener::bind(format!("127.0.0.1:{tcp_port}")).unwrap();
+    let client = link(
+        &temp,
+        "tcp",
+        &format!("h = tcp_connect('127.0.0.1', {tcp_port})\ntcp_send(h, 'ping')\nprint(tcp_recv(h, 8))\ntcp_close(h)\n"),
+        true,
+    );
+    let client_exe = client.clone();
+    let client_dir = temp.clone();
+    let client_thread = std::thread::spawn(move || {
+        Command::new(&client_exe).current_dir(&client_dir).output().expect("tcp client")
+    });
+    let (mut sock, _) = listener.accept().expect("accept");
+    sock.set_read_timeout(Some(std::time::Duration::from_secs(5))).ok();
+    let mut ping = [0u8; 4];
+    sock.read_exact(&mut ping).unwrap();
+    assert_eq!(&ping, b"ping");
+    sock.write_all(b"pong").unwrap();
+    let tcp_out = client_thread.join().unwrap();
+    let tcp_stdout = String::from_utf8_lossy(&tcp_out.stdout).replace("\r\n", "\n");
+    assert!(tcp_out.status.success(), "{}", String::from_utf8_lossy(&tcp_out.stderr));
+    assert_eq!(tcp_stdout, "pong\n", "{tcp_stdout}");
+
+    let hello = link(&temp, "hello", "print(1)\n", false);
+    assert!(
+        !temp.read_dir().unwrap().any(|entry| {
+            entry.unwrap().file_name().to_string_lossy().to_ascii_lowercase().starts_with("cudart")
+        }),
+        "a cpu program bundled the cuda runtime"
+    );
+    let hello_out = system_only(&hello, &temp);
+    assert!(hello_out.status.success(), "{}", String::from_utf8_lossy(&hello_out.stderr));
+    assert_eq!(String::from_utf8_lossy(&hello_out.stdout).replace("\r\n", "\n"), "1\n");
+
+    let gpu = link(
+        &temp,
+        "gpu",
+        "sheet = table.parse('n,k')\nrow = 0.0\nwhile row < 1200.0 {\n  sheet.add_row()\n  sheet.set_num(sheet.rows() - 1, 0, 1.0)\n  row = row + 1.0\n}\nprint(sheet.sum('n'))\nprint(sheet.min('n'))\nprint(sheet.max('n'))\nn = 4096\na: *f32 = alloc(n * sizeof(f32))\nb: *f32 = alloc(n * sizeof(f32))\ni = 0\nwhile i < n {\n  a[i] = 1.0 as f32\n  b[i] = 1.0 as f32\n  i = i + 1\n}\nprint(data.dot(a, b, n))\nm = 8\nc: *f32 = alloc(m * m * sizeof(f32))\ndata.matmul(a, b, c, m, m, m)\nprint(c[0])\nfree(a)\nfree(b)\nfree(c)\n",
+        false,
+    );
+    assert!(
+        temp.read_dir().unwrap().any(|entry| {
+            let name = entry.unwrap().file_name().to_string_lossy().to_ascii_lowercase();
+            name.starts_with("cudart64_") && name.ends_with(".dll")
+        }),
+        "the gpu program did not bundle cudart"
+    );
+    let gpu_out = Command::new(&gpu)
+        .current_dir(&temp)
+        .env("PATH", r"C:\Windows\System32")
+        .env("STRAND_GPU_REPORT", "1")
+        .output()
+        .expect("gpu run");
+    let gpu_stdout = String::from_utf8_lossy(&gpu_out.stdout).replace("\r\n", "\n");
+    let gpu_stderr = String::from_utf8_lossy(&gpu_out.stderr).replace("\r\n", "\n");
+    assert!(gpu_out.status.success(), "{gpu_stderr}\n{gpu_stdout}");
+    assert_eq!(gpu_stdout, "1200\n1\n1\n4096\n8\n", "{gpu_stdout}");
+    assert!(gpu_stderr.contains("@@strand-gpu "), "{gpu_stderr}");
+    let _ = fs::remove_dir_all(&temp);
+}
+
+#[test]
+fn adt_reflect() {
+    if cc().is_none() {
+        eprintln!("skipping run tests: clang is not installed");
+        return;
+    }
+    let temp = std::env::temp_dir().join(format!("strand-adt-{}", std::process::id()));
+    let _ = fs::remove_dir_all(&temp);
+    fs::create_dir_all(&temp).unwrap();
+    let src = temp.join("adt.strand");
+    fs::write(
+        &src,
+        r#"enum Shape:
+  Circle(r: float)
+  Rect(w: float, h: float)
+  Empty
+end
+fn area(s: Shape) -> float:
+  match s:
+  case Circle(r):
+    3.0 * r * r
+  case Rect(w, h):
+    w * h
+  case Empty:
+    0.0
+  end
+end
+fn id(n: int) -> int:
+  n
+end
+fn both(n: int) -> int:
+  if n > 0 {
+    n
+  } else {
+    0
+  }
+end
+fn kept(n: int) -> int:
+  n;
+  4
+end
+c = Circle(2.0)
+print(area(c))
+print(area(Rect(3.0, 4.0)))
+print(area(Empty()))
+print(id(9))
+print(both(3))
+print(both(0))
+print(kept(1))
+print(type_name(c))
+print(variant(c))
+print(is_case(c, 'Circle'))
+print(is_case(c, 'Rect'))
+print(fields(c))
+struct Point:
+  x: int
+  y: int
+end
+p: Point
+p.x = 3
+p.y = 4
+print(type_name(p))
+print(fields(p))
+print(type_name(1))
+"#,
+    )
+    .unwrap();
+    let exe = temp.join("adt.exe");
+    compile(&src, &exe);
+    let got = run(&exe, &temp);
+    assert_eq!(
+        got,
+        "12\n12\n0\n9\n3\n0\n4\nShape\nCircle\ntrue\nfalse\n[\"name\", \"value\"]\n[\"r\", \"2\"]\nPoint\n[\"name\", \"value\"]\n[\"x\", \"3\"]\n[\"y\", \"4\"]\nint\n"
+    );
+    let bad = temp.join("bad.strand");
+    fs::write(&bad, "fn bad(n: int) -> int:\n  n;\nend\n").unwrap();
+    let failed = Command::new(bin())
+        .arg(&bad)
+        .arg("-o")
+        .arg(temp.join("bad.exe"))
+        .arg("--cpu")
+        .output()
+        .expect("run strandc");
+    assert!(!failed.status.success());
+    let err = String::from_utf8_lossy(&failed.stderr);
+    assert!(err.contains("must return"), "{err}");
+    let _ = fs::remove_dir_all(&temp);
+}

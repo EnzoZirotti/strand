@@ -145,20 +145,38 @@ elif name == 0: print(0)
 else: print(1)
 while name > 0: name -= 1
 for i in range(name): print(i)
+break
+continue
+switch name:
+case 1:
+  print(1)
+else:
+  print(0)
+end
 return name
 ```
+
+`break` and `continue` leave or skip the rest of a `while` or a serial `for`. They are a compile error in `parallel for` and outside a loop. `switch` compares an `int` or a short text with `==` for numbers and the text itself for words. It does not fall through. `examples/next.strand` uses both.
 
 `range(n)` is `0..n`. `range(start, end)` is `start..end`. Both are half-open. `0..name` still works. The index of `for` and `parallel for` is a fresh `int` local that exists only in the loop. Bounds are evaluated once. `True`, `False`, and `None` are `true`, `false`, and `null`. `+= -= *= /=` are statements, not expressions. `if` does not use parentheses. `else if` is allowed.
 
 A block may declare a name that hides an outer name. A name cannot be declared twice in the same block.
 
-Every path through a non-void function must return a value.
+A function written with `->` returns the last expression when that expression has no semicolon. `n;` throws the value away, so `n;` at the end of `-> int` is still an error. `return` still returns from the middle of a function. A function with no `->`, including the program body, does not do this, so a final `print` stays a print.
 
 ## Output
 
 `print(value)` writes one value and a newline. Integers print in decimal. Floats that are whole numbers in range print as integers; other floats print with `%.9g` (`f32`) or `%.17g` (`float`). `bool` prints `true` or `false`. `text` prints the string (`null` if the pointer is null). On the command line a `table` prints one `[...]` row per line. In the IDE and in a notebook that same table is a scrollable sheet of cells. Other pointers print an address.
 
 `clock_ns()` returns a monotonic clock reading in nanoseconds, for benchmarks.
+
+`format('{} scored {}', name, n)` fills each `{}` from the next value. `{{` and `}}` are braces. `arg_count()` and `arg(i)` are the path and the arguments the exe was started with. `arg(0)` is the program path. `hash(text)` and `file_hash(path)` are a 16-digit fingerprint, so a program can tell that a key or a file changed.
+
+`text.match_re(pattern)` is true when the pattern matches. `text.replace_re(pattern, replacement)` replaces each match. `sheet.match_col(column, pattern)` keeps the header and the rows whose cell matches. `sheet.replace_re(column, pattern, replacement)` rewrites that column. `.` `*` `+` `?` `[]` `^` `$` and a top-level `|` are the pattern. `replace_part` stays an exact piece.
+
+`json_get(text, 'user.id')` reads one nested field. `user.0` and `user[0]` are the same index. `map_file(path)` maps a file and `map_len` is its size. `unmap` releases it. `write_cols(path, sheet)` and `read_cols(path)` store a table in a columnar file so a numeric sheet reloads without parsing csv text.
+
+`tcp_connect(host, port)` returns a handle. `tcp_send` and `tcp_recv` move bytes, and `tcp_close` drops the handle. `serve(port, sheet)` listens on this machine, accepts one request, and answers with the table as csv, or as json when the request contains `json`. `examples/next.strand` is the short form of the language pieces.
 
 ## Other languages
 
@@ -223,9 +241,32 @@ extern def puts(s: text) -> i32
 
 `extern def` declares a C function. `extern fn` is the same declaration. The generated C uses the same name and the same parameter types. The system C compiler links it. Variadic C functions are not declared this way.
 
+## Structs
+
+```strand
+struct Point:
+  x: int
+  y: int
+end
+```
+
+A struct is a named group of fields. `p: Point` starts at zero. `p.x = 3` writes a field, and assigning one struct to another copies every field. A struct cannot contain itself. There are no methods and no inheritance.
+
+## Enums
+
+```strand
+enum Shape:
+  Circle(r: float)
+  Rect(w: float, h: float)
+  Empty
+end
+```
+
+An enum is a value that is one of its cases. `Circle(2.0)` and `Empty()` build a case. `match` names the case and binds its fields. Every case is required unless `else` is present. `type_name(value)`, `variant(value)`, `is_case(value, 'Circle')`, and `fields(value)` read the type, the active case, and the fields. `fields` returns a `name,value` table and keeps up to 8 fields. `examples/adt.strand` is a short program that uses all of this.
+
 ## What is still out of scope
 
-Structs, unions, a borrow checker, inline assembly, self-hosting, and automatic placement of ordinary pointer-chasing code onto the GPU. Those wait until the C subset, the thread pool, and the GPU launch path are solid.
+A borrow checker, inline assembly, self-hosting, and automatic placement of ordinary pointer-chasing code onto the GPU.
 
 <!-- tab: Data -->
 
@@ -303,6 +344,8 @@ These calls fit a column, score that fit, and draw it. A column argument is a na
 | --- | --- |
 | `sheet.linreg(x, y)` | A table of `n`, `intercept`, `slope`, `r2`, and `rmse`. |
 | `sheet.logistic(x, y)` | A table of `n`, `intercept`, `slope`, and `accuracy`. A y of 0.5 or more counts as 1. |
+| `sheet.confusion(actual, pred)` | One row of `tp`, `fp`, `tn`, `fn`. A cell counts as positive at 0.5 or more, or as the text `1`, `true`, `yes`, or `pos`. |
+| `sheet.tree(x, y)` | A shallow tree, at most four splits, on one numeric column and a 0/1 label. The row is `accuracy`, `cut`, and `splits`. |
 | `sheet.predict(x, y, into)` | Writes the fitted line into that column. |
 | `sheet.resid(x, y, into)` | Writes y minus the fitted line. |
 | `sheet.mae(actual, pred)` | The mean absolute error. |
@@ -321,6 +364,8 @@ These calls fit a column, score that fit, and draw it. A column argument is a na
 | `sheet.apply_line(intercept, slope, x, into)` | Writes that saved line. It does not fit this table again. |
 | `sheet.profile()` | One row per column: `column`, `empty`, `numeric`, and `distinct`. |
 | `sheet.date_col(column, into)` | Days since 1970-01-01 for `YYYY-MM-DD` or `YYYY/MM/DD`. A cell that is not a date stays empty. |
+| `time_parse(text)` | Seconds since 1970-01-01 for `YYYY-MM-DD HH:MM:SS`. A text that is not that shape is `-1`. |
+| `sheet.time_col(column, into)` | The same conversion, written into a column. |
 | `sheet.group_linreg(key, x, y)` | One line per key: `n`, `intercept`, `slope`, and `r2`. At most 128 keys. |
 | `sheet.group_corr(key, x, y)` | One correlation per key. |
 | `sheet.mlinreg(y, x1, x2)` | An intercept and one slope per x column, up to four. The result is `n`, `intercept`, `b1`, `b2`, and `r2`. |
@@ -419,6 +464,8 @@ A column argument is a name or a number. With no column, `sum`, `min`, `max`, `m
 | `sheet.right_join(other, key)` | Matches, plus unmatched right rows. |
 | `sheet.outer_join(other, key)` | Matches, plus unmatched rows from both sides. |
 | `sheet.anti_join(other, key)` | Left rows that have no match. |
+| `sheet.asof(other, left_key, right_key)` | For each left row, the right row with the latest key that is not after it. Both sheets are time-ordered by that key. |
+| `sheet.query('name, sum(score) by name')` | A small query on the grid already in memory. `sum`, `min`, `max`, `mean`, and `count` are the aggregates. `where column >= value` filters first. |
 
 Several matches on the right produce one row per pair.
 
@@ -693,7 +740,7 @@ parallel for i in range(n) reduce sum:
   sum += a[i] * b[i]
 ```
 
-`parallel for` is the ordinary way to use every processor. When `nvcc` is installed, a program and a notebook split the iteration count by the CPU core count plus the GPU's CUDA core count, and the two sides run at the same time. The loop body is the work. There is no `gpu` function to write. When `nvcc` is missing, or the body uses `atomic` or calls another function, the whole range stays on the thread pool. The pool is persistent. If a parallel loop is already running on the pool, the new loop uses a private team of threads so the two cannot deadlock. Ranges smaller than 8192 iterations run on the calling thread when the GPU is not used. Numeric filters and numeric column updates of 1024 data rows or more use the same CUDA cores. Text filters, files, joins, and fits stay on the CPU. The green arc is that program's share of the CPU cores, and the amber arc is the share of the run the GPU kernels occupied. The number is the larger of the two.
+`parallel for` is the ordinary way to use every processor. When `nvcc` is installed, a program and a notebook split the iteration count by the CPU core count plus the GPU's CUDA core count, and the two sides run at the same time. The loop body is the work. There is no `gpu` function to write. When `nvcc` is missing, or the body uses `atomic` or calls another function, the whole range stays on the thread pool. The pool is persistent. If a parallel loop is already running on the pool, the new loop uses a private team of threads so the two cannot deadlock. Ranges smaller than 8192 iterations run on the calling thread when the GPU is not used. Numeric filters and numeric column updates of 1024 data rows or more use the same CUDA cores. `sum`, `min`, and `max` of a numeric column of that length run on those cores as well. `data.dot` and `data.matmul` split a `data.f32` buffer the same way `parallel for` does. Text filters, files, joins, and fits stay on the CPU. The green arc is that program's share of the CPU cores, and the amber arc is the share of the run the GPU kernels occupied. The number is the larger of the two. A program that used the GPU is linked with it and carries the CUDA runtime beside the exe. A program that did not stays on the C compiler and does not need that runtime.
 
 The compiler accepts a parallel loop only when it can prove the iterations do not race. Otherwise it is a compile error.
 

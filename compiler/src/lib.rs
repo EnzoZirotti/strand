@@ -144,6 +144,12 @@ fn call_returns_void(name: &str) -> bool {
             | "csv_date_col"
             | "csv_replace_part"
             | "assert"
+            | "unmap"
+            | "tcp_close"
+            | "csv_replace_re"
+            | "replace_re"
+            | "csv_time_col"
+            | "data_matmul"
             | "csv_minmax"
             | "csv_percent_rank"
             | "csv_dense_rank"
@@ -449,12 +455,13 @@ pub struct Options {
     pub emit_c: Option<PathBuf>,
     pub check_only: bool,
     pub force_cpu: bool,
+    pub break_line: u32,
 }
 
 pub fn drive(opts: &Options) -> std::result::Result<(), String> {
     let src = std::fs::read_to_string(&opts.input)
         .map_err(|err| format!("cannot read {}: {err}", opts.input.display()))?;
-    let program = compile_str(&src).map_err(|err| {
+    let mut program = compile_str(&src).map_err(|err| {
         format!(
             "{}:{}:{}: error: {}",
             opts.input.display(),
@@ -463,6 +470,8 @@ pub fn drive(opts: &Options) -> std::result::Result<(), String> {
             err.message
         )
     })?;
+    program.break_line = opts.break_line;
+    let cuda_link = !opts.force_cpu && program_uses_gpu(&program);
     if opts.check_only {
         return Ok(());
     }
@@ -519,8 +528,9 @@ pub fn drive(opts: &Options) -> std::result::Result<(), String> {
     let files = runtime_dir().join("strand_files.c");
     let model = runtime_dir().join("strand_model.c");
     let office = runtime_dir().join("strand_office.c");
+    let extra = runtime_dir().join("strand_extra.c");
     let gpu_runtime = runtime_dir().join("strand_gpu.cu");
-    if !opts.force_cpu {
+    if cuda_link {
         if let Some(nvcc) = find_nvcc() {
             if let Some(msvc) = msvc_env() {
                 let mut cmd = Command::new(&nvcc);
@@ -545,16 +555,19 @@ pub fn drive(opts: &Options) -> std::result::Result<(), String> {
                     .arg(&files)
                     .arg(&model)
                     .arg(&office)
+                    .arg(&extra)
                     .arg(&gpu_runtime);
                 if let Some(cu) = cu_path {
                     cmd.arg(cu);
                 }
                 if cfg!(windows) {
-                    cmd.arg("winhttp.lib").arg("advapi32.lib");
+                    cmd.arg("winhttp.lib").arg("advapi32.lib").arg("ws2_32.lib");
                 } else {
                     cmd.arg("-pthread").arg("-lm");
                 }
-                return finish_tool(&mut cmd, &nvcc.to_string_lossy());
+                finish_tool(&mut cmd, &nvcc.to_string_lossy())?;
+                bundle_runtime(&output, true);
+                return Ok(());
             }
         }
     }
@@ -570,13 +583,124 @@ pub fn drive(opts: &Options) -> std::result::Result<(), String> {
         .arg(&runtime)
         .arg(&files)
         .arg(&model)
-        .arg(&office);
+        .arg(&office)
+        .arg(&extra);
     if cfg!(windows) {
-        cmd.arg("-lwinhttp");
+        cmd.arg("-lwinhttp").arg("-lws2_32");
     } else {
         cmd.arg("-pthread").arg("-lm");
     }
-    finish_tool(&mut cmd, &cc.to_string_lossy())
+    finish_tool(&mut cmd, &cc.to_string_lossy())?;
+    bundle_runtime(&output, false);
+    Ok(())
+}
+
+fn program_uses_gpu(program: &ir::Program) -> bool {
+    const NAMES: &[&str] = &[
+        "csv_sum", "csv_min", "csv_max", "csv_select_num", "csv_between", "csv_scale_col",
+        "csv_add_col_num", "csv_log_col", "csv_log10_col", "csv_exp_col", "csv_sqrt_col",
+        "csv_pow_col", "csv_clip", "csv_round_col", "csv_abs_col", "data_dot", "data_matmul",
+    ];
+    fn call(name: &str) -> bool {
+        NAMES.contains(&name)
+    }
+    fn expr_uses(expr: &ir::Expr) -> bool {
+        match &expr.kind {
+            ir::ExprKind::Call { name, args, .. } => call(name) || args.iter().any(expr_uses),
+            ir::ExprKind::Unary { expr, .. } | ir::ExprKind::Cast { expr } | ir::ExprKind::Field { base: expr, .. } => {
+                expr_uses(expr)
+            }
+            ir::ExprKind::Binary { left, right, .. } => expr_uses(left) || expr_uses(right),
+            ir::ExprKind::Index { base, index } => expr_uses(base) || expr_uses(index),
+            ir::ExprKind::Spawn { args, .. } | ir::ExprKind::Make { args, .. } => args.iter().any(expr_uses),
+            ir::ExprKind::TypeName { base, .. }
+            | ir::ExprKind::VariantName { base, .. }
+            | ir::ExprKind::Fields { base, .. } => expr_uses(base),
+            ir::ExprKind::IsCase { base, name, .. } => expr_uses(base) || expr_uses(name),
+            _ => false,
+        }
+    }
+    fn stmt_uses(stmt: &ir::Stmt) -> bool {
+        match &stmt.kind {
+            ir::StmtKind::Parallel { .. } | ir::StmtKind::Overlap { .. } => true,
+            ir::StmtKind::Let { init, .. } => init.as_ref().map(expr_uses).unwrap_or(false),
+            ir::StmtKind::Set { rhs, .. } => expr_uses(rhs),
+            ir::StmtKind::Expr(expr) | ir::StmtKind::Return(Some(expr)) => expr_uses(expr),
+            ir::StmtKind::If { cond, then_body, else_body } => {
+                expr_uses(cond) || then_body.iter().any(stmt_uses) || else_body.iter().any(stmt_uses)
+            }
+            ir::StmtKind::While { cond, body } => expr_uses(cond) || body.iter().any(stmt_uses),
+            ir::StmtKind::For { start, end, body, .. } => {
+                expr_uses(start) || expr_uses(end) || body.iter().any(stmt_uses)
+            }
+            ir::StmtKind::Switch { expr, cases, default } => {
+                expr_uses(expr) || cases.iter().any(|(_, body)| body.iter().any(stmt_uses)) || default.iter().any(stmt_uses)
+            }
+            ir::StmtKind::Match { expr, arms, default } => {
+                expr_uses(expr)
+                    || arms.iter().any(|arm| arm.body.iter().any(stmt_uses))
+                    || default.iter().any(stmt_uses)
+            }
+            ir::StmtKind::AtomicAdd { rhs, .. } => expr_uses(rhs),
+            ir::StmtKind::Break | ir::StmtKind::Continue | ir::StmtKind::Return(None) => false,
+        }
+    }
+    program.functions.iter().any(|function| function.gpu || function.body.iter().any(stmt_uses))
+}
+
+fn cuda_runtime_dir() -> Option<PathBuf> {
+    if let Ok(path) = std::env::var("PATH") {
+        for dir in std::env::split_paths(&path) {
+            let nvcc = dir.join(if cfg!(windows) { "nvcc.exe" } else { "nvcc" });
+            if nvcc.is_file() {
+                return Some(dir);
+            }
+        }
+    }
+    let root = PathBuf::from(r"C:\Program Files\NVIDIA GPU Computing Toolkit\CUDA");
+    let mut found = None;
+    for entry in std::fs::read_dir(&root).ok()?.flatten() {
+        let bin = entry.path().join("bin");
+        if bin.join("nvcc.exe").is_file() {
+            found = Some(bin);
+        }
+    }
+    found
+}
+
+fn bundle_runtime(output: &Path, cuda: bool) {
+    let Some(dir) = output.parent() else {
+        return;
+    };
+    if !cfg!(windows) {
+        return;
+    }
+    if cuda {
+        if let Some(bin) = cuda_runtime_dir() {
+            for folder in [bin.clone(), bin.join("x64")] {
+                let Ok(entries) = std::fs::read_dir(&folder) else {
+                    continue;
+                };
+                for entry in entries.flatten() {
+                    let name = entry.file_name().to_string_lossy().to_ascii_lowercase();
+                    if name.starts_with("cudart64_") && name.ends_with(".dll") {
+                        let _ = std::fs::copy(entry.path(), dir.join(entry.file_name()));
+                    }
+                }
+            }
+        }
+        return;
+    }
+    if let Some(cc) = find_c_compiler() {
+        if let Some(bin) = cc.parent() {
+            for dll in ["libgcc_s_seh-1.dll", "libwinpthread-1.dll"] {
+                let src = bin.join(dll);
+                if src.is_file() {
+                    let _ = std::fs::copy(&src, dir.join(dll));
+                }
+            }
+        }
+    }
 }
 
 fn finish_tool(cmd: &mut Command, label: &str) -> std::result::Result<(), String> {
@@ -618,15 +742,165 @@ fn replace_extension(path: &Path, ext: &str) -> PathBuf {
     path
 }
 
+pub fn kernel_main() -> std::result::Result<(), String> {
+    use std::io::{BufRead, Read, Write};
+    let stdin = std::io::stdin();
+    let mut input = stdin.lock();
+    let mut stdout = std::io::stdout();
+    let mut cwd = std::env::current_dir().unwrap_or_else(|_| PathBuf::from("."));
+    loop {
+        let mut line = String::new();
+        if input.read_line(&mut line).map_err(|err| err.to_string())? == 0 {
+            break;
+        }
+        let line = line.trim();
+        if line == "QUIT" || line.is_empty() {
+            if line == "QUIT" {
+                break;
+            }
+            continue;
+        }
+        if let Some(path) = line.strip_prefix("CD ") {
+            cwd = PathBuf::from(path);
+            continue;
+        }
+        let Some(rest) = line.strip_prefix("RUN ") else {
+            continue;
+        };
+        let mut parts = rest.split_whitespace();
+        let len: usize = parts.next().unwrap_or("0").parse().unwrap_or(0);
+        let timeout: u64 = parts.next().unwrap_or("20").parse().unwrap_or(20);
+        let mut buf = vec![0u8; len];
+        input.read_exact(&mut buf).map_err(|err| err.to_string())?;
+        let source = String::from_utf8_lossy(&buf).into_owned();
+        let (code, out, err, cpu_us, life_us) = kernel_run(&cwd, &source, timeout);
+        let _ = write!(stdout, "PID {}\nCODE {code}\nOUT {}\n", std::process::id(), out.len());
+        let _ = stdout.write_all(out.as_bytes());
+        let _ = write!(stdout, "\nERR {}\n", err.len());
+        let _ = stdout.write_all(err.as_bytes());
+        let _ = writeln!(stdout, "\nCPU {cpu_us} {life_us}");
+        let _ = writeln!(stdout, "DONE");
+        let _ = stdout.flush();
+    }
+    Ok(())
+}
+
+fn kernel_run(cwd: &Path, source: &str, timeout: u64) -> (i32, String, String, u64, u64) {
+    use std::io::Read;
+    let dir = std::env::temp_dir().join(format!("strand-kernel-{}-{}", std::process::id(), std::time::SystemTime::now().duration_since(std::time::UNIX_EPOCH).map(|d| d.as_nanos()).unwrap_or(0)));
+    if std::fs::create_dir_all(&dir).is_err() {
+        return (1, String::new(), "could not prepare a run".into(), 0, 0);
+    }
+    let input = dir.join("cell.strand");
+    let exe = dir.join(if cfg!(windows) { "cell.exe" } else { "cell" });
+    if std::fs::write(&input, source).is_err() {
+        return (1, String::new(), "could not prepare a run".into(), 0, 0);
+    }
+    let opts = Options {
+        input,
+        output: Some(exe.clone()),
+        emit_c: None,
+        check_only: false,
+        force_cpu: false,
+        break_line: 0,
+    };
+    if let Err(message) = drive(&opts) {
+        let _ = std::fs::remove_dir_all(&dir);
+        return (1, String::new(), message, 0, 0);
+    }
+    let mut child = match Command::new(&exe)
+        .current_dir(cwd)
+        .env("STRAND_GPU_REPORT", "1")
+        .env("STRAND_TIME_REPORT", "1")
+        .stdout(std::process::Stdio::piped())
+        .stderr(std::process::Stdio::piped())
+        .spawn()
+    {
+        Ok(child) => child,
+        Err(err) => return (1, String::new(), err.to_string(), 0, 0),
+    };
+    let started = std::time::Instant::now();
+    let code = loop {
+        match child.try_wait() {
+            Ok(Some(status)) => break status.code().unwrap_or(1),
+            Ok(None) if started.elapsed() > std::time::Duration::from_secs(timeout.max(1)) => {
+                let _ = child.kill();
+                let _ = child.wait();
+                break -1;
+            }
+            Ok(None) => std::thread::sleep(std::time::Duration::from_millis(20)),
+            Err(_) => break -1,
+        }
+    };
+    let mut out = String::new();
+    let mut err = String::new();
+    if let Some(mut pipe) = child.stdout.take() {
+        let _ = pipe.read_to_string(&mut out);
+    }
+    if let Some(mut pipe) = child.stderr.take() {
+        let _ = pipe.read_to_string(&mut err);
+    }
+    let (cpu_us, life_us) = child_times(&child);
+    let _ = std::fs::remove_dir_all(&dir);
+    (code, out.replace("\r\n", "\n"), err.replace("\r\n", "\n"), cpu_us, life_us)
+}
+
+fn child_times(child: &std::process::Child) -> (u64, u64) {
+    #[cfg(windows)]
+    {
+        use std::os::windows::io::AsRawHandle;
+        #[repr(C)]
+        struct FileTime {
+            lo: u32,
+            hi: u32,
+        }
+        extern "system" {
+            fn GetProcessTimes(
+                process: *mut core::ffi::c_void,
+                created: *mut FileTime,
+                exited: *mut FileTime,
+                kernel: *mut FileTime,
+                user: *mut FileTime,
+            ) -> i32;
+        }
+        fn ticks(time: FileTime) -> u64 {
+            ((time.hi as u64) << 32) | time.lo as u64
+        }
+        let handle = child.as_raw_handle();
+        unsafe {
+            let mut created = FileTime { lo: 0, hi: 0 };
+            let mut exited = FileTime { lo: 0, hi: 0 };
+            let mut kernel = FileTime { lo: 0, hi: 0 };
+            let mut user = FileTime { lo: 0, hi: 0 };
+            if GetProcessTimes(handle, &mut created, &mut exited, &mut kernel, &mut user) != 0 {
+                let life = ticks(exited).saturating_sub(ticks(created)) / 10;
+                let cpu = ticks(kernel).saturating_add(ticks(user)) / 10;
+                return (cpu, life);
+            }
+        }
+        (0, 0)
+    }
+    #[cfg(not(windows))]
+    {
+        let _ = child;
+        (0, 0)
+    }
+}
+
 pub fn drive_args<I>(args: I) -> std::result::Result<(), String>
 where
     I: IntoIterator<Item = String>,
 {
+    let args: Vec<String> = args.into_iter().collect();
+    if args.first().map(String::as_str) == Some("--kernel") {
+        return kernel_main();
+    }
     let mut input = None;
     let mut output = None;
     let mut emit_c = None;
     let mut check_only = false;
     let mut force_cpu = false;
+    let mut break_line = 0u32;
     let mut it = args.into_iter();
     while let Some(arg) = it.next() {
         match arg.as_str() {
@@ -638,6 +912,9 @@ where
             }
             "--check" => check_only = true,
             "--cpu" => force_cpu = true,
+            "--break" => {
+                break_line = it.next().and_then(|value| value.parse().ok()).unwrap_or(0);
+            }
             "-h" | "--help" => {
                 println!(
                     "strandc file.strand [-o out] [--check] [--emit-c file.c] [--cpu]\n\nCompile a Strand program to a native binary through clang -O3."
@@ -660,6 +937,7 @@ where
         emit_c,
         check_only,
         force_cpu,
+        break_line,
     })
 }
 
