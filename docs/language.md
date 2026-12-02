@@ -1,12 +1,12 @@
 # Strand
 
-Strand is a small general-purpose systems language. It is ahead-of-time compiled to C and then to a native binary, so optimized programs run at C speed. There is no bytecode virtual machine.
+Strand is a small general-purpose systems language. It is ahead-of-time compiled to C and then to a native binary, so optimized programs run at C speed. There is no bytecode virtual machine and no garbage collector.
 
-A Strand program can use the same tools C uses for systems work: functions, integers and floats, raw pointers, a heap, and files. Threads are explicit (`spawn` / `join`) or implicit (`parallel for`). A `parallel for` uses the CPU cores and the GPU at the same time when `nvcc` is installed. You do not write a special function and you do not choose a device.
+A Strand program can use the same tools C uses for systems work: functions, integers and floats, raw pointers, a heap, and files. It also has structs, enums, tables, and threads. Threads are explicit (`spawn` / `join`) or implicit (`parallel for`). A `parallel for` uses the CPU cores and the GPU at the same time when `nvcc` is installed. You do not write a special function and you do not choose a device.
 
 `nvcc` is optional. When it is missing, or when the compiler is invoked with `--cpu`, `parallel for` runs on the thread pool. The CUDA source is still emitted when a loop can run on the GPU.
 
-The first versions cover this systems subset. They are not a finished C substitute: there are no structs, unions, or inline assembly yet. `extern` calls C directly when a library is needed before the language grows.
+This is not a finished substitute for C. A borrow checker, inline assembly, self-hosting, and automatic placement of ordinary pointer-chasing code onto the GPU are out of scope. `extern` calls C directly when a library is needed.
 
 The guide has three tabs: Development, Data, and Systems. Development includes the gauge for the last run. Data includes which table calls use more than one core, and how to shape an analytics or file job.
 

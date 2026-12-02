@@ -1,13 +1,235 @@
 # Strand
 
-Strand is a small systems language. A `.strand` file is one program. A `.snb` file is a notebook: `%%` starts a code cell. Running a cell includes the cells already run, and skips the ones that have not. Restart clears that session.
+Strand is a small systems language. A program compiles ahead of time to C, then to a native binary with `gcc` or `clang` at `-O3`. When the NVIDIA compiler `nvcc` is installed, numeric `parallel for` loops and `gpu` functions also run on the GPU. There is no virtual machine and no garbage collector.
 
-The language guide is [docs/language.md](docs/language.md). The gauge at the top of the navigator is that program only. 100% means every core was busy for the whole run. The Data tab says which table calls use more than one core, and how to shape an analytics or file job.
+One file can hold systems code, a table, and threads. [Strand Navigator](#navigator) is the desktop app: an editor, a notebook, this language's guide, and the toolchain.
 
-A data file is opened with `open_file(path)`. A full Windows path is `open_file(r'C:\Users\ada\book.xlsx')`. A column is `sheet['name']`. In a `.strand` file, Run shows the value named on the last line. In a `.snb` notebook, an assignment shows nothing, and a cell whose last line is `df` shows that table as a scrollable sheet. On the command line the same table is one `[...]` row per line.
+The language is at version 0.1. It is usable and still growing. It is not a finished substitute for C. A borrow checker, inline assembly, self-hosting, and automatic GPU placement of ordinary pointer-chasing code are out of scope. The full guide is [docs/language.md](docs/language.md).
+
+## Requirements
+
+- Rust, stable. On Windows this repo pins `stable-x86_64-pc-windows-gnu` in `rust-toolchain.toml`.
+- `gcc` or `clang` on `PATH`. `strandc` uses the first one that can link a small C program.
+- Optional: `nvcc` and the CUDA toolkit. Without them, `parallel for` stays on the CPU thread pool.
+
+## Build
+
+From the repository root:
 
 ```text
-cargo build --release --manifest-path compiler/Cargo.toml --bin strand-nav
+cargo build --release --manifest-path compiler/Cargo.toml
 ```
 
-The navigator binary serves the IDE on `127.0.0.1`.
+That builds two programs in `compiler/target/release/`:
+
+| Program | What it does |
+| --- | --- |
+| `strandc` | Compile a `.strand` file to a native executable. |
+| `strand-nav` | Serve the Navigator IDE on `127.0.0.1`. |
+
+Compile and run the hello program:
+
+```text
+compiler/target/release/strandc examples/hello.strand -o hello.exe
+hello.exe
+```
+
+Other compiler flags:
+
+```text
+strandc program.strand --check      typecheck only
+strandc program.strand --emit-c program.c
+strandc program.strand --cpu        keep parallel for on the CPU
+```
+
+Generated C is written beside the executable. A sibling `.cu` file is written when a loop or a `gpu` function can run on the GPU. `--cpu` still emits that CUDA source, and the link stays on the C compiler.
+
+## Navigator
+
+```text
+compiler/target/release/strand-nav
+```
+
+The app opens a browser. Projects are folders under `.strand/projects` in your home directory. A project holds `.strand` programs, `.snb` notebooks, and other source files. Programs do not import each other yet.
+
+| Button | What it does |
+| --- | --- |
+| Check | Typecheck the open file. Nothing is linked or run. |
+| Emit C | Write the generated C, and CUDA when the program uses the GPU. |
+| Build | Link a native executable next to the file. It does not run it. |
+| Run | Build, then run the program and show its output. A Strand program stops after 20 seconds. |
+| Guide | Open [docs/language.md](docs/language.md) inside the app. |
+
+Hover a button for the same note. Run is the everyday button. Build is the one to use when you want the executable and do not want the program to start.
+
+The gauge at the top is the program that just finished, and that process only. The green arc is its share of the CPU cores. 100% means every CPU core was busy for the whole run. When a GPU is present, the amber arc is how much of the run its kernels occupied.
+
+## The language
+
+A source file is the program. Statements at the top level are `main`. Nothing is imported. `fn` and `def` are the same keyword. `=` on a name that does not exist yet declares it.
+
+```strand
+print(42)
+
+fn add(a: int, b: int) -> int:
+  a + b
+
+print(add(20, 22))
+```
+
+A function written with `->` returns the last expression that has no semicolon. `n;` throws that value away. `return` still returns from the middle of a function. A function with no `->`, including the program itself, does not do this, so a final `print` stays a print.
+
+`//` line comments and `/* */` block comments are whitespace. A colon introduces the next statement. `end` closes an `if`, `while`, `for`, `fn`, `match`, or `overlap`. Braces work too. Indentation does not create a block.
+
+### Types
+
+| Type | Meaning |
+| --- | --- |
+| `int` | A whole number. `i64` is the same type. |
+| `float` | A fractional number. `f64` is the same type. |
+| `byte` | One byte, from -128 to 127. `i8` is the same type. |
+| `i32`, `f32` | The smaller integer and the smaller float. GPU buffers use `f32`. |
+| `bool` | `true` or `false`. Conditions must be `bool`. Integers are not truthy. |
+| `text` | A string. `'hello'` is `text`. A zero byte ends it. |
+| `table` | A grid from a csv, tsv, json, ini, xlsx, or a query. |
+| `*T` | A pointer to `T`. `null` is a pointer. |
+| a struct or enum name | A named product or a named sum. |
+
+Arithmetic wraps. `as` converts the way a C cast does. `sizeof(T)` is a byte count.
+
+### Tables
+
+```strand
+sheet = open_file(r'C:\Users\ada\book.xlsx')
+print(sheet['name'])
+print(sheet.sum('score'))
+```
+
+`open_file` reads csv, tsv, json, ini, and xlsx into one table. The file is read when the call runs. The value in the variable is the table. On the command line a table prints one `[...]` row per line. In the IDE it is a scrollable sheet. [examples/csv.strand](examples/csv.strand) and [examples/frame.strand](examples/frame.strand) are the short programs. The Data section of the guide lists the calls and which of them use more than one core.
+
+### Structs, enums, and reflection
+
+```strand
+struct Point:
+  x: int
+  y: int
+end
+
+enum Shape:
+  Circle(r: float)
+  Rect(w: float, h: float)
+  Empty
+end
+
+fn area(s: Shape) -> float:
+  match s:
+  case Circle(r):
+    3.0 * r * r
+  case Rect(w, h):
+    w * h
+  case Empty:
+    0.0
+  end
+end
+```
+
+`Circle(2.0)` and `Empty()` build a case. `match` binds the fields of the case that is present. Every case is required unless there is an `else`.
+
+`type_name(value)` is the type. `variant(value)` is the active case. `is_case(value, 'Circle')` is `true` or `false`. `fields(value)` is a `name,value` table of up to 8 fields. [examples/adt.strand](examples/adt.strand) is a complete program.
+
+### Threads and the GPU
+
+`spawn` starts an OS thread and `join` waits for it. Shared integers use `atomic`. `parallel for` is checked: the compiler rejects it unless the iterations are independent or the loop is a `reduce`. With `nvcc`, that loop splits its iterations between the CPU cores and the GPU. Without `nvcc`, the whole range stays on the thread pool.
+
+```strand
+total = 0
+parallel for i in range(n) reduce total:
+  total += 1
+```
+
+A `gpu` function runs on the device. `overlap` runs a CPU block beside one GPU call. [examples/parallel.strand](examples/parallel.strand), [examples/gpu.strand](examples/gpu.strand), and [examples/easy.strand](examples/easy.strand) cover those three shapes.
+
+### Notebooks
+
+A `.snb` file is a notebook, not a program. `%%` starts a code cell and `%% md` starts a note. Running a cell runs that cell together with the cells that already have a check. A cell you have not run is left out. Restart clears every check. [examples/notes.snb](examples/notes.snb) is a small one.
+
+### Calling C
+
+```strand
+extern fn puts(s: text) -> i32
+```
+
+The generated C uses that name and those parameter types. The same C compiler that links Strand links the C function. Variadic C functions are not declared this way.
+
+## Examples
+
+Every file in [examples/](examples/) compiles. These are the ones to read first:
+
+| File | What it shows |
+| --- | --- |
+| [hello.strand](examples/hello.strand) | A one-line program. |
+| [control.strand](examples/control.strand) | `while` and `if`. |
+| [adt.strand](examples/adt.strand) | Enums, `match`, and reflection. |
+| [next.strand](examples/next.strand) | A struct, `switch`, and `format`. |
+| [csv.strand](examples/csv.strand) | Open a table. |
+| [frame.strand](examples/frame.strand) | Filter, group, and join. |
+| [parallel.strand](examples/parallel.strand) | A checked parallel loop. |
+| [gpu.strand](examples/gpu.strand) | A function on the GPU. |
+| [notes.snb](examples/notes.snb) | A notebook. |
+
+## How a program is compiled
+
+`strandc` does not interpret the program.
+
+1. `compiler/src/lexer.rs` turns the source into tokens.
+2. `compiler/src/parser.rs` builds the syntax tree in `ast.rs`.
+3. `compiler/src/check.rs` typechecks it and lowers it to the IR in `ir.rs`.
+4. `compiler/src/codegen.rs` writes C, and CUDA when the program uses the GPU.
+5. `compiler/src/lib.rs` asks `gcc` or `clang` to compile that C with the runtime. If the program uses the GPU and `nvcc` exists, `nvcc` does the link instead.
+
+The runtime linked into every program is `runtime/strand_rt.c`, plus `strand_files.c`, `strand_extra.c`, `strand_model.c`, and `strand_office.c`. GPU kernels are in `runtime/strand_gpu.cu`. Declarations shared with the generated code are in `runtime/strand_rt.h`.
+
+The Navigator is `compiler/src/bin/strand-nav/`. Its page is `ui.html`, which the app reads from disk, so a layout change shows up on refresh. A change to the parser, the checker, or codegen is inside the binary and needs a rebuild.
+
+## Contributing
+
+Contributions are welcome. A useful change is small enough that a reviewer can see the user-facing result and the test that proves it.
+
+1. Branch from `main`.
+2. Keep the pull request to one change.
+3. Add a test in `compiler/tests/run.rs`. Run that test, not the whole suite:
+
+```text
+cargo test --manifest-path compiler/Cargo.toml --test run <name> -- --test-threads=1
+```
+
+The `compile()` helper in that file passes `--cpu`. A test that must use the GPU should not.
+
+4. When the language changes, update [docs/language.md](docs/language.md) and add a short program under `examples/`. Point the guide at that file instead of pasting a long program into the guide.
+5. Open a pull request. Say what a user can do after the change, and which test you ran.
+
+### Where the change goes
+
+| You are adding | Start here |
+| --- | --- |
+| A keyword or a piece of syntax | `lexer.rs`, `parser.rs`, `ast.rs` |
+| A type rule or a new call | `check.rs`, then `ir.rs` if the IR needs a new node |
+| Generated C for that call | `codegen.rs` |
+| Behavior at run time | A prototype in `runtime/strand_rt.h`, and the body in `runtime/strand_extra.c` or the runtime file that already owns that area |
+| A GPU kernel | `runtime/strand_gpu.cu`, and the CPU path that runs when `nvcc` is absent |
+| An IDE change | `compiler/src/bin/strand-nav/` |
+
+A new call needs a checker arm and a codegen arm. A name that is only in the runtime is not yet a Strand function.
+
+### What a change should preserve
+
+- CPU programs link with `gcc` or `clang`. Do not require MSVC `link.exe` for that path. On Windows, `nvcc` still needs the Microsoft compiler for CUDA host code. Do not point `nvcc` at `gcc`.
+- Generated C has to be C that MSVC can compile when `nvcc` is the linker. No statement expressions and no compound literals.
+- `parallel for` stays rejected when the iterations can race, unless the loop is a reduction or the write is atomic.
+- The gauge measures the program that just ran. It does not measure the rest of the machine.
+
+### Out of scope
+
+A garbage collector, a borrow checker, a bytecode interpreter, macros, `eval`, and inline assembly. Reflection in Strand is `type_name`, `variant`, `is_case`, and `fields`. It is resolved while the program compiles.
+
+This repository does not include a license file yet. Open an issue before you contribute if you need a license chosen first.
