@@ -1,0 +1,142 @@
+gpu fn gravity(x: *f32, y: *f32, z: *f32, ax: *f32, ay: *f32, az: *f32, pot: *f32, n: int):
+  if gid < n {
+    sx: f32 = 0.0
+    sy: f32 = 0.0
+    sz: f32 = 0.0
+    p: f32 = 0.0
+    eps: f32 = 0.01
+    for j in range(n) {
+      if j != gid {
+        dx: f32 = x[j] - x[gid]
+        dy: f32 = y[j] - y[gid]
+        dz: f32 = z[j] - z[gid]
+        r2: f32 = dx * dx + dy * dy + dz * dz + eps
+        r: f32 = sqrt(r2)
+        inv: f32 = 1.0 / (r2 * r)
+        sx = sx + dx * inv
+        sy = sy + dy * inv
+        sz = sz + dz * inv
+        p = p + 1.0 / r
+      }
+    }
+    ax[gid] = sx
+    ay[gid] = sy
+    az[gid] = sz
+    pot[gid] = p
+  }
+
+gpu fn lennard(x: *f32, y: *f32, z: *f32, fx: *f32, fy: *f32, fz: *f32, pot: *f32, n: int):
+  if gid < n {
+    sx: f32 = 0.0
+    sy: f32 = 0.0
+    sz: f32 = 0.0
+    p: f32 = 0.0
+    eps: f32 = 0.01
+    for j in range(n) {
+      if j != gid {
+        dx: f32 = x[j] - x[gid]
+        dy: f32 = y[j] - y[gid]
+        dz: f32 = z[j] - z[gid]
+        r2: f32 = dx * dx + dy * dy + dz * dz + eps
+        r: f32 = sqrt(r2)
+        sr2: f32 = 1.0 / (r * r)
+        sr6: f32 = sr2 * sr2 * sr2
+        sr12: f32 = sr6 * sr6
+        f: f32 = (sr12 - sr6) * sr2
+        sx = sx + dx * f
+        sy = sy + dy * f
+        sz = sz + dz * f
+        p = p + sr12 - sr6
+      }
+    }
+    fx[gid] = sx
+    fy[gid] = sy
+    fz[gid] = sz
+    pot[gid] = p
+  }
+
+fn kick(vx: *f32, vy: *f32, vz: *f32, ax: *f32, ay: *f32, az: *f32, x: *f32, y: *f32, z: *f32, n: int): {
+  parallel for i in range(n) {
+    vx[i] = vx[i] + ax[i]
+    vy[i] = vy[i] + ay[i]
+    vz[i] = vz[i] + az[i]
+    x[i] = x[i] + vx[i]
+    y[i] = y[i] + vy[i]
+    z[i] = z[i] + vz[i]
+  }
+}
+
+n = 2048
+x = data.f32(n)
+y = data.f32(n)
+z = data.f32(n)
+vx = data.f32(n)
+vy = data.f32(n)
+vz = data.f32(n)
+ax = data.f32(n)
+ay = data.f32(n)
+az = data.f32(n)
+gx = data.f32(n)
+gy = data.f32(n)
+gz = data.f32(n)
+gpot = data.f32(n)
+lpot = data.f32(n)
+parallel for i in range(n) {
+  x[i] = (i % 16) as f32
+  y[i] = ((i / 16) % 16) as f32
+  z[i] = (i / 256) as f32
+  vx[i] = 0.0
+  vy[i] = 0.0
+  vz[i] = 0.0
+}
+gravity(x, y, z, ax, ay, az, gpot, n)
+lennard(x, y, z, gx, gy, gz, lpot, n)
+gsum: f32 = 0.0
+lsum: f32 = 0.0
+parallel for i in range(n) reduce gsum {
+  gsum += gpot[i]
+}
+parallel for i in range(n) reduce lsum {
+  lsum += lpot[i]
+}
+step = 0
+while step < 4 {
+  gravity(x, y, z, ax, ay, az, gpot, n)
+  kick(vx, vy, vz, ax, ay, az, x, y, z, n)
+  step = step + 1
+}
+moved: f32 = 0.0
+parallel for i in range(n) reduce moved {
+  moved += gpot[i]
+}
+header = 'i,x,speed\n'
+fd = file.open('nbody.csv', 'w')
+file.write(fd, header, header.len())
+for i in range(8) {
+  speed: f32 = sqrt(vx[i] * vx[i] + vy[i] * vy[i] + vz[i] * vz[i])
+  line = format('{},{},{}\n', i, x[i], speed)
+  file.write(fd, line, line.len())
+}
+file.close(fd)
+sheet = open_file('nbody.csv')
+svg = sheet.chart('line', 'i', 'speed')
+write_text('nbody.html', format('<h1>N-body</h1>\n{}', svg))
+write_pdf('nbody.pdf', 'N-body forces')
+print(gsum as int)
+print(lsum as int)
+print(moved as int)
+print(open_pdf('nbody.pdf'))
+data.free(x)
+data.free(y)
+data.free(z)
+data.free(vx)
+data.free(vy)
+data.free(vz)
+data.free(ax)
+data.free(ay)
+data.free(az)
+data.free(gx)
+data.free(gy)
+data.free(gz)
+data.free(gpot)
+data.free(lpot)

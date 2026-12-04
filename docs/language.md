@@ -126,7 +126,7 @@ Operators, tightest first: `as`, unary `not` `-` `*` `&`, `* / %`, `+ -`, compar
 
 `p + n` and `p - n` move a typed pointer by `n` elements. `p - q` for two pointers of the same type is an `int` element distance. `p[i]` is the element `i` and may be assigned. The index may be any integer type and is converted to `int`.
 
-`value.name` and `value.name(more)` call `name` with `value` as the first argument. `n.print` and `n.print()` are both `print(n)`. `fd.read(buf, n)` is `read(fd, buf, n)`. `"out.txt".open("w")` is `open("out.txt", "w")`. The names `file`, `thread`, and `data` are modules, so `file.open("out.txt", "w")` does not pass `file` as a value. Spaces around `.` and `()` do not matter, and the dot can start a new line.
+`value.name` and `value.name(more)` call `name` with `value` as the first argument. `n.print` and `n.print()` are both `print(n)`. `fd.read(buf, n)` is `read(fd, buf, n)`. `"out.txt".open("w")` is `open("out.txt", "w")`. The names `file`, `thread`, `data`, and `math` are modules, so `file.open("out.txt", "w")` does not pass `file` as a value. Spaces around `.` and `()` do not matter, and the dot can start a new line.
 
 ```strand
 p: *int = alloc(8 * sizeof(int))
@@ -163,6 +163,26 @@ return name
 A block may declare a name that hides an outer name. A name cannot be declared twice in the same block.
 
 A function written with `->` returns the last expression when that expression has no semicolon. `n;` throws the value away, so `n;` at the end of `-> int` is still an error. `return` still returns from the middle of a function. A function with no `->`, including the program body, does not do this, so a final `print` stays a print.
+
+## Math
+
+`sqrt`, `sin`, `cos`, and the rest of this list are ordinary calls. They work in a `gpu` function and in `parallel for`. `examples/math.strand` prints them. `math.sqrt(x)` is the same call as `sqrt(x)`.
+
+`pi`, `e`, `inf`, and `nan` are float constants. `math.pi` is the same value. A local with that name hides the constant. An `f32` destination keeps `pi` and a math result in `f32`. Every `f32` argument stays `f32`. An integer argument becomes `float`, unless the call is stored in an `f32` or another argument is already `f32`.
+
+| Call | Result |
+| --- | --- |
+| `sqrt` `cbrt` `sin` `cos` `tan` `asin` `acos` `atan` `sinh` `cosh` `tanh` `asinh` `acosh` `atanh` | That function of one number. |
+| `exp` `exp2` `expm1` `log` `log2` `log10` `log1p` | The exponential and the logarithm. |
+| `floor` `ceil` `round` `trunc` | `round` rounds halfway away from zero. `trunc` drops the fraction. |
+| `erf` `erfc` `tgamma` `lgamma` | The error function and the gamma function. |
+| `atan2(y, x)` `hypot(x, y)` `pow(x, n)` `fmod(x, m)` `copysign(x, sign)` | Two numbers. `hypot` is the length of the two sides. |
+| `fma(x, y, z)` | `x * y + z` as one rounding. |
+| `abs(x)` | The same numeric type, with the sign dropped. |
+| `min(a, b)` `max(a, b)` | The smaller or larger number. Two integers stay integers. On a table, `sheet.min(column)` is still the column minimum. |
+| `isnan` `isinf` `isfinite` | `true` or `false`. |
+
+`sheet.min(column)` and `sheet.max(column)` are table calls. The numeric calls are `min(a, b)` and `max(a, b)`.
 
 ## Output
 
@@ -335,6 +355,29 @@ Open once into a variable. Filter, rename, and fill on that variable. `join` whe
 ### A long numeric scan
 
 A scan of a numeric array belongs in `data.float` and `parallel for` on the Systems tab. The IDE stops a run at 20 seconds. A project can set `"timeout"` in `project.json`, in seconds, from 1 to 3600. A longer job is the built executable from the command line. The gauge shows the machine's core count before the first run.
+
+### One record per output
+
+Some jobs give every output its own long loop over one shared catalog, and the next step uses the positions from this step. The working set stays one record per object. A `gpu` function holds that loop. `parallel for` is only the step that touches each element at its own index.
+
+- `examples/conjunction.strand` screens 4096 tracked objects for four steps. The keep-out is a `sqrt` distance.
+- `examples/nbody.strand` computes softened gravity with `sqrt` and a Lennard-Jones force, then steps the bodies.
+- `examples/swarm.strand` screens a swarm of drones with `hypot` on each tick, then moves them.
+- `examples/migrate.strand` sums a Kirchhoff image. The sample index is a `sqrt` travel time.
+- `examples/align.strand` scores every pair in a panel of sequences.
+
+C, C++, Fortran, Rust, and CUDA compute these too. A Strand program is C after `strandc` runs. These files put the kernel and the report in one place. They are small enough to finish inside the 20 second stop.
+
+### Real snapshots
+
+Four programs read a saved public file and run the same kind of loop. Python can run them too. A NumPy distance is one broadcast that builds an n by n matrix. Smith-Waterman is different: each cell depends on the cell before it, so that broadcast does not exist. The coordinate files already store plain numbers. The ship screen uses `hypot`, the earthquake screen uses `sqrt`, and the star screen uses `acos` of the unit-vector dot product.
+
+- `examples/sequences.strand` reads `flu_ha.fasta`, 48 influenza HA sequences of 200 bases, and scores every pair.
+- `examples/ships.strand` reads `ships.csv`, 2048 NOAA AIS positions in meters, and counts vessels inside 200 m.
+- `examples/stars.strand` reads `stars.csv`, 2048 HYG stars as unit vectors, and counts pairs inside half a degree.
+- `examples/quakes.strand` reads `quakes.csv`, a USGS month of magnitude 2.5 and above, and counts events inside 25 km.
+
+The files live in `test files/`. A project run looks for the same file name beside the program. Each one finishes inside the 20 second stop.
 
 ## Models
 
@@ -634,7 +677,7 @@ A negative count, or an allocation the system cannot make, returns `null`.
 
 # Systems
 
-`file`, `thread`, and `data` are modules. They are not variables. Copy the calls in the sections below. The names do not change from program to program. Use `parallel for` when each index owns its own element. Use `thread.spawn` when one extra function should run beside the caller. Join every spawn.
+`file`, `thread`, `data`, and `math` are modules. They are not variables. Copy the calls in the sections below. The names do not change from program to program. Use `parallel for` when each index owns its own element. Use `thread.spawn` when one extra function should run beside the caller. Join every spawn.
 
 ## Memory and files
 
@@ -765,7 +808,7 @@ gpu def scale(b: *f32, n: int, s: f32):
 
 A named `gpu` function is optional. `parallel for` already uses both processors. A `gpu` function returns nothing. `gid` is the element index, an `int` that the body may read and may not assign. The first `int` parameter is the element count of every pointer argument. Each element is independent. The runtime gives the larger share to the GPU and the rest to the CPU cores, and those two sides run at the same time.
 
-Inside a `gpu` function the body may use numeric types, pointers, `if`, `while`, serial `for`, and calls to other `gpu` functions. It may not allocate, free, print, spawn, join, touch files, use atomics, `overlap`, or `parallel for`.
+Inside a `gpu` function the body may use numeric types, pointers, `if`, `while`, serial `for`, calls to other `gpu` functions, and math calls such as `sqrt`, `sin`, and `cos`. It may not allocate, free, print, spawn, join, touch files, use atomics, `overlap`, or `parallel for`.
 
 A call to a `gpu` function from ordinary code launches the kernel. A call from another `gpu` function is an ordinary device call on the same thread.
 

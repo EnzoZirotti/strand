@@ -506,7 +506,13 @@ fn insert_sig(sigs: &mut HashMap<String, Sig>, name: &str, sig: Sig) -> Result<(
     if variant_owner(name).is_some() {
         return Err(CompileError::new(sig.span, format!("'{name}' is a case")));
     }
-    if RESERVED.contains(&name) || is_open_kind(name) || is_run_kind(name) || is_query_kind(name) || is_cloud_kind(name) {
+    if RESERVED.contains(&name)
+        || crate::math::lookup(name).is_some()
+        || is_open_kind(name)
+        || is_run_kind(name)
+        || is_query_kind(name)
+        || is_cloud_kind(name)
+    {
         return Err(CompileError::new(
             sig.span,
             format!("'{name}' is a prelude function"),
@@ -1234,6 +1240,9 @@ impl<'a> Checker<'a> {
                     }
                 } else if let Some(expr) = self.unit_case(name, span)? {
                     expr
+                } else if crate::math::lookup(name).is_some_and(|(_, form)| form == crate::math::Form::Const)
+                {
+                    math_const(name, span, expect)
                 } else {
                     return Err(CompileError::new(span, format!("'{name}' is not defined")));
                 }
@@ -1242,7 +1251,7 @@ impl<'a> Checker<'a> {
             ast::ExprKind::Binary { op, left, right } => {
                 self.check_binary(*op, left, right, span, expect)?
             }
-            ast::ExprKind::Call { name, args } => self.check_call(name, args, span)?,
+            ast::ExprKind::Call { name, args } => self.check_call(name, args, span, expect)?,
             ast::ExprKind::Index { base, index, index2 } => {
                 if let Some(col) = index2 {
                     if self.gpu {
@@ -1943,7 +1952,13 @@ impl<'a> Checker<'a> {
         }
     }
 
-    fn check_call(&mut self, name: &str, args: &[ast::Expr], span: Span) -> Result<ir::Expr> {
+    fn check_call(
+        &mut self,
+        name: &str,
+        args: &[ast::Expr],
+        span: Span,
+        expect: Option<&Ty>,
+    ) -> Result<ir::Expr> {
         if let Some(expr) = self.case_call(name, args, span)? {
             return Ok(expr);
         }
@@ -1952,6 +1967,9 @@ impl<'a> Checker<'a> {
         }
         if let Some(expr) = self.struct_read(name, args, span)? {
             return Ok(expr);
+        }
+        if crate::math::lookup(name).is_some() {
+            return self.check_math(name, args, span, expect);
         }
         if is_builtin(name) {
             return self.check_builtin(name, args, span);
@@ -3527,6 +3545,94 @@ impl<'a> Checker<'a> {
         }
     }
 
+    fn check_math(
+        &mut self,
+        name: &str,
+        args: &[ast::Expr],
+        span: Span,
+        expect: Option<&Ty>,
+    ) -> Result<ir::Expr> {
+        let Some((_, form)) = crate::math::lookup(name) else {
+            return Err(CompileError::new(span, format!("unknown prelude function '{name}'")));
+        };
+        let need = crate::math::arity(form);
+        if args.len() != need {
+            let message = if need == 0 {
+                format!("{name} takes no arguments")
+            } else {
+                format!("{name} expects {need} arguments")
+            };
+            return Err(CompileError::new(span, message));
+        }
+        if form == crate::math::Form::Const {
+            return Ok(math_const(name, span, expect));
+        }
+        let hint = match expect {
+            Some(Ty::F32) | Some(Ty::F64) => expect,
+            _ => None,
+        };
+        let mut checked = Vec::new();
+        for arg in args {
+            checked.push(self.check_math_arg(arg, hint)?);
+        }
+        if form == crate::math::Form::Pred {
+            return Ok(ir::Expr {
+                kind: ir::ExprKind::Call {
+                    name: name.to_string(),
+                    args: checked,
+                    kind: CallKind::Builtin,
+                },
+                ty: Ty::Bool,
+                span,
+            });
+        }
+        let ty = if form == crate::math::Form::Abs {
+            checked[0].ty.clone()
+        } else if form == crate::math::Form::MinMax && checked.iter().all(|arg| arg.ty.is_int()) {
+            if checked.iter().any(|arg| arg.ty == Ty::I64) {
+                Ty::I64
+            } else if checked.iter().any(|arg| arg.ty == Ty::I32) {
+                Ty::I32
+            } else {
+                Ty::I8
+            }
+        } else if checked.iter().any(|arg| arg.ty == Ty::F64) {
+            Ty::F64
+        } else if checked.iter().any(|arg| arg.ty == Ty::F32) || expect == Some(&Ty::F32) {
+            Ty::F32
+        } else {
+            Ty::F64
+        };
+        let mut casted = Vec::new();
+        for arg in checked {
+            casted.push(numeric_cast(arg, &ty));
+        }
+        Ok(ir::Expr {
+            kind: ir::ExprKind::Call {
+                name: name.to_string(),
+                args: casted,
+                kind: CallKind::Builtin,
+            },
+            ty,
+            span,
+        })
+    }
+
+    fn check_math_arg(&mut self, arg: &ast::Expr, hint: Option<&Ty>) -> Result<ir::Expr> {
+        if let Some(want) = hint {
+            if let Ok(expr) = self.check_expr(arg, Some(want)) {
+                if expr.ty.is_numeric() {
+                    return Ok(expr);
+                }
+            }
+        }
+        let expr = self.check_expr(arg, None)?;
+        if !expr.ty.is_numeric() {
+            return Err(CompileError::new(arg.span, "a math call expects a number"));
+        }
+        Ok(expr)
+    }
+
     fn check_builtin(&mut self, name: &str, args: &[ast::Expr], span: Span) -> Result<ir::Expr> {
         if self.gpu {
             return Err(CompileError::new(
@@ -3902,7 +4008,39 @@ fn str_ty() -> Ty {
 }
 
 fn is_builtin(name: &str) -> bool {
-    RESERVED.contains(&name) || is_open_kind(name) || is_run_kind(name) || is_query_kind(name) || is_cloud_kind(name)
+    RESERVED.contains(&name)
+        || crate::math::lookup(name).is_some()
+        || is_open_kind(name)
+        || is_run_kind(name)
+        || is_query_kind(name)
+        || is_cloud_kind(name)
+}
+
+fn math_const(name: &str, span: Span, expect: Option<&Ty>) -> ir::Expr {
+    let ty = if expect == Some(&Ty::F32) { Ty::F32 } else { Ty::F64 };
+    let value = match name {
+        "pi" => std::f64::consts::PI,
+        "e" => std::f64::consts::E,
+        "inf" => f64::INFINITY,
+        _ => f64::NAN,
+    };
+    ir::Expr {
+        kind: ir::ExprKind::Float(value),
+        ty,
+        span,
+    }
+}
+
+fn numeric_cast(expr: ir::Expr, ty: &Ty) -> ir::Expr {
+    if expr.ty == *ty {
+        return expr;
+    }
+    let span = expr.span;
+    ir::Expr {
+        kind: ir::ExprKind::Cast { expr: Box::new(expr) },
+        ty: ty.clone(),
+        span,
+    }
 }
 
 fn is_run_kind(name: &str) -> bool {
@@ -3980,7 +4118,7 @@ fn open_is_table(kind: &str) -> bool {
 }
 
 fn is_module(name: &str) -> bool {
-    matches!(name, "file" | "thread" | "data" | "csv" | "table")
+    matches!(name, "file" | "thread" | "data" | "csv" | "table" | "math")
 }
 
 fn atomic_place_ty(ty: &Ty) -> Option<Ty> {
@@ -4580,6 +4718,12 @@ impl<'a> ParWalk<'a> {
                         }
                         Ok(())
                     }
+                    CallKind::Builtin if crate::math::lookup(name).is_some() => {
+                        for arg in args {
+                            self.expr(arg, mode)?;
+                        }
+                        Ok(())
+                    }
                     CallKind::Builtin => Err(CompileError::new(
                         expr.span,
                         format!("'{name}' is not allowed inside parallel for"),
@@ -4868,6 +5012,11 @@ fn device_expr(expr: &ir::Expr, index: &str, ptrs: &mut HashMap<String, Affine>)
     match &expr.kind {
         ir::ExprKind::Index { base, index: at } => device_index(base, at, index, ptrs),
         ir::ExprKind::Var(_) => !expr.ty.is_ptr(),
+        ir::ExprKind::Call { name, args, kind: CallKind::Builtin }
+            if crate::math::lookup(name).is_some() =>
+        {
+            args.iter().all(|arg| device_expr(arg, index, ptrs))
+        }
         ir::ExprKind::Call { .. }
         | ir::ExprKind::Spawn { .. }
         | ir::ExprKind::Addr(_)

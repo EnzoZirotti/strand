@@ -1073,3 +1073,152 @@ print(type_name(1))
     assert!(err.contains("must return"), "{err}");
     let _ = fs::remove_dir_all(&temp);
 }
+
+fn run_example(name: &str) -> (std::path::PathBuf, String) {
+    let temp = std::env::temp_dir().join(format!("strand-{name}-{}", std::process::id()));
+    let _ = fs::remove_dir_all(&temp);
+    fs::create_dir_all(&temp).unwrap();
+    let exe = temp.join(format!("{name}.exe"));
+    compile(&root().join("examples").join(format!("{name}.strand")), &exe);
+    let stdout = run(&exe, &temp);
+    (temp, stdout)
+}
+
+#[test]
+fn math_calls() {
+    if cc().is_none() {
+        eprintln!("skipping run tests: clang is not installed");
+        return;
+    }
+    let (temp, stdout) = run_example("math");
+    assert_eq!(
+        stdout,
+        "3\n2\n8\n1\n4\n3\n4\n3\n-3\n256\n5\n1\n10\n0\n1\n0\n1\n0\n-2\ntrue\ntrue\ntrue\n4\ntrue\ntrue\n5\n5\n"
+    );
+    let _ = fs::remove_dir_all(&temp);
+}
+
+#[test]
+fn kernels_conjunction() {
+    if cc().is_none() {
+        eprintln!("skipping run tests: clang is not installed");
+        return;
+    }
+    let (temp, stdout) = run_example("conjunction");
+    assert_eq!(
+        stdout,
+        "3055\n7\n5462\nTracked\nKind\nfalse\nConjunction screen\n"
+    );
+    let html = fs::read_to_string(temp.join("conjunction.html")).unwrap();
+    assert!(html.contains("<svg"), "{html}");
+    let _ = fs::remove_dir_all(&temp);
+}
+
+#[test]
+fn kernels_nbody() {
+    if cc().is_none() {
+        eprintln!("skipping run tests: clang is not installed");
+        return;
+    }
+    let (temp, stdout) = run_example("nbody");
+    assert_eq!(stdout, "592821\n-3850\n75099\nN-body forces\n");
+    let html = fs::read_to_string(temp.join("nbody.html")).unwrap();
+    assert!(html.contains("<svg"), "{html}");
+    let _ = fs::remove_dir_all(&temp);
+}
+
+#[test]
+fn kernels_swarm() {
+    if cc().is_none() {
+        eprintln!("skipping run tests: clang is not installed");
+        return;
+    }
+    let (temp, stdout) = run_example("swarm");
+    assert_eq!(stdout, "2508\n59\n");
+    assert!(temp.join("swarm.csv").is_file());
+    let _ = fs::remove_dir_all(&temp);
+}
+
+#[test]
+fn kernels_migrate() {
+    if cc().is_none() {
+        eprintln!("skipping run tests: clang is not installed");
+        return;
+    }
+    let (temp, stdout) = run_example("migrate");
+    assert_eq!(stdout, "742239\n262144\n");
+    let html = fs::read_to_string(temp.join("migrate.html")).unwrap();
+    assert!(html.contains("<svg"), "{html}");
+    let _ = fs::remove_dir_all(&temp);
+}
+
+#[test]
+fn kernels_align() {
+    if cc().is_none() {
+        eprintln!("skipping run tests: clang is not installed");
+        return;
+    }
+    let (temp, stdout) = run_example("align");
+    assert_eq!(stdout, "8128\n128\n0\n1\nA\n");
+    assert!(temp.join("align.csv").is_file());
+    let _ = fs::remove_dir_all(&temp);
+}
+
+fn run_real(name: &str, data: &str) -> (std::path::PathBuf, String) {
+    let temp = std::env::temp_dir().join(format!("strand-{name}-{}", std::process::id()));
+    let _ = fs::remove_dir_all(&temp);
+    fs::create_dir_all(&temp).unwrap();
+    fs::copy(root().join("test files").join(data), temp.join(data)).unwrap();
+    let exe = temp.join(format!("{name}.exe"));
+    compile(&root().join("examples").join(format!("{name}.strand")), &exe);
+    let stdout = run(&exe, &temp);
+    (temp, stdout)
+}
+
+#[test]
+fn real_ships() {
+    if cc().is_none() {
+        eprintln!("skipping run tests: clang is not installed");
+        return;
+    }
+    let (temp, stdout) = run_real("ships", "ships.csv");
+    assert_eq!(stdout, "2048\n411\n482\n8\n338385508\n");
+    assert!(temp.join("ships_hits.csv").is_file());
+    let _ = fs::remove_dir_all(&temp);
+}
+
+#[test]
+fn real_stars() {
+    if cc().is_none() {
+        eprintln!("skipping run tests: clang is not installed");
+        return;
+    }
+    let (temp, stdout) = run_real("stars", "stars.csv");
+    assert_eq!(stdout, "2048\n110\n145\n4\n17702\n");
+    assert!(temp.join("stars_hits.csv").is_file());
+    let _ = fs::remove_dir_all(&temp);
+}
+
+#[test]
+fn real_quakes() {
+    if cc().is_none() {
+        eprintln!("skipping run tests: clang is not installed");
+        return;
+    }
+    let (temp, stdout) = run_real("quakes", "quakes.csv");
+    assert_eq!(stdout, "2035\n12428\n398\n133\naka2026xrumva\n");
+    assert!(temp.join("quakes_hits.csv").is_file());
+    let _ = fs::remove_dir_all(&temp);
+}
+
+#[test]
+fn real_sequences() {
+    if cc().is_none() {
+        eprintln!("skipping run tests: clang is not installed");
+        return;
+    }
+    let (temp, stdout) = run_real("sequences", "flu_ha.fasta");
+    assert_eq!(stdout, "48\n1128\n400\n0\n1\nG\n");
+    assert!(temp.join("sequences.csv").is_file());
+    let _ = fs::remove_dir_all(&temp);
+}

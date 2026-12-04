@@ -1,0 +1,8 @@
+HYG star database v4.4, brightest stars kept.
+Saved 2026-12-04 from
+https://codeberg.org/astronexus/hyg (data/hyg/CURRENT/hyg_v44.csv.gz).
+HYG 4.x is licensed CC-BY-SA 4.0 by David Nash.
+id is the Hipparcos number when the row has one.
+x,y,z is the unit vector of right ascension and declination:
+x = cos(dec) cos(ra), y = cos(dec) sin(ra), z = sin(dec).
+The Strand program measures the angle with acos and keeps a pair inside half a degree.

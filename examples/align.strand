@@ -1,0 +1,120 @@
+enum Base:
+  A
+  C
+  G
+  T
+end
+
+gpu fn score(seq: *f32, left: *f32, right: *f32, rows: *f32, best: *f32, pairs: int, length: int):
+  if gid < pairs {
+    a: int = left[gid] as int
+    b: int = right[gid] as int
+    base = gid * 130
+    for k in range(130) {
+      rows[base + k] = 0.0
+    }
+    top: f32 = 0.0
+    i = 0
+    while i < length {
+      leftscore: f32 = 0.0
+      k = 0
+      while k < length {
+        up: f32 = rows[base + k + 1]
+        diag: f32 = rows[base + k]
+        s: f32 = diag - 1.0
+        ai: f32 = seq[a * length + i]
+        bk: f32 = seq[b * length + k]
+        if ai == bk {
+          s = diag + 2.0
+        }
+        upg: f32 = up - 1.0
+        leftg: f32 = leftscore - 1.0
+        if upg > s {
+          s = upg
+        }
+        if leftg > s {
+          s = leftg
+        }
+        if s < 0.0 {
+          s = 0.0
+        }
+        rows[base + 65 + k + 1] = s
+        if s > top {
+          top = s
+        }
+        leftscore = s
+        k = k + 1
+      }
+      c = 0
+      while c < 65 {
+        rows[base + c] = rows[base + 65 + c]
+        c = c + 1
+      }
+      i = i + 1
+    }
+    best[gid] = top
+  }
+
+n = 128
+length = 64
+pairs = n * (n - 1) / 2
+seq = data.f32(n * length)
+left = data.f32(pairs)
+right = data.f32(pairs)
+rows = data.f32(pairs * 130)
+best = data.f32(pairs)
+parallel for i in range(n * length) {
+  seq[i] = (i % 4) as f32
+}
+p = 0
+a = 0
+while a < n {
+  b = a + 1
+  while b < n {
+    left[p] = a as f32
+    right[p] = b as f32
+    p = p + 1
+    b = b + 1
+  }
+  a = a + 1
+}
+score(seq, left, right, rows, best, pairs, length)
+top: f32 = best[0]
+winner = 0
+for i in range(pairs) {
+  if best[i] > top {
+    top = best[i]
+    winner = i
+  }
+}
+code: int = seq[(left[winner] as int) * length] as int
+kind = A()
+if code == 1 {
+  kind = C()
+} else {
+  if code == 2 {
+    kind = G()
+  } else {
+    if code == 3 {
+      kind = T()
+    }
+  }
+}
+header = 'pair,score\n'
+fd = file.open('align.csv', 'w')
+file.write(fd, header, header.len())
+for i in range(8) {
+  line = format('{},{}\n', i, best[i])
+  file.write(fd, line, line.len())
+}
+file.close(fd)
+print(pairs)
+print(top)
+print(left[winner])
+print(right[winner])
+print(variant(kind))
+data.free(seq)
+data.free(left)
+data.free(right)
+data.free(rows)
+data.free(best)

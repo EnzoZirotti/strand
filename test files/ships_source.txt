@@ -1,0 +1,9 @@
+NOAA Automatic Identification System positions, one fix per vessel.
+Saved 2026-12-04 from NOAA/OAR/PMEL ERDDAP dataset AIS2024_AIS.
+https://data.pmel.noaa.gov/pmel/erddap/tabledap/AIS2024_AIS
+Window 2024-07-04 00:00Z to 12:00Z, latitude 24 to 49, longitude -130 to -65.
+NOAA waives copyright in these data under CC0-1.0.
+Origin latitude 38.492720, longitude -91.888803.
+x_m = (longitude - origin) * 111320 * cos(origin latitude).
+y_m = (latitude - origin) * 110540.
+The Strand program measures each pair with hypot and keeps a pair inside 200 m.

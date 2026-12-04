@@ -1396,6 +1396,12 @@ fn module_member(module: &str, method: &str) -> Option<ModuleCall> {
             "matmul" => ModuleCall::Call("data_matmul"),
             _ => ModuleCall::Missing("data has i64, f64, f32, bytes, len, free, sum, dot, and matmul"),
         }),
+        "math" => Some(match crate::math::lookup(method) {
+            Some((name, _)) => ModuleCall::Call(name),
+            None => ModuleCall::Missing(
+                "math has sin, cos, sqrt, abs, min, max, pi, and the other numeric calls",
+            ),
+        }),
         "csv" | "table" => match method {
             "parse" => Some(ModuleCall::Call("table_parse")),
             _ => match table_method(method) {

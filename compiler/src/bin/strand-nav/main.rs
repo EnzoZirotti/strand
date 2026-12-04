@@ -290,6 +290,16 @@ fn blurb(name: &str) -> &'static str {
         "overlap.strand" => "Fill on the CPU while a kernel scales.",
         "cpu_gpu.strand" => "The CPU fills one array while the GPU scales another.",
         "bench.strand" => "Time a serial dot product.",
+        "conjunction.strand" => "Screen a catalog of 4096 objects. The keep-out uses sqrt.",
+        "nbody.strand" => "Direct gravity with sqrt, and a Lennard-Jones force, then four steps.",
+        "swarm.strand" => "Each drone tests the others with hypot, then the swarm moves.",
+        "migrate.strand" => "A Kirchhoff image from a sqrt travel time, and a cone-beam slab.",
+        "align.strand" => "All-pairs Smith-Waterman on 128 sequences.",
+        "sequences.strand" => "Smith-Waterman on 48 real influenza HA sequences.",
+        "ships.strand" => "Neighbor screen of 2048 NOAA AIS positions, using hypot.",
+        "stars.strand" => "Neighbor screen of 2048 HYG stars, using acos.",
+        "quakes.strand" => "Neighbor screen of a USGS earthquake month, using sqrt.",
+        "math.strand" => "sin, cos, sqrt, and the other numeric calls.",
         _ => "Example program.",
     }
 }
@@ -320,11 +330,12 @@ fn project_json(name: &str) -> String {
         .collect::<Vec<_>>()
         .join(",");
     format!(
-        r#"{{"ok":true,"name":"{}","cpu":{},"from":"{}","path":"{}","files":[{files}]}}"#,
+        r#"{{"ok":true,"name":"{}","cpu":{},"from":"{}","path":"{}","files":[{files}],"tree":[{}]}}"#,
         js_escape(name),
         if cpu { "true" } else { "false" },
         js_escape(&from),
         js_escape(&dir.display().to_string()),
+        tree_json(&read_tree(&dir, "")),
     )
 }
 
@@ -402,6 +413,11 @@ fn write_file(name: &str, file: &str, body: &str) -> Reply {
     if body.len() > 1_000_000 {
         return json_err(400, "file is too large");
     }
+    if let Some(parent) = path.parent() {
+        if fs::create_dir_all(parent).is_err() {
+            return json_err(500, "could not create the folder");
+        }
+    }
     match fs::write(&path, body) {
         Ok(()) => json_ok(format!(r#"{{"ok":true,"file":"{}"}}"#, js_escape(file))),
         Err(err) => json_err(500, &format!("could not write the file: {err}")),
@@ -412,14 +428,28 @@ fn delete_file(name: &str, file: &str) -> Reply {
     let Some(dir) = project_dir(name) else {
         return json_err(404, "no such project");
     };
-    if !valid_project_file(file) {
-        return json_err(400, "bad file name");
+    let Some(path) = project_path(&dir, file) else {
+        return json_err(400, "bad path");
+    };
+    let Some(leaf) = file_leaf(file) else {
+        return json_err(400, "bad path");
+    };
+    if leaf == "project.json" {
+        return json_err(400, "the project file stays");
     }
-    let files = project_files(&dir);
-    if files.len() <= 1 {
-        return json_err(400, "a project keeps at least one program");
+    if valid_file(leaf) {
+        let programs = project_files(&dir)
+            .into_iter()
+            .filter(|name| file_leaf(name).is_some_and(valid_file))
+            .count();
+        if programs <= 1 {
+            return json_err(400, "a project keeps at least one program");
+        }
     }
-    match fs::remove_file(dir.join(file)) {
+    if path.is_dir() {
+        return json_err(400, "remove the files inside the folder");
+    }
+    match fs::remove_file(&path) {
         Ok(()) => json_ok(r#"{"ok":true}"#.to_string()),
         Err(err) => json_err(500, &format!("could not delete the file: {err}")),
     }
@@ -449,13 +479,16 @@ fn build_project(name: &str, body: &str) -> Reply {
         return json_err(404, "no such project");
     };
     let file = json_string_field(body, "file").unwrap_or_else(|| "main.strand".into());
-    if valid_notebook(&file) {
+    let Some(leaf) = file_leaf(&file) else {
+        return json_err(400, "bad path");
+    };
+    if valid_notebook(leaf) {
         return json_err(400, "Run executes this notebook");
     }
-    if valid_source(&file) {
+    if valid_source(leaf) {
         return json_err(400, "Run executes this file");
     }
-    if !valid_file(&file) {
+    if !valid_file(leaf) || project_path(&dir, &file).is_none() {
         return json_err(400, "bad file name");
     }
     let Some(source) = json_string_field(body, "source") else {
@@ -466,7 +499,7 @@ fn build_project(name: &str, body: &str) -> Reply {
     }
     let link = json_bool_field(body, "link").unwrap_or(true);
     let show = json_bool_field(body, "show").unwrap_or(false);
-    let input = dir.join(&file);
+    let input = project_path(&dir, &file).expect("path checked");
     if fs::write(&input, &source).is_err() {
         return json_err(500, "could not save the file");
     }
@@ -907,19 +940,25 @@ fn run_project(name: &str, body: &str) -> Reply {
         return json_err(404, "no such project");
     };
     let file = json_string_field(body, "file").unwrap_or_else(|| "main.strand".into());
-    if valid_notebook(&file) {
+    let Some(leaf) = file_leaf(&file) else {
+        return json_err(400, "bad path");
+    };
+    let Some(path) = project_path(&dir, &file) else {
+        return json_err(400, "bad path");
+    };
+    if valid_notebook(leaf) {
         let source = json_string_field(body, "source").unwrap_or_default();
         let cell = json_string_field(body, "cell").unwrap_or_else(|| "all".into());
         return run_notebook(name, &dir, &file, &source, &cell, body);
     }
-    if valid_source(&file) {
+    if valid_source(leaf) {
         let source = json_string_field(body, "source").unwrap_or_default();
         return run_source(&dir, &file, &source);
     }
-    if !valid_file(&file) {
+    if !valid_file(leaf) {
         return json_err(400, "bad file name");
     }
-    let exe = exe_path(&dir.join(&file));
+    let exe = exe_path(&path);
     if !exe.is_file() {
         return json_err(400, "build the program before running it");
     }
@@ -932,7 +971,9 @@ fn run_project(name: &str, body: &str) -> Reply {
 }
 
 fn run_source(dir: &Path, file: &str, source: &str) -> Reply {
-    let path = dir.join(file);
+    let Some(path) = project_path(dir, file) else {
+        return json_err(400, "bad path");
+    };
     if source.len() > 1_000_000 {
         return json_err(400, "file is too large");
     }
@@ -967,7 +1008,9 @@ fn run_source(dir: &Path, file: &str, source: &str) -> Reply {
 }
 
 fn run_notebook(name: &str, dir: &Path, file: &str, source: &str, cell: &str, body: &str) -> Reply {
-    let path = dir.join(file);
+    let Some(path) = project_path(dir, file) else {
+        return json_err(400, "bad path");
+    };
     if source.len() > 1_000_000 {
         return json_err(400, "file is too large");
     }
@@ -1508,11 +1551,57 @@ fn project_dir(name: &str) -> Option<PathBuf> {
     dir.join("project.json").is_file().then_some(dir)
 }
 
-fn project_file(name: &str, file: &str) -> Option<PathBuf> {
-    if !valid_project_file(file) {
+fn path_segments(file: &str) -> Option<Vec<&str>> {
+    if file.is_empty() {
         return None;
     }
-    project_dir(name).map(|dir| dir.join(file))
+    let mut segs = Vec::new();
+    for seg in file.split(['/', '\\']) {
+        if seg.is_empty() || seg == "." || seg == ".." || seg.starts_with('.') {
+            return None;
+        }
+        if !seg
+            .chars()
+            .all(|c| c.is_ascii_alphanumeric() || c == '_' || c == '-' || c == '.')
+        {
+            return None;
+        }
+        segs.push(seg);
+    }
+    if segs.is_empty() { None } else { Some(segs) }
+}
+
+fn file_leaf(file: &str) -> Option<&str> {
+    path_segments(file).and_then(|segs| segs.last().copied())
+}
+
+fn project_path(dir: &Path, file: &str) -> Option<PathBuf> {
+    let segs = path_segments(file)?;
+    let mut path = dir.to_path_buf();
+    for seg in segs {
+        path.push(seg);
+    }
+    Some(path)
+}
+
+fn preview_file(name: &str) -> bool {
+    let Some((_, ext)) = name.rsplit_once('.') else {
+        return false;
+    };
+    matches!(
+        ext.to_ascii_lowercase().as_str(),
+        "csv" | "tsv" | "txt" | "html" | "htm" | "pdf" | "json" | "md" | "svg" | "ini" | "log"
+            | "xml" | "yaml" | "yml" | "fasta" | "fa"
+    )
+}
+
+fn project_file(name: &str, file: &str) -> Option<PathBuf> {
+    let dir = project_dir(name)?;
+    let leaf = file_leaf(file)?;
+    if !(valid_project_file(leaf) || preview_file(leaf) || leaf == "project.json") {
+        return None;
+    }
+    project_path(&dir, file)
 }
 
 fn projects_root() -> PathBuf {
@@ -1528,16 +1617,103 @@ fn examples_dir() -> PathBuf {
 
 fn project_files(dir: &Path) -> Vec<String> {
     let mut files = Vec::new();
-    if let Ok(entries) = fs::read_dir(dir) {
-        for entry in entries.flatten() {
-            let name = entry.file_name().to_string_lossy().to_string();
-            if valid_project_file(&name) && !generated_beside_strand(dir, &name) {
-                files.push(name);
-            }
-        }
-    }
+    walk_sources(dir, "", &mut files);
     files.sort_by(|a, b| file_rank(a).cmp(&file_rank(b)).then(a.cmp(b)));
     files
+}
+
+fn walk_sources(dir: &Path, rel: &str, files: &mut Vec<String>) {
+    let Ok(entries) = fs::read_dir(dir) else {
+        return;
+    };
+    for entry in entries.flatten() {
+        let name = entry.file_name().to_string_lossy().to_string();
+        if path_segments(&name).is_none() {
+            continue;
+        }
+        let path = if rel.is_empty() {
+            name.clone()
+        } else {
+            format!("{rel}/{name}")
+        };
+        if entry.path().is_dir() {
+            walk_sources(&entry.path(), &path, files);
+        } else if valid_project_file(&name) && !generated_beside_strand(dir, &name) {
+            files.push(path);
+        }
+    }
+}
+
+struct TreeNode {
+    name: String,
+    path: String,
+    dir: bool,
+    children: Vec<TreeNode>,
+}
+
+fn read_tree(dir: &Path, rel: &str) -> Vec<TreeNode> {
+    let mut nodes = Vec::new();
+    let Ok(entries) = fs::read_dir(dir) else {
+        return nodes;
+    };
+    let mut entries: Vec<_> = entries.flatten().collect();
+    entries.sort_by_key(|entry| entry.file_name());
+    for entry in entries {
+        let name = entry.file_name().to_string_lossy().to_string();
+        if path_segments(&name).is_none() {
+            continue;
+        }
+        let path = if rel.is_empty() {
+            name.clone()
+        } else {
+            format!("{rel}/{name}")
+        };
+        if entry.path().is_dir() {
+            let children = read_tree(&entry.path(), &path);
+            nodes.push(TreeNode {
+                name,
+                path,
+                dir: true,
+                children,
+            });
+        } else if !hidden_output(dir, &name) {
+            nodes.push(TreeNode {
+                name,
+                path,
+                dir: false,
+                children: Vec::new(),
+            });
+        }
+    }
+    nodes.sort_by(|a, b| b.dir.cmp(&a.dir).then(a.name.cmp(&b.name)));
+    nodes
+}
+
+fn hidden_output(dir: &Path, name: &str) -> bool {
+    name.to_ascii_lowercase().ends_with(".exe") || generated_beside_strand(dir, name)
+}
+
+fn tree_json(nodes: &[TreeNode]) -> String {
+    nodes
+        .iter()
+        .map(|node| {
+            if node.dir {
+                format!(
+                    r#"{{"name":"{}","path":"{}","dir":true,"children":[{}]}}"#,
+                    js_escape(&node.name),
+                    js_escape(&node.path),
+                    tree_json(&node.children)
+                )
+            } else {
+                format!(
+                    r#"{{"name":"{}","path":"{}","dir":false}}"#,
+                    js_escape(&node.name),
+                    js_escape(&node.path)
+                )
+            }
+        })
+        .collect::<Vec<_>>()
+        .join(",")
 }
 
 fn file_rank(name: &str) -> u8 {
@@ -2059,6 +2235,12 @@ mod tests {
         assert!(!valid_name("../x"));
         assert!(!valid_name("1abc"));
         assert!(valid_file("main.strand"));
+        assert!(path_segments("main.strand").is_some());
+        assert!(path_segments("out/report.csv").is_some());
+        assert!(path_segments("../x").is_none());
+        assert!(path_segments("a/../b").is_none());
+        assert!(path_segments("/abs").is_none());
+        assert!(file_leaf("out/report.csv") == Some("report.csv"));
         assert!(!valid_file("main.c"));
         assert!(valid_source("hi.py"));
         assert!(valid_source("add.c"));

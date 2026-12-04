@@ -1,0 +1,66 @@
+gpu fn near(x: *f32, y: *f32, hits: *f32, n: int):
+  if gid < n {
+    count: f32 = 0.0
+    limit: f32 = 200.0
+    for j in range(n) {
+      if j != gid {
+        dx: f32 = x[gid] - x[j]
+        dy: f32 = y[gid] - y[j]
+        if hypot(dx, dy) < limit {
+          count = count + 1.0
+        }
+      }
+    }
+    hits[gid] = count
+  }
+
+sheet = open_file('ships.csv')
+if sheet == null {
+  return 1
+}
+rows = sheet.rows()
+n = rows - 1
+if n > 2048 {
+  n = 2048
+}
+x = data.f32(n)
+y = data.f32(n)
+hits = data.f32(n)
+for i in range(n) {
+  x[i] = sheet.num(i + 1, 1) as f32
+  y[i] = sheet.num(i + 1, 2) as f32
+}
+near(x, y, hits, n)
+total: f32 = 0.0
+parallel for i in range(n) reduce total {
+  total += hits[i]
+}
+best = 0
+bestv: f32 = hits[0]
+for i in range(n) {
+  if hits[i] > bestv {
+    bestv = hits[i]
+    best = i
+  }
+}
+header = 'id,hits\n'
+fd = file.open('ships_hits.csv', 'w')
+file.write(fd, header, header.len())
+shown = 8
+if n < shown {
+  shown = n
+}
+for i in range(shown) {
+  line = format('{},{}\n', sheet[i + 1, 0], hits[i])
+  file.write(fd, line, line.len())
+}
+file.close(fd)
+print(n)
+print(total / 2.0)
+print(best)
+print(hits[best])
+print(sheet[best + 1, 0])
+sheet.free()
+data.free(x)
+data.free(y)
+data.free(hits)

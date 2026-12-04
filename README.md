@@ -175,6 +175,16 @@ Every file in [examples/](examples/) compiles. These are the ones to read first:
 | [frame.strand](examples/frame.strand) | Filter, group, and join. |
 | [parallel.strand](examples/parallel.strand) | A checked parallel loop. |
 | [gpu.strand](examples/gpu.strand) | A function on the GPU. |
+| [conjunction.strand](examples/conjunction.strand) | All-pairs conjunction screen, using sqrt. |
+| [nbody.strand](examples/nbody.strand) | Gravity with sqrt, and a Lennard-Jones force. |
+| [swarm.strand](examples/swarm.strand) | Drone keep-out screen with hypot, one tick at a time. |
+| [migrate.strand](examples/migrate.strand) | Kirchhoff sum from a sqrt travel time, and a cone-beam slab. |
+| [align.strand](examples/align.strand) | All-pairs Smith-Waterman. |
+| [sequences.strand](examples/sequences.strand) | Smith-Waterman on 48 real influenza HA sequences. |
+| [ships.strand](examples/ships.strand) | Neighbor screen of 2048 NOAA AIS positions, using hypot. |
+| [stars.strand](examples/stars.strand) | Neighbor screen of 2048 HYG stars, using acos. |
+| [quakes.strand](examples/quakes.strand) | Neighbor screen of a USGS earthquake month, using sqrt. |
+| [math.strand](examples/math.strand) | sin, cos, sqrt, and the other numeric calls. |
 | [notes.snb](examples/notes.snb) | A notebook. |
 
 ## How a program is compiled
@@ -205,7 +215,7 @@ cargo test --manifest-path compiler/Cargo.toml --test run <name> -- --test-threa
 
 The `compile()` helper in that file passes `--cpu`. A test that must use the GPU should not.
 
-Sample data and the small C programs those tests compare against are in `test files/`. The compiler, runtime, examples, and guide stay outside that folder.
+Sample data and the small C programs those tests compare against are in `test files/`. That folder also holds the influenza, ship, star, and earthquake snapshots. The compiler, runtime, examples, and guide stay outside that folder.
 
 4. When the language changes, update [docs/language.md](docs/language.md) and add a short program under `examples/`. Point the guide at that file instead of pasting a long program into the guide.
 5. Open a pull request. Say what a user can do after the change, and which test you ran.

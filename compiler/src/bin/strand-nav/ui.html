@@ -171,6 +171,7 @@
   #ide-welcome { margin: auto; max-width: 460px; text-align: center; padding: 32px; }
   #ide-welcome h2 { margin-bottom: 8px; }
   #ide-welcome p { color: #d7eee2; }
+  #ide-welcome .chip { color: var(--green-dark); }
   #ide-app { flex: 1; min-height: 0; display: grid; grid-template-rows: auto minmax(0, 1fr) minmax(260px, 40vh) auto; }
   .toolbar {
     display: flex; gap: 8px; align-items: center; padding: 8px 12px;
@@ -189,8 +190,14 @@
   .unsaved { color: #e3b341; font-size: 12px; }
   .workspace { display: grid; grid-template-columns: 210px minmax(0, 1fr); min-height: 0; }
   .tree { background: #0c1612; border-right: 1px solid #24362c; padding: 8px; overflow: auto; display: flex; flex-direction: column; gap: 4px; }
-  .tree button.file { display: block; width: 100%; text-align: left; background: transparent; color: #f4fff8; border: 0; border-radius: 6px; padding: 6px 8px; }
-  .tree button.file.on { background: #1c3328; }
+  .tree .node { display: flex; align-items: center; gap: 4px; }
+  .tree button.folder, .tree button.file { display: block; width: 100%; text-align: left; background: transparent; color: #f4fff8; border: 0; border-radius: 6px; padding: 6px 8px; }
+  .tree button.file.on, .tree button.folder.on { background: #1c3328; }
+  .tree button.runlet { flex: none; background: transparent; color: #b6f5cf; border: 1px solid #345444; border-radius: 6px; padding: 2px 6px; font-size: 12px; }
+  .nest { margin-top: 8px; }
+  .nest .node { display: flex; align-items: center; gap: 6px; }
+  .nest button.folder, .nest button.file { background: transparent; border: 0; text-align: left; padding: 2px 0; color: var(--text); }
+  .nest button.runlet { background: white; border: 1px solid var(--line); border-radius: 6px; padding: 2px 8px; font-size: 12px; }
   .tree form { display: flex; gap: 4px; margin-top: auto; }
   .tree input { min-width: 0; flex: 1; background: #14221c; color: #f7fffb; border-color: #345444; }
   .stage { min-width: 0; min-height: 0; display: grid; }
@@ -562,13 +569,14 @@ strand-nav</pre>
   <section id="page-ide" hidden>
     <div id="ide-welcome">
       <h2>No project is open</h2>
-      <p>Choose a project to edit.</p>
+      <p>Choose a project to edit. Close project clears the editor and its files.</p>
       <div class="chips" id="welcome-projects"></div>
       <p><button type="button" class="primary" id="welcome-create">Create a project</button></p>
     </div>
     <div id="ide-app" hidden>
       <div class="toolbar">
         <span class="name" id="ide-project"></span>
+        <button type="button" class="act" id="close-project" data-tip="Leave this project. The editor, file list, and output clear so another project can open.">Close project</button>
         <span class="file-label" id="ide-file">main.strand</span>
         <span class="unsaved" id="dirty" hidden>Unsaved</span>
         <span class="spacer"></span>
@@ -627,9 +635,11 @@ strand-nav</pre>
 <div id="complete" role="listbox" hidden></div>
 <div id="sig" hidden><div class="sig-name"></div><div class="sig-scroll"></div></div>
 <script>
-const KEYWORDS = new Set("fn def gpu var if else elif end while for parallel in reduce return overlap cpu atomic extern spawn break continue switch case struct enum match true false null True False None and or not is as sizeof file thread data csv table".split(" "));
+const KEYWORDS = new Set("fn def gpu var if else elif end while for parallel in reduce return overlap cpu atomic extern spawn break continue switch case struct enum match true false null True False None and or not is as sizeof file thread data csv table math".split(" "));
 const TYPES = new Set("i8 i32 i64 f32 f64 bool void csv int byte float text table".split(" "));
-const FUNCTIONS = new Set(`print alloc free open read write close join clock_ns atomic_load atomic_store atomic_add range
+const MATH = new Set("pi e inf nan abs min max sqrt cbrt sin cos tan asin acos atan atan2 sinh cosh tanh asinh acosh atanh exp exp2 expm1 log log2 log10 log1p floor ceil round trunc erf erfc tgamma lgamma hypot pow fmod copysign fma isnan isinf isfinite".split(" "));
+const CONSTANTS = new Set(["pi", "e", "inf", "nan"]);
+const FUNCTIONS = new Set(`print alloc free open read write close join clock_ns atomic_load atomic_store atomic_add range pi e inf nan abs min max sqrt cbrt sin cos tan asin acos atan atan2 sinh cosh tanh asinh acosh atanh exp exp2 expm1 log log2 log10 log1p floor ceil round trunc erf erfc tgamma lgamma hypot pow fmod copysign fma isnan isinf isfinite
 open_text open_csv open_tsv open_tab open_ini open_json open_xlsx open_xlsm open_html open_docx open_pdf open_zip_text open_bytes open_file
 write_text write_csv write_tsv write_ini write_json write_xlsx write_html write_docx write_pdf write_bytes
 append_text append_bytes replace_file list_zip extract_zip add_zip
@@ -652,11 +662,13 @@ len slice find contains starts ends lower upper trim replace_all lines split`.sp
 const MODULES = {
   file: ["open", "read", "write", "close"],
   thread: ["spawn", "join"],
-  data: ["i64", "int", "f64", "float", "f32", "bytes", "len", "free", "sum"]
+  data: ["i64", "int", "f64", "float", "f32", "bytes", "len", "free", "sum"],
+  math: [...MATH]
 };
 let completeItems = [];
 let completeIndex = 0;
-const state = { page: "home", status: null, projects: [], examples: [], project: null, file: "main.strand", dirty: false, problems: [], busy: false, docs: "", docTabs: [], docTab: 0, notebookRan: new Set(), notebookShown: {}, notebookHidden: new Set(), breakLine: 0 };
+const state = { page: "home", status: null, projects: [], examples: [], project: null, file: "main.strand", dirty: false, problems: [], busy: false, docs: "", docTabs: [], docTab: 0, notebookRan: new Set(), notebookShown: {}, notebookHidden: new Set(), breakLine: 0, openFolders: new Set() };
+let workspaceGen = 0;
 const input = document.getElementById("src");
 const hl = document.getElementById("hl");
 const gutter = document.getElementById("gutter");
@@ -822,6 +834,7 @@ function highlight(src) {
       if (KEYWORDS.has(word)) cls = "kw";
       else if (TYPES.has(word)) cls = "ty";
       else if (word === "gid") cls = "kw";
+      else if (CONSTANTS.has(word) && !callAhead(src, j)) cls = "nu";
       else if (prev === "fn" || prev === "def" || prev === "." || callAhead(src, j) || FUNCTIONS.has(word) || defined.has(word)) cls = "fn";
       out += cls ? `<span class="${cls}">${esc(word)}</span>` : esc(word);
       prev = word;
@@ -853,6 +866,8 @@ function wordAt(area) {
 
 function systemWays(name) {
   const path = "r'C:\\Users\\ada\\file'";
+  if (CONSTANTS.has(name)) return [way("A float constant. A local with the same name hides it.", "rad = deg * pi / 180.0"), way("math.pi is the same value as pi.", "print(math.pi)")];
+  if (MATH.has(name)) return [way("A numeric call. It works in ordinary code, in parallel for, and in a gpu function.", "d = sqrt(dx * dx + dy * dy)"), way("f32 stays f32. An integer becomes float, unless the result is stored in an f32.", "s = sin(rad)")];
   if (name.startsWith("list_")) return [way("A folder or archive listing is a table, so column calls work on it.", "print(" + name + "('folder'))"), way("list_folder, list_files, and list_dirs use columns name and kind. list_env uses name and value. list_zip uses name and size.", "print(sheet['name'])")];
   if (name === "find_files") return [way("A table with one column, path.", "print(find_files('folder', '.csv'))")];
   if (name === "run") return [way("Runs a command and returns its output as text.", "print(run('hostname'))"), way("A second argument is extra text for the command.", "print(run('echo', 'hello'))")];
@@ -906,6 +921,12 @@ function helpFor(name, kind, src, owner) {
       sum: ["data.sum(array)", "Adds every element of a *int, *float, or *f32. Call it after a parallel loop, not inside it.", "print(data.sum(xs))"]
     }[name];
     if (dataCard) return { sig: dataCard[0], ways: [way(dataCard[1], dataCard[2]), way("A negative count, or an allocation the system cannot make, returns null.", "xs = data.float(n)\nxs[i] = 1.0")] };
+  }
+  if (owner === "math") {
+    if (CONSTANTS.has(name)) return { sig: "math." + name, ways: [way("A float constant.", "rad = deg * pi / 180.0"), way("The bare name is the same value.", "print(" + name + ")")] };
+    const n = name === "fma" ? 3 : "atan2 hypot pow fmod copysign min max".split(" ").includes(name) ? 2 : 1;
+    const sample = n === 3 ? "fma(x, y, z)" : n === 2 ? name + "(a, b)" : name + "(x)";
+    return { sig: "math." + sample, ways: [way("The same call as " + sample + ".", "print(math." + sample + ")"), way("f32 stays f32. The call is allowed in a gpu function.", "d = " + sample)] };
   }
   if (owner === "thread") {
     if (name === "spawn") return { sig: "thread.spawn(name, args)", ways: [way("The first argument is a function name, not a value. The rest are copied into the new thread.", "h = thread.spawn(worker, &counter, 1000)"), way("spawn name(args) is the same call. A pointer argument shares the memory it points at.", "spawn worker(&counter, 1000)"), way("Join every handle, and do not join one twice.", "thread.join(h)")] };
@@ -2183,6 +2204,23 @@ function renderProjects() {
     open.className = "primary";
     open.textContent = "Open";
     open.addEventListener("click", () => openProject(project.name));
+    const run = document.createElement("button");
+    run.type = "button";
+    run.className = "ghost";
+    run.textContent = "Run";
+    const strand = (project.files || []).find((file) => fileExt(file) === "strand") || "main.strand";
+    run.addEventListener("click", () => runProjectFile(project.name, strand));
+    const nest = document.createElement("div");
+    nest.className = "nest";
+    renderNodes(
+      nest,
+      project.tree,
+      0,
+      project.name,
+      (file) => openProject(project.name, file),
+      (file) => runProjectFile(project.name, file),
+      renderProjects
+    );
     const del = document.createElement("button");
     del.type = "button";
     del.className = "danger";
@@ -2192,17 +2230,15 @@ function renderProjects() {
       const data = await api("/api/projects/" + encodeURIComponent(project.name), { method: "DELETE" });
       if (!data.ok) { del.textContent = data.message || "Could not delete"; return; }
       if (state.project && state.project.name === project.name) {
-        state.project = null;
-        localStorage.removeItem("strand-nav-project");
-        document.getElementById("ide-app").hidden = true;
-        document.getElementById("ide-welcome").hidden = false;
+        clearWorkspace();
+        showClosedProject();
       }
       await refreshProjects();
       renderProjects();
       renderHomeLists();
     });
-    row.append(open, del);
-    card.append(info, row);
+    row.append(open, run, del);
+    card.append(info, nest, row);
     host.appendChild(card);
   }
 }
@@ -2281,37 +2317,165 @@ function renderAside() {
     : `<span class="dot bad"></span> No C compiler`;
 }
 
+function treeHas(nodes, path) {
+  for (const node of nodes || []) {
+    if (node.path === path) return true;
+    if (node.dir && treeHas(node.children, path)) return true;
+  }
+  return false;
+}
+
+function renderNodes(host, nodes, depth, prefix, onFile, onRun, refresh) {
+  for (const node of nodes || []) {
+    const row = document.createElement("div");
+    row.className = "node";
+    row.style.paddingLeft = (depth * 12) + "px";
+    const key = prefix + "/" + node.path;
+    if (node.dir) {
+      const button = document.createElement("button");
+      button.type = "button";
+      button.className = "folder";
+      const open = state.openFolders.has(key);
+      button.textContent = (open ? "▾ " : "▸ ") + node.name;
+      button.addEventListener("click", () => {
+        if (state.openFolders.has(key)) state.openFolders.delete(key);
+        else state.openFolders.add(key);
+        refresh();
+      });
+      row.appendChild(button);
+      host.appendChild(row);
+      if (open) renderNodes(host, node.children, depth + 1, prefix, onFile, onRun, refresh);
+    } else {
+      const button = document.createElement("button");
+      button.type = "button";
+      button.className = node.path === state.file ? "file on" : "file";
+      button.textContent = node.name;
+      button.addEventListener("click", () => onFile(node.path));
+      row.appendChild(button);
+      if (fileExt(node.name) === "strand") {
+        const run = document.createElement("button");
+        run.type = "button";
+        run.className = "runlet";
+        run.textContent = "Run";
+        run.addEventListener("click", (event) => {
+          event.stopPropagation();
+          onRun(node.path);
+        });
+        row.appendChild(run);
+      }
+      host.appendChild(row);
+    }
+  }
+}
+
+function clearWorkspace() {
+  workspaceGen += 1;
+  state.project = null;
+  state.file = "";
+  state.dirty = false;
+  state.problems = [];
+  state.breakLine = 0;
+  state.openFolders = new Set();
+  input.value = "";
+  resetNotebookSession();
+  localStorage.removeItem("strand-nav-project");
+  document.getElementById("file-tree").innerHTML = "";
+  document.getElementById("ide-project").textContent = "";
+  document.getElementById("ide-file").textContent = "";
+  document.getElementById("output").textContent = "";
+  document.getElementById("c-view").textContent = "";
+  document.getElementById("cuda-view").textContent = "";
+  document.getElementById("activity").textContent = "";
+  document.getElementById("notebook").innerHTML = "";
+  document.getElementById("tree-error").textContent = "";
+  const cont = document.getElementById("continue");
+  if (cont) cont.hidden = true;
+  showProblems([]);
+  paint();
+}
+
+function showClosedProject() {
+  document.getElementById("ide-app").hidden = true;
+  document.getElementById("ide-welcome").hidden = false;
+  renderWelcome();
+}
+
+async function closeProject() {
+  if (state.project && state.dirty) {
+    const saved = await save();
+    if (!saved) return;
+  }
+  clearWorkspace();
+  showClosedProject();
+  await show("ide");
+}
+
 function renderTree() {
   const host = document.getElementById("file-tree");
   host.innerHTML = "";
-  for (const file of state.project.files) {
-    const button = document.createElement("button");
-    button.type = "button";
-    button.className = file === state.file ? "file on" : "file";
-    button.textContent = file;
-    button.addEventListener("click", () => switchFile(file));
-    host.appendChild(button);
-  }
+  renderNodes(
+    host,
+    state.project.tree,
+    0,
+    state.project.name,
+    (file) => switchFile(file),
+    (file) => runProjectFile(state.project.name, file),
+    renderTree
+  );
   document.getElementById("ide-file").textContent = state.file;
   document.getElementById("ide-project").textContent = state.project.name;
 }
 
+async function runProjectFile(name, file) {
+  await openProject(name, file);
+  await run();
+}
+
 async function openProject(name, file) {
   const same = state.project && state.project.name === name;
-  if (state.dirty) await save();
+  if (state.dirty) {
+    const saved = await save();
+    if (!saved) return;
+  }
   if (same && !file) {
     document.getElementById("ide-welcome").hidden = true;
     document.getElementById("ide-app").hidden = false;
     await show("ide");
     return;
   }
+  workspaceGen += 1;
+  const gen = workspaceGen;
+  if (!same) {
+    document.getElementById("file-tree").innerHTML = "";
+    document.getElementById("ide-file").textContent = "";
+    document.getElementById("output").textContent = "";
+    document.getElementById("c-view").textContent = "";
+    document.getElementById("cuda-view").textContent = "";
+    input.value = "";
+    state.problems = [];
+    resetNotebookSession();
+    paint();
+  }
   const data = await api("/api/projects/" + encodeURIComponent(name));
-  if (!data.ok) { document.getElementById("create-error").textContent = data.message || "Could not open the project"; return; }
+  if (gen !== workspaceGen) return;
+  if (!data.ok) {
+    document.getElementById("create-error").textContent = data.message || "Could not open the project";
+    if (state.project) {
+      renderTree();
+      const again = await api(`/api/projects/${encodeURIComponent(state.project.name)}/files/${encodeURIComponent(state.file)}`);
+      if (again.ok) input.value = again.source || "";
+      paint();
+    }
+    return;
+  }
   state.project = data;
+  state.openFolders = new Set();
+  for (const node of data.tree || []) if (node.dir) state.openFolders.add(data.name + "/" + node.path);
   const preferred = data.files.includes("main.strand") ? "main.strand" : (data.files[0] || "main.strand");
-  state.file = file && data.files.includes(file) ? file : preferred;
+  state.file = file && (data.files.includes(file) || treeHas(data.tree, file)) ? file : preferred;
   localStorage.setItem("strand-nav-project", name);
   const fileData = await api(`/api/projects/${encodeURIComponent(name)}/files/${encodeURIComponent(state.file)}`);
+  if (gen !== workspaceGen) return;
   input.value = fileData.source || "";
   state.dirty = false;
   state.problems = [];
@@ -2330,21 +2494,28 @@ async function openProject(name, file) {
 }
 
 async function save() {
-  if (!state.project) return;
+  if (!state.project) return false;
   const data = await api(`/api/projects/${encodeURIComponent(state.project.name)}/files/${encodeURIComponent(state.file)}`, {
     method: "PUT",
     headers: { "Content-Type": "text/plain; charset=utf-8" },
     body: input.value
   });
-  if (!data.ok) { document.getElementById("tree-error").textContent = data.message || "Could not save"; return; }
+  if (!data.ok) { document.getElementById("tree-error").textContent = data.message || "Could not save"; return false; }
   state.dirty = false;
   paint();
+  return true;
 }
 
 async function switchFile(file) {
   if (!state.project || file === state.file) return;
-  if (state.dirty) await save();
-  const data = await api(`/api/projects/${encodeURIComponent(state.project.name)}/files/${encodeURIComponent(file)}`);
+  if (state.dirty) {
+    const saved = await save();
+    if (!saved) return;
+  }
+  const gen = workspaceGen;
+  const projectName = state.project.name;
+  const data = await api(`/api/projects/${encodeURIComponent(projectName)}/files/${encodeURIComponent(file)}`);
+  if (gen !== workspaceGen || !state.project || state.project.name !== projectName) return;
   if (!data.ok) { document.getElementById("tree-error").textContent = data.message || "Could not open the file"; return; }
   state.file = file;
   input.value = data.source || "";
@@ -2357,12 +2528,28 @@ async function switchFile(file) {
   showEditorMode();
 }
 
-function notebookFile() {
-  return state.file && state.file.endsWith(".snb");
+function fileExt(name) {
+  const base = String(name || "").split(/[/\\]/).pop();
+  const dot = base.lastIndexOf(".");
+  return dot < 0 ? "" : base.slice(dot + 1).toLowerCase();
 }
 
+function strandFile() {
+  return fileExt(state.file) === "strand";
+}
+
+function notebookFile() {
+  return fileExt(state.file) === "snb";
+}
+
+const SOURCE_EXT = new Set("py pyw pyi ipynb nb js mjs cjs ts tsx jsx c h hh cpp cc cxx hpp rs java go rb php pl lua r jl sh bash ps1 bat cmd zig sql".split(" "));
+
 function sourceFile() {
-  return state.file && !state.file.endsWith(".strand") && !notebookFile();
+  return SOURCE_EXT.has(fileExt(state.file));
+}
+
+function viewFile() {
+  return !!state.file && !strandFile() && !notebookFile() && !sourceFile();
 }
 
 function notebookMarker(line) {
@@ -2514,9 +2701,11 @@ async function runNotebook(through) {
     : [through];
   targets.forEach(index => cellMark(index, "spin"));
   setBusy(true);
+  const gen = workspaceGen;
+  const projectName = state.project.name;
   let data;
   try {
-    data = await api(`/api/projects/${encodeURIComponent(state.project.name)}/run`, {
+    data = await api(`/api/projects/${encodeURIComponent(projectName)}/run`, {
       method: "POST",
       headers: { "Content-Type": "application/json" },
       body: JSON.stringify({ file: state.file, source: input.value, cell: through == null ? "all" : String(through), ran })
@@ -2524,6 +2713,7 @@ async function runNotebook(through) {
   } finally {
     setBusy(false);
   }
+  if (gen !== workspaceGen || !state.project || state.project.name !== projectName) return;
   if (data && data.ok && !data.timed_out) {
     for (const cell of data.cells || []) {
       if (!cell.error) cellMark(Number(cell.index), "done");
@@ -2567,6 +2757,12 @@ async function runNotebook(through) {
 }
 
 async function check() {
+  if (viewFile()) {
+    showProblems([]);
+    showOutput("This file is shown as text. Run a .strand program.");
+    document.getElementById("activity").textContent = state.file;
+    return;
+  }
   if (notebookFile()) {
     const cells = parseNotebook(input.value);
     const program = cells.filter(cell => !cell.md).map(cell => cell.text).filter(Boolean).join("\n");
@@ -2601,6 +2797,11 @@ async function check() {
 
 async function build(link, show) {
   if (!state.project) return { ok: false, message: "Open a project first." };
+  if (viewFile()) {
+    showOutput("This file is shown as text. Run a .strand program.");
+    document.getElementById("activity").textContent = state.file;
+    return { ok: false };
+  }
   if (notebookFile()) {
     showOutput("Run executes this notebook.");
     document.getElementById("activity").textContent = state.file;
@@ -2612,12 +2813,15 @@ async function build(link, show) {
     return { ok: false };
   }
   setBusy(true, link ? "Building" : "Emitting");
-  const data = await api(`/api/projects/${encodeURIComponent(state.project.name)}/build`, {
+  const gen = workspaceGen;
+  const projectName = state.project.name;
+  const data = await api(`/api/projects/${encodeURIComponent(projectName)}/build`, {
     method: "POST",
     headers: { "Content-Type": "application/json" },
     body: JSON.stringify({ file: state.file, link, show: !!show, source: input.value, break: state.breakLine || 0 })
   });
   setBusy(false);
+  if (gen !== workspaceGen || !state.project || state.project.name !== projectName) return data;
   state.dirty = false;
   document.getElementById("c-view").textContent = data.c || "";
   document.getElementById("cuda-view").textContent = data.cuda || (data.ok ? "This program has no gpu function." : "");
@@ -2637,6 +2841,11 @@ async function build(link, show) {
 }
 
 async function run() {
+  if (viewFile()) {
+    showOutput("This file is shown as text. Run a .strand program.");
+    document.getElementById("activity").textContent = state.file;
+    return;
+  }
   if (notebookFile()) {
     await runNotebook(null);
     return;
@@ -2644,12 +2853,15 @@ async function run() {
   if (sourceFile()) {
     if (!state.project) return;
     setBusy(true);
-    const data = await api(`/api/projects/${encodeURIComponent(state.project.name)}/run`, {
+    const gen = workspaceGen;
+    const projectName = state.project.name;
+    const data = await api(`/api/projects/${encodeURIComponent(projectName)}/run`, {
       method: "POST",
       headers: { "Content-Type": "application/json" },
       body: JSON.stringify({ file: state.file, source: input.value })
     });
     setBusy(false);
+    if (gen !== workspaceGen || !state.project || state.project.name !== projectName) return;
     state.dirty = false;
     let text = "";
     if (data.timed_out) text += "Stopped after 20 seconds.\n";
@@ -2663,18 +2875,22 @@ async function run() {
     showRunStats({ run: Number(data.ms), cpuUs: Number(data.cpu_us), lifeUs: Number(data.life_us), cores: Number(data.cpu_cores || data.cores), cpuCores: Number(data.cpu_cores || data.cores), gpuCores: Number(data.gpu_cores) || 0, gpuUs: Number(data.gpu_us) || 0, code: data.code, timedOut: !!data.timed_out, times: data.times || "" });
     return;
   }
+  const gen = workspaceGen;
+  const projectName = state.project && state.project.name;
   const built = await build(true, true);
+  if (gen !== workspaceGen || !state.project || state.project.name !== projectName) return;
   if (!built || !built.ok) {
     if (built && Number.isFinite(Number(built.ms))) showRunStats({ build: Number(built.ms), code: null });
     return;
   }
   setBusy(true);
-  const data = await api(`/api/projects/${encodeURIComponent(state.project.name)}/run`, {
+  const data = await api(`/api/projects/${encodeURIComponent(projectName)}/run`, {
     method: "POST",
     headers: { "Content-Type": "application/json" },
     body: JSON.stringify({ file: state.file, break: state.breakLine || 0 })
   });
   setBusy(false);
+  if (gen !== workspaceGen || !state.project || state.project.name !== projectName) return;
   presentRun(built, data);
 }
 
@@ -2702,8 +2918,11 @@ function presentRun(built, data) {
 async function resume() {
   if (!state.project) return;
   setBusy(true, "Continuing");
-  const data = await api(`/api/projects/${encodeURIComponent(state.project.name)}/continue`, { method: "POST" });
+  const gen = workspaceGen;
+  const projectName = state.project.name;
+  const data = await api(`/api/projects/${encodeURIComponent(projectName)}/continue`, { method: "POST" });
   setBusy(false);
+  if (gen !== workspaceGen || !state.project || state.project.name !== projectName) return;
   presentRun(null, data);
 }
 
@@ -2863,6 +3082,7 @@ document.getElementById("create-form").addEventListener("submit", async (event) 
 document.getElementById("check").addEventListener("click", check);
 document.getElementById("emit").addEventListener("click", () => build(false));
 document.getElementById("build").addEventListener("click", () => build(true));
+document.getElementById("close-project").addEventListener("click", closeProject);
 document.getElementById("run").addEventListener("click", run);
 document.getElementById("restart").addEventListener("click", restartNotebook);
 
@@ -2923,9 +3143,7 @@ document.getElementById("new-file-form").addEventListener("submit", async (event
   if (!data.ok) { document.getElementById("tree-error").textContent = data.message || "Could not add the file"; return; }
   document.getElementById("new-file-name").value = "";
   document.getElementById("tree-error").textContent = "";
-  if (!state.project.files.includes(name)) state.project.files.push(name);
-  state.project.files.sort((a, b) => (a.endsWith(".strand") ? 0 : 1) - (b.endsWith(".strand") ? 0 : 1) || a.localeCompare(b));
-  await switchFile(name);
+  await openProject(state.project.name, name);
 });
 document.getElementById("remove-file").addEventListener("click", async () => {
   if (!state.project) return;

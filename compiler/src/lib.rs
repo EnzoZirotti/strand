@@ -3,6 +3,7 @@ mod codegen;
 mod error;
 mod ir;
 mod lexer;
+mod math;
 mod parser;
 
 pub mod ast;

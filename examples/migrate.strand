@@ -1,0 +1,68 @@
+gpu fn kirchhoff(trace: *f32, image: *f32, n: int, ntrace: int, tlen: int):
+  if gid < n {
+    ix = gid % 256
+    iz = gid / 256
+    sum: f32 = 0.0
+    for j in range(ntrace) {
+      dx = ix - j
+      dist: f32 = sqrt((dx * dx + iz * iz) as f32)
+      t = dist as int
+      if t < tlen {
+        sum = sum + trace[j * tlen + t]
+      }
+    }
+    image[gid] = sum
+  }
+
+gpu fn cone(proj: *f32, slab: *f32, n: int, ray: int):
+  if gid < n {
+    sum: f32 = 0.0
+    for k in range(ray) {
+      sum = sum + proj[gid * ray + k]
+    }
+    slab[gid] = sum
+  }
+
+width = 256
+n = width * width
+ntrace = 128
+tlen = 64
+trace = data.f32(ntrace * tlen)
+image = data.f32(n)
+parallel for i in range(ntrace * tlen) {
+  trace[i] = 1.0
+}
+kirchhoff(trace, image, n, ntrace, tlen)
+isum: f32 = 0.0
+parallel for i in range(n) reduce isum {
+  isum += image[i]
+}
+ray = 64
+voxels = 4096
+proj = data.f32(voxels * ray)
+slab = data.f32(voxels)
+parallel for i in range(voxels * ray) {
+  proj[i] = 1.0
+}
+cone(proj, slab, voxels, ray)
+csum: f32 = 0.0
+parallel for i in range(voxels) reduce csum {
+  csum += slab[i]
+}
+header = 'i,amp\n'
+fd = file.open('migrate.csv', 'w')
+file.write(fd, header, header.len())
+for i in range(8) {
+  line = format('{},{}\n', i, image[i])
+  file.write(fd, line, line.len())
+}
+file.close(fd)
+sheet = open_file('migrate.csv')
+svg = sheet.chart('line', 'i', 'amp')
+write_text('migrate.html', format('<h1>Migration</h1>\n{}', svg))
+print(isum)
+print(csum)
+data.free(trace)
+data.free(image)
+data.free(proj)
+data.free(slab)

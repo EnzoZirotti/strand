@@ -1,0 +1,9 @@
+USGS earthquake catalog, magnitude 2.5 and above, monthly feed.
+Saved 2026-12-04 from
+https://earthquake.usgs.gov/earthquakes/feed/v1.0/summary/2.5_month.csv
+USGS data are public.
+Origin latitude 30.026841, longitude -21.753362.
+x_km = (longitude - origin) * 111.32 * cos(origin latitude).
+y_km = (latitude - origin) * 110.574.
+z_km is the USGS depth in kilometers.
+The Strand program measures each pair with sqrt and keeps a pair inside 25 km.
