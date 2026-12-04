@@ -184,6 +184,7 @@ Every file in [examples/](examples/) compiles. These are the ones to read first:
 | [ships.strand](examples/ships.strand) | Neighbor screen of 2048 NOAA AIS positions, using hypot. |
 | [stars.strand](examples/stars.strand) | Neighbor screen of 2048 HYG stars, using acos. |
 | [quakes.strand](examples/quakes.strand) | Neighbor screen of a USGS earthquake month, using sqrt. |
+| [live.strand](examples/live.strand) | Live USGS week feed. Latitude is converted with cos. |
 | [math.strand](examples/math.strand) | sin, cos, sqrt, and the other numeric calls. |
 | [notes.snb](examples/notes.snb) | A notebook. |
 

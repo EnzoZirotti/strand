@@ -1212,6 +1212,29 @@ fn real_quakes() {
 }
 
 #[test]
+fn live_quakes_from_file() {
+    if cc().is_none() {
+        eprintln!("skipping run tests: clang is not installed");
+        return;
+    }
+    let temp = std::env::temp_dir().join(format!("strand-live-{}", std::process::id()));
+    let _ = fs::remove_dir_all(&temp);
+    fs::create_dir_all(&temp).unwrap();
+    fs::copy(root().join("test files").join("usgs_week.csv"), temp.join("usgs_week.csv")).unwrap();
+    let exe = temp.join("live.exe");
+    compile(&root().join("examples").join("live.strand"), &exe);
+    let output = std::process::Command::new(&exe)
+        .current_dir(&temp)
+        .env("STRAND_FEED", "usgs_week.csv")
+        .output()
+        .expect("run live");
+    assert!(output.status.success(), "{}", String::from_utf8_lossy(&output.stderr));
+    let stdout = String::from_utf8_lossy(&output.stdout).replace("\r\n", "\n").replace('\r', "");
+    assert_eq!(stdout, "674\n11650\n400\n143\naka2026xrumva\nsaved\n");
+    let _ = fs::remove_dir_all(&temp);
+}
+
+#[test]
 fn real_sequences() {
     if cc().is_none() {
         eprintln!("skipping run tests: clang is not installed");

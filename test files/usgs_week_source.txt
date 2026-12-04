@@ -1,0 +1,6 @@
+USGS earthquake catalog, magnitude 2.5 and above, past 7 days.
+Saved 2026-12-04 from
+https://earthquake.usgs.gov/earthquakes/feed/v1.0/summary/2.5_week.csv
+USGS data are public. This file is the offline copy.
+examples/live.strand fetches that same address. If the request fails, it reads this file.
+The program converts latitude and longitude with cos, then measures pairs with sqrt inside 25 km.

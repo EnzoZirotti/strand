@@ -379,6 +379,10 @@ Four programs read a saved public file and run the same kind of loop. Python can
 
 The files live in `test files/`. A project run looks for the same file name beside the program. Each one finishes inside the 20 second stop.
 
+### A live feed
+
+`http_get(url)` returns the body of a public address. `table.parse(text, 'csv')` turns that body into a table. `examples/live.strand` fetches the USGS week feed of magnitude 2.5 and above, converts latitude and longitude with `cos`, and counts events inside 25 km with `sqrt`. Python can fetch that address and run the same screen. The feed changes, so a later run can print a different count. If the request fails, the program reads `usgs_week.csv`, the copy saved on 2026-12-04. Set `STRAND_FEED` to a csv path to use a file instead of the network. The project is `live`.
+
 ## Models
 
 These calls fit a column, score that fit, and draw it. A column argument is a name or a number. `examples/model.strand` fits a straight line and draws it.

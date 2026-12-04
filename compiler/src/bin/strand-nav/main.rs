@@ -299,6 +299,7 @@ fn blurb(name: &str) -> &'static str {
         "ships.strand" => "Neighbor screen of 2048 NOAA AIS positions, using hypot.",
         "stars.strand" => "Neighbor screen of 2048 HYG stars, using acos.",
         "quakes.strand" => "Neighbor screen of a USGS earthquake month, using sqrt.",
+        "live.strand" => "Live USGS week feed. Latitude is converted with cos.",
         "math.strand" => "sin, cos, sqrt, and the other numeric calls.",
         _ => "Example program.",
     }
