@@ -185,6 +185,10 @@ Every file in [examples/](examples/) compiles. These are the ones to read first:
 | [stars.strand](examples/stars.strand) | Neighbor screen of 2048 HYG stars, using acos. |
 | [quakes.strand](examples/quakes.strand) | Neighbor screen of a USGS earthquake month, using sqrt. |
 | [live.strand](examples/live.strand) | Live USGS week feed. Latitude is converted with cos. |
+| [json_api.strand](examples/json_api.strand) | Two USGS JSON calls. One field each, through json_get. |
+| [post_api.strand](examples/post_api.strand) | POST JSON and an Authorization header. The echo returns the name. |
+| [tcp.strand](examples/tcp.strand) | A socket to example.com port 80. Prints the status line. |
+| [serve.strand](examples/serve.strand) | Answers one local request as CSV, or JSON when the request says json. |
 | [math.strand](examples/math.strand) | sin, cos, sqrt, and the other numeric calls. |
 | [notes.snb](examples/notes.snb) | A notebook. |
 

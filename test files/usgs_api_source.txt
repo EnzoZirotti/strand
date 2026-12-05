@@ -1,0 +1,4 @@
+USGS FDSN event API, read 2026-12-04.
+count.json is the M2.5+ count for 2026-12-01, a closed day, so the count stays 75.
+event.json is event us6000ufka, 7 km ESE of Mazo Cruz, Peru.
+json_api.strand calls the same two addresses. STRAND_JSON set to any value reads these files instead.

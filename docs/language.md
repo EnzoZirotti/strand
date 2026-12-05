@@ -383,6 +383,10 @@ The files live in `test files/`. A project run looks for the same file name besi
 
 `http_get(url)` returns the body of a public address. `table.parse(text, 'csv')` turns that body into a table. `examples/live.strand` fetches the USGS week feed of magnitude 2.5 and above, converts latitude and longitude with `cos`, and counts events inside 25 km with `sqrt`. Python can fetch that address and run the same screen. The feed changes, so a later run can print a different count. If the request fails, the program reads `usgs_week.csv`, the copy saved on 2026-12-04. Set `STRAND_FEED` to a csv path to use a file instead of the network. The project is `live`.
 
+### APIs and sockets
+
+Python can make these same calls. `examples/json_api.strand` reads two USGS addresses and pulls fields with `json_get`. The count is magnitude 2.5 and above on 2026-12-01, which stays 75, and the place is event `us6000ufka`. `examples/post_api.strand` POSTs JSON and an `Authorization` header to `https://httpbin.org/post`, which echoes them. `examples/tcp.strand` opens a socket to `example.com` port 80 and prints the status line. `examples/serve.strand` answers one request on `127.0.0.1:8080` as CSV, or as JSON when the request text contains `json`. Run waits for that request. The projects are `json-api`, `post-api`, `tcp`, and `serve`. Set `STRAND_JSON` or `STRAND_POST` to any value to read the saved file instead of the network.
+
 ## Models
 
 These calls fit a column, score that fit, and draw it. A column argument is a name or a number. `examples/model.strand` fits a straight line and draws it.

@@ -1,0 +1,101 @@
+// End-to-end Sales Analytics application in Strand.
+// Loads CSVs, cleans missing values, computes KPIs, fits ad-spend regression,
+// renders SVG charts, and writes CSV, SVG, and HTML reports.
+
+raw = open_file('sales.csv')
+regions = open_file('regions.csv')
+
+// Normalize text columns and remove records with missing unit counts
+raw.trim_col('region')
+raw.lower_col('region')
+raw.trim_col('category')
+raw.lower_col('category')
+sales = raw.drop_na('units')
+
+// Compute revenue, return loss, net revenue, day index, moving average, and rank
+sales.calc('units', '*', 'unit_price', 'revenue')
+sales.calc('returns', '*', 'unit_price', 'return_loss')
+sales.calc('revenue', '-', 'return_loss', 'net_revenue')
+sales.round_col('revenue', 2)
+sales.round_col('net_revenue', 2)
+sales.date_col('sale_date', 'day_num')
+sales.rolling_mean('net_revenue', 4, 'ma4_net')
+sales.rank('net_revenue', 'rev_rank')
+
+// Regional and category aggregations + target comparison
+by_region = sales.query('region, sum(net_revenue) by region')
+by_region.rename('sum', 'actual_net')
+regional = by_region.left_join(regions, 'region')
+regional.calc('actual_net', '-', 'target_revenue', 'vs_target')
+regional.round_col('vs_target', 2)
+
+by_category = sales.group_sum('category', 'net_revenue')
+cat_counts = sales.group_count('category')
+piv = sales.pivot('region', 'category', 'net_revenue')
+
+// Statistical summaries and ad-spend regression model
+desc = sales.describe('net_revenue')
+r_ad_rev = sales.corr('ad_spend', 'revenue')
+fit_tbl = sales.linreg('ad_spend', 'revenue')
+sales.predict('ad_spend', 'revenue', 'pred_revenue')
+err_tbl = sales.errors('revenue', 'pred_revenue')
+
+// Generate native SVG visualizations
+region_svg = by_region.chart('bins', 0, 1)
+fit_svg = sales.chart('fit', 'ad_spend', 'revenue')
+hist_svg = sales.chart('hist', 'net_revenue')
+
+// Export structured artifacts
+w1 = write_csv('report_clean.csv', sales)
+w2 = write_csv('report_by_region.csv', regional)
+w3 = write_text('revenue_by_region.svg', region_svg)
+w4 = write_text('ad_spend_fit.svg', fit_svg)
+w5 = write_text('net_revenue_hist.svg', hist_svg)
+
+// Assemble a self-contained HTML report with KPIs and embedded SVGs
+total_rev = sales.sum('revenue')
+total_net = sales.sum('net_revenue')
+avg_order = sales.mean('net_revenue')
+r2 = fit_tbl.num(4, 1)
+rmse = err_tbl.num(3, 1)
+region_csv = regional.csv()
+
+html = format('<!doctype html><html><head><meta charset="utf-8"><title>Strand Sales Analytics</title><style>body{{font-family:Segoe UI,sans-serif;max-width:960px;margin:24px auto;color:#172a20;background:#f8fbf9}}h1,h2{{color:#1f6d42}}.kpis{{display:grid;grid-template-columns:repeat(4,1fr);gap:12px;margin:16px 0}}.card{{background:#fff;border:1px solid #d7e4dc;border-radius:8px;padding:12px}}pre{{background:#fff;border:1px solid #d7e4dc;padding:12px;overflow:auto}}</style></head><body><h1>Sales Analytics Report</h1><div class="kpis"><div class="card"><strong>Gross Revenue</strong><div>{}</div></div><div class="card"><strong>Net Revenue</strong><div>{}</div></div><div class="card"><strong>Mean Net Order</strong><div>{}</div></div><div class="card"><strong>Ad Spend R2</strong><div>{}</div></div></div><h2>Net Revenue by Region</h2>{}<h2>Ad Spend vs Revenue Fit (RMSE {})</h2>{}<h2>Regional Summary CSV</h2><pre>{}</pre></body></html>', total_rev, total_net, avg_order, r2, region_svg, rmse, fit_svg, region_csv)
+w6 = write_text('sales_report.html', html)
+
+// Print key metrics for console and automated checks
+print('VALID_RECORDS')
+print(sales.rows() - 1)
+print('GROSS_REVENUE')
+print(total_rev)
+print('NET_REVENUE')
+print(total_net)
+print('AD_REV_CORR_PCT')
+print((r_ad_rev * 100.0) as int)
+print('FIT_R2_PCT')
+print((r2 * 100.0) as int)
+print('REGIONAL_SUMMARY')
+print(regional)
+print('CATEGORY_SUMMARY')
+print(by_category)
+print('PIVOT')
+print(piv)
+print('FILES_WRITTEN')
+print(w1 > 0 and w2 > 0 and w3 > 0 and w4 > 0 and w5 > 0 and w6 > 0)
+
+data.free(html)
+data.free(region_csv)
+data.free(hist_svg)
+data.free(fit_svg)
+data.free(region_svg)
+err_tbl.free()
+fit_tbl.free()
+desc.free()
+piv.free()
+cat_counts.free()
+by_category.free()
+regional.free()
+by_region.free()
+sales.free()
+regions.free()
+raw.free()

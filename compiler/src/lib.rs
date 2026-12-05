@@ -359,6 +359,39 @@ fn windows_sdk() -> Option<(String, String)> {
     Some((include, lib))
 }
 
+fn windows_sdk_bin() -> Option<PathBuf> {
+    let root = PathBuf::from(r"C:\Program Files (x86)\Windows Kits\10\bin");
+    let mut versions = Vec::new();
+    for entry in std::fs::read_dir(&root).ok()?.flatten() {
+        let name = entry.file_name().to_string_lossy().to_string();
+        if name.starts_with("10.") {
+            versions.push(name);
+        }
+    }
+    versions.sort();
+    let bin = root.join(versions.pop()?).join("x64");
+    bin.is_dir().then_some(bin)
+}
+
+/// A short PATH for nvcc. The inherited PATH can be long enough that nvcc's
+/// host-compiler search drops cl.exe and reports it as missing.
+fn nvcc_path(cl_dir: &Path) -> String {
+    let mut dirs = vec![cl_dir.to_path_buf()];
+    if let Some(cuda) = cuda_runtime_dir() {
+        let x64 = cuda.join("x64");
+        dirs.push(cuda);
+        if x64.is_dir() {
+            dirs.push(x64);
+        }
+    }
+    if let Some(sdk) = windows_sdk_bin() {
+        dirs.push(sdk);
+    }
+    dirs.push(PathBuf::from(r"C:\Windows\System32"));
+    dirs.push(PathBuf::from(r"C:\Windows"));
+    dirs.iter().map(|dir| dir.display().to_string()).collect::<Vec<_>>().join(";")
+}
+
 fn extend_env(vars: &mut Vec<(String, String)>, key: &str, extra: &str, marker: &str) {
     if let Some((_, value)) = vars.iter_mut().find(|(name, _)| name.eq_ignore_ascii_case(key)) {
         if value.to_ascii_lowercase().contains(&marker.to_ascii_lowercase()) {
@@ -540,9 +573,10 @@ pub fn drive(opts: &Options) -> std::result::Result<(), String> {
                         cmd.env(key, value);
                     }
                 }
-                if let Ok(path) = std::env::var("PATH") {
-                    cmd.env("PATH", format!("{};{path}", msvc.cl_dir.display()));
-                }
+                // nvcc looks up cl.exe through a fixed buffer. A long inherited PATH
+                // makes that lookup fail even when cl.exe is on it, so the GPU link
+                // gets only the compiler, CUDA, and the Windows SDK.
+                cmd.env("PATH", nvcc_path(&msvc.cl_dir));
                 cmd.arg("-O3")
                     .arg("-DSTRAND_CUDA")
                     .arg("-D_CRT_SECURE_NO_WARNINGS")

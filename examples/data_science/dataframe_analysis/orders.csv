@@ -1,0 +1,13 @@
+order_id,order_date,customer_id,region,category,qty,unit_price,discount
+1001,2026-01-05,C01, North ,Hardware,4,120.0,0.05
+1002,2026-01-06,C02,south,Software,10,45.0,0.00
+1003,2026-01-07,C01,NORTH,Services,2,250.0,0.10
+1004,2026-01-08,C03,East,Hardware,,115.0,0.00
+1005,2026-01-09,C04,west,Software,6,48.0,0.05
+1006,2026-01-10,C02,SOUTH,Hardware,3,130.0,0.00
+1007,2026-01-11,C05,east,Services,5,220.0,0.15
+1008,2026-01-12,C01,North,Software,12,42.0,0.05
+1009,2026-01-13,C06,WEST,Hardware,1,950.0,0.00
+1010,2026-01-14,C03,East,Software,8,50.0,0.10
+1011,2026-01-15,C04,West,Services,4,210.0,0.00
+1012,2026-01-16,C02,South,Hardware,5,125.0,0.05

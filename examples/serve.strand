@@ -1,0 +1,5 @@
+// Answers one request, then returns. Open http://127.0.0.1:8080/ while this runs.
+// A request whose text contains json, such as http://127.0.0.1:8080/json, is answered as JSON.
+sheet = table.parse('name,n\nada,2\nbea,5\n', 'csv')
+ok = serve(8080, sheet)
+print(ok)

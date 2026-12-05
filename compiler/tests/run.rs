@@ -1235,6 +1235,42 @@ fn live_quakes_from_file() {
 }
 
 #[test]
+fn net_examples_from_file() {
+    if cc().is_none() {
+        eprintln!("skipping run tests: clang is not installed");
+        return;
+    }
+    let temp = std::env::temp_dir().join(format!("strand-net-{}", std::process::id()));
+    let _ = fs::remove_dir_all(&temp);
+    fs::create_dir_all(&temp).unwrap();
+    let files = root().join("test files");
+    fs::copy(files.join("count.json"), temp.join("count.json")).unwrap();
+    fs::copy(files.join("event.json"), temp.join("event.json")).unwrap();
+    fs::copy(files.join("echo.json"), temp.join("echo.json")).unwrap();
+    let json_exe = temp.join("json_api.exe");
+    compile(&root().join("examples").join("json_api.strand"), &json_exe);
+    let json_out = std::process::Command::new(&json_exe)
+        .current_dir(&temp)
+        .env("STRAND_JSON", "saved")
+        .output()
+        .expect("run json api");
+    assert!(json_out.status.success(), "{}", String::from_utf8_lossy(&json_out.stderr));
+    let json_stdout = String::from_utf8_lossy(&json_out.stdout).replace("\r\n", "\n").replace('\r', "");
+    assert_eq!(json_stdout, "75\n7 km ESE of Mazo Cruz, Peru\nus6000ufka\nsaved\n");
+    let post_exe = temp.join("post_api.exe");
+    compile(&root().join("examples").join("post_api.strand"), &post_exe);
+    let post_out = std::process::Command::new(&post_exe)
+        .current_dir(&temp)
+        .env("STRAND_POST", "saved")
+        .output()
+        .expect("run post api");
+    assert!(post_out.status.success(), "{}", String::from_utf8_lossy(&post_out.stderr));
+    let post_stdout = String::from_utf8_lossy(&post_out.stdout).replace("\r\n", "\n").replace('\r', "");
+    assert_eq!(post_stdout, "ada\n2\nBearer demo\nsaved\n");
+    let _ = fs::remove_dir_all(&temp);
+}
+
+#[test]
 fn real_sequences() {
     if cc().is_none() {
         eprintln!("skipping run tests: clang is not installed");
@@ -1244,4 +1280,63 @@ fn real_sequences() {
     assert_eq!(stdout, "48\n1128\n400\n0\n1\nG\n");
     assert!(temp.join("sequences.csv").is_file());
     let _ = fs::remove_dir_all(&temp);
+}
+
+#[test]
+fn data_science_examples() {
+    if cc().is_none() {
+        eprintln!("skipping run tests: clang is not installed");
+        return;
+    }
+    let pid = std::process::id();
+    let ds = root().join("examples").join("data_science");
+
+    // 1. dataframe_analysis
+    let df_temp = std::env::temp_dir().join(format!("strand-ds-df-{pid}"));
+    let _ = fs::remove_dir_all(&df_temp);
+    fs::create_dir_all(&df_temp).unwrap();
+    let df_src = ds.join("dataframe_analysis");
+    fs::copy(df_src.join("orders.csv"), df_temp.join("orders.csv")).unwrap();
+    fs::copy(df_src.join("customers.csv"), df_temp.join("customers.csv")).unwrap();
+    let df_exe = df_temp.join("dataframe_analysis.exe");
+    compile(&df_src.join("main.strand"), &df_exe);
+    let df_out = run(&df_exe, &df_temp);
+    assert!(df_out.contains("RAW_ROWS\n12\n"), "{df_out}");
+    assert!(df_out.contains("CLEAN_ROWS\n11\n"), "{df_out}");
+    assert!(df_out.contains("UNMATCHED_ROWS\n1\n"), "{df_out}");
+    assert!(df_out.contains("HIGH_VALUE_ROWS\n8\n"), "{df_out}");
+    assert!(df_out.contains("EXPORT_OK\ntrue\n"), "{df_out}");
+    assert!(df_temp.join("orders_clean.csv").is_file());
+    assert!(df_temp.join("orders_clean.scol").is_file());
+    let _ = fs::remove_dir_all(&df_temp);
+
+    // 2. sales_analytics
+    let sales_temp = std::env::temp_dir().join(format!("strand-ds-sales-{pid}"));
+    let _ = fs::remove_dir_all(&sales_temp);
+    fs::create_dir_all(&sales_temp).unwrap();
+    let sales_src = ds.join("sales_analytics");
+    fs::copy(sales_src.join("sales.csv"), sales_temp.join("sales.csv")).unwrap();
+    fs::copy(sales_src.join("regions.csv"), sales_temp.join("regions.csv")).unwrap();
+    let sales_exe = sales_temp.join("sales_analytics.exe");
+    compile(&sales_src.join("main.strand"), &sales_exe);
+    let sales_out = run(&sales_exe, &sales_temp);
+    assert!(sales_out.contains("VALID_RECORDS\n23\n"), "{sales_out}");
+    assert!(sales_out.contains("GROSS_REVENUE\n42919\n"), "{sales_out}");
+    assert!(sales_out.contains("NET_REVENUE\n41046\n"), "{sales_out}");
+    assert!(sales_out.contains("AD_REV_CORR_PCT\n99\n"), "{sales_out}");
+    assert!(sales_out.contains("FIT_R2_PCT\n98\n"), "{sales_out}");
+    assert!(sales_out.contains("FILES_WRITTEN\ntrue\n"), "{sales_out}");
+    for artifact in [
+        "report_clean.csv",
+        "report_by_region.csv",
+        "revenue_by_region.svg",
+        "ad_spend_fit.svg",
+        "net_revenue_hist.svg",
+        "sales_report.html",
+    ] {
+        assert!(sales_temp.join(artifact).is_file(), "missing {artifact}");
+    }
+    let html = fs::read_to_string(sales_temp.join("sales_report.html")).unwrap();
+    assert!(html.contains("<svg ") && html.contains("41046") && html.contains("Elena"), "{html}");
+    let _ = fs::remove_dir_all(&sales_temp);
 }

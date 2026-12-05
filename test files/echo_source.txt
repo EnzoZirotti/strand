@@ -1,0 +1,3 @@
+Saved echo of a POST to https://httpbin.org/post on 2026-12-04.
+The request body is {"name":"ada","n":2} and the header is Authorization: Bearer demo.
+post_api.strand sends that call. STRAND_POST set to any value reads echo.json instead.
