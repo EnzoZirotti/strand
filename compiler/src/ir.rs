@@ -16,6 +16,12 @@ pub enum Ty {
     Db,
     WebApp,
     WebCtx,
+    WsConn,
+    WebTask,
+    Chart,
+    Dash,
+    Array,
+    Model,
     Ptr(Box<Ty>),
     Struct(String),
     Enum(String),
@@ -39,7 +45,7 @@ impl Ty {
     }
 
     pub fn is_handle(&self) -> bool {
-        matches!(self, Ty::Table | Ty::List | Ty::Map | Ty::Db | Ty::WebApp | Ty::WebCtx)
+        matches!(self, Ty::Table | Ty::List | Ty::Map | Ty::Db | Ty::WebApp | Ty::WebCtx | Ty::WsConn | Ty::WebTask | Ty::Chart | Ty::Dash | Ty::Array | Ty::Model)
     }
 
     pub fn display(&self) -> String {
@@ -57,6 +63,12 @@ impl Ty {
             Ty::Db => "db".into(),
             Ty::WebApp => "app".into(),
             Ty::WebCtx => "web".into(),
+            Ty::WsConn => "ws".into(),
+            Ty::WebTask => "task".into(),
+            Ty::Chart => "chart".into(),
+            Ty::Dash => "dash".into(),
+            Ty::Array => "ndarray".into(),
+            Ty::Model => "model".into(),
             Ty::Struct(name) | Ty::Enum(name) => name.clone(),
             Ty::Ptr(inner) if **inner == Ty::I8 => "text".into(),
             Ty::Ptr(inner) => format!("*{}", inner.display()),

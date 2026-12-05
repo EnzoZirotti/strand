@@ -12,6 +12,15 @@
 #include <stdlib.h>
 #include <string.h>
 
+#ifdef _WIN32
+#ifndef WIN32_LEAN_AND_MEAN
+#define WIN32_LEAN_AND_MEAN
+#endif
+#include <windows.h>
+#else
+#include <pthread.h>
+#endif
+
 #define STRAND_DB_MAGIC 0x53444231
 
 typedef enum {
@@ -82,7 +91,55 @@ typedef struct StrandDb {
     int64_t changes;
     int64_t last_id;
     char last_error[512];
+#ifdef _WIN32
+    CRITICAL_SECTION lock;
+#else
+    pthread_mutex_t lock;
+#endif
+    bool has_lock;
 } StrandDb;
+
+static inline void db_lock_init(StrandDb *db) {
+    if (!db || db->has_lock) return;
+#ifdef _WIN32
+    InitializeCriticalSection(&db->lock);
+#else
+    pthread_mutexattr_t attr;
+    pthread_mutexattr_init(&attr);
+    pthread_mutexattr_settype(&attr, PTHREAD_MUTEX_RECURSIVE);
+    pthread_mutex_init(&db->lock, &attr);
+    pthread_mutexattr_destroy(&attr);
+#endif
+    db->has_lock = true;
+}
+
+static inline void db_lock_destroy(StrandDb *db) {
+    if (!db || !db->has_lock) return;
+#ifdef _WIN32
+    DeleteCriticalSection(&db->lock);
+#else
+    pthread_mutex_destroy(&db->lock);
+#endif
+    db->has_lock = false;
+}
+
+static inline void db_lock(StrandDb *db) {
+    if (!db || !db->has_lock) return;
+#ifdef _WIN32
+    EnterCriticalSection(&db->lock);
+#else
+    pthread_mutex_lock(&db->lock);
+#endif
+}
+
+static inline void db_unlock(StrandDb *db) {
+    if (!db || !db->has_lock) return;
+#ifdef _WIN32
+    LeaveCriticalSection(&db->lock);
+#else
+    pthread_mutex_unlock(&db->lock);
+#endif
+}
 
 typedef struct {
     char *data;

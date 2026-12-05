@@ -2239,3 +2239,926 @@ fn main() -> i32 {
     let _ = fs::remove_dir_all(&flask_temp);
 }
 
+#[test]
+fn native_rest_api_and_auth() {
+    use std::io::{Read, Write};
+    use std::net::TcpStream;
+
+    let temp = std::env::temp_dir().join("strand_step5_api_auth_test");
+    let _ = fs::remove_dir_all(&temp);
+    fs::create_dir_all(&temp).unwrap();
+
+    // 1) Core unit & security suite: PBKDF2, JWT (incl. alg=none & exp), RBAC,
+    //    schema validation + typed JSON, OpenAPI 3.0.3, multi-client WS broadcast + raw RFC 6455
+    let src = r#"fn on_ws_room(sock: ws) {
+    room = sock.param('room')
+    sock.join(room)
+    sock.send('joined:' + room)
+    while sock.is_open() {
+        msg = sock.recv()
+        if !sock.is_open() {
+            return
+        }
+        if msg.eq('close') {
+            sock.close()
+            return
+        }
+        sock.broadcast(room, room + ':' + msg)
+    }
+}
+
+fn job_compute(t: task) {
+    conn = t.db()
+    p = list.new()
+    p.push(t.payload())
+    conn.exec_params('INSERT INTO audit (note) VALUES (?)', p)
+    list.free(p)
+    cnt = conn.scalar('SELECT COUNT(*) FROM audit')
+    t.set_result('audit_count=' + cnt + '|cfg=' + t.config('env'))
+}
+
+fn main() -> i32 {
+    // --- PBKDF2 Password Hashing ---
+    h1 = auth.hash_password_iters('s3cr3t-pass', 5000)
+    h2 = auth.hash_password_iters('s3cr3t-pass', 5000)
+    print(format('PW_SALTED={}', h1.starts('pbkdf2_sha256$5000$') && !h1.eq(h2)))
+    print(format('PW_VERIFY_OK={}', auth.verify_password('s3cr3t-pass', h1)))
+    print(format('PW_VERIFY_BAD={}', !auth.verify_password('wrong-pass', h1)))
+    print(format('PW_VERIFY_MALFORMED={}', !auth.verify_password('s3cr3t-pass', 'plain-text')))
+
+    // --- HS256 JWT Sign / Verify / Tamper / Expired / alg=none ---
+    claims = map.new()
+    claims['sub'] = '42'
+    claims['user'] = 'ada'
+    claims['roles'] = '["admin","editor"]'
+    tok = auth.jwt_sign(claims, 'top-secret', 300)
+    map.free(claims)
+
+    v_ok = auth.jwt_verify(tok, 'top-secret')
+    print(format('JWT_VALID={}', v_ok['_valid'].eq('1') && v_ok['sub'].eq('42') && v_ok['user'].eq('ada')))
+    map.free(v_ok)
+    print(format('JWT_BOOL_OK={}', auth.jwt_valid(tok, 'top-secret')))
+    print(format('JWT_WRONG_SEC={}', !auth.jwt_valid(tok, 'wrong-secret')))
+    print(format('JWT_TAMPER={}', !auth.jwt_valid(tok + 'x', 'top-secret')))
+
+    // Expired JWT (exp = 1000 in 1970)
+    exp_claims = map.new()
+    exp_claims['sub'] = '1'
+    exp_claims['exp'] = '1000'
+    exp_tok = auth.jwt_sign(exp_claims, 'top-secret', 0)
+    map.free(exp_claims)
+    v_exp = auth.jwt_verify(exp_tok, 'top-secret')
+    print(format('JWT_EXPIRED={}', v_exp['_valid'].eq('0') && v_exp['_error'].eq('expired')))
+    map.free(v_exp)
+
+    // alg=none downgrade attack must be rejected
+    none_tok = 'eyJhbGciOiJub25lIiwidHlwIjoiSldUIn0.eyJzdWIiOiJhZG1pbiJ9.'
+    v_none = auth.jwt_verify(none_tok, 'top-secret')
+    print(format('JWT_ALG_NONE_BLOCKED={}', v_none['_valid'].eq('0') && v_none['_error'].eq('unsupported_alg')))
+    map.free(v_none)
+
+    // Bearer + RBAC
+    b = auth.bearer_token('bEaReR   abc.def.ghi  ')
+    print(format('BEARER_OK={}', b.eq('abc.def.ghi')))
+    print(format('RBAC_JSON_OK={}', auth.has_role('["admin","editor"]', 'editor') && !auth.has_role('["viewer"]', 'admin')))
+    print(format('RBAC_ANY_OK={}', auth.has_any_role('viewer,moderator', 'admin,moderator') && auth.has_role('*', 'anything')))
+
+    // --- Schema Validation & Typed JSON Serialization ---
+    rules = map.new()
+    rules['email'] = 'email:required'
+    rules['age'] = 'int:required:min=18:max=120'
+    rules['score'] = 'float:optional:min=0:max=100:default=50.5'
+    rules['active'] = 'bool:optional:default=true'
+    rules['site'] = 'url:optional'
+    rules['uid'] = 'uuid:optional'
+    rules['tier'] = 'string:optional:enum=free|pro|enterprise:default=free'
+    rules['tags'] = 'array:optional'
+
+    bad = map.new()
+    bad['email'] = 'not-an-email'
+    bad['age'] = '12'
+    bad['site'] = 'ftp://invalid'
+    bad['uid'] = 'not-a-uuid'
+    bad['tier'] = 'unknown'
+    bad['tags'] = 'not-array'
+    errs = api.validate(bad, rules)
+    print(format('SCHEMA_ERR_COUNT={}', errs.len()))
+    list.free(errs)
+    map.free(bad)
+
+    good = map.new()
+    good['email'] = 'ada@strand.dev'
+    good['age'] = '36'
+    good['site'] = 'https://strand.dev'
+    good['uid'] = crypto.uuid()
+    good['tags'] = '["systems","ai"]'
+    g_errs = api.validate(good, rules)
+    typed_json = api.to_json(good, rules)
+    schema_json = api.schema_json(rules)
+    print(format('SCHEMA_VALID={}', g_errs.len() == 0 && good['tier'].eq('free') && good['score'].eq('50.5')))
+    print(format('TYPED_JSON_OK={}', typed_json.contains('"age":36') && typed_json.contains('"score":50.5') && typed_json.contains('"active":true') && typed_json.contains('"tags":["systems","ai"]')))
+    print(format('JSON_SCHEMA_OK={}', schema_json.contains('"format":"email"') && schema_json.contains('"minimum":18') && schema_json.contains('"required":["email","age"]')))
+    list.free(g_errs)
+    map.free(good)
+    map.free(rules)
+
+    // --- Thread-safe DB + Background Task + Concurrent Multi-Client WebSockets ---
+    conn = db.open(':memory:')
+    conn.exec('CREATE TABLE audit (id INTEGER PRIMARY KEY AUTOINCREMENT, note TEXT NOT NULL)')
+    server = web.app()
+    server.attach_db(conn)
+    server.set('env', 'test')
+    server.ws('/ws/room/:room', on_ws_room)
+
+    tid = server.background('audit_job', job_compute, 'batch-1')
+    server.wait_tasks()
+    print(format('TASK_DB_OK={}', server.task_status(tid).eq('done') && server.task_result(tid).eq('audit_count=1|cfg=test')))
+
+    port = server.start(0)
+    url = 'ws://127.0.0.1:' + to_text(port) + '/ws/room/lobby'
+    c1 = ws.connect(url)
+    c2 = ws.connect(url)
+    j1 = c1.recv()
+    j2 = c2.recv()
+    c1.send('hello-all')
+    m1 = c1.recv()
+    m2 = c2.recv()
+    print(format('WS_BROADCAST_OK={}', j1.eq('joined:lobby') && j2.eq('joined:lobby') && m1.eq('lobby:hello-all') && m2.eq('lobby:hello-all')))
+    c1.send('close')
+    c2.send('close')
+    c1.free()
+    c2.free()
+
+    // Let external Rust TCP client test RFC 6455 Sec-WebSocket-Accept + PING/PONG
+    ready_file = env('STRAND_WS_READY')
+    stop_file = env('STRAND_WS_STOP')
+    if ready_file.len() > 0 {
+        write_text(ready_file, to_text(port))
+        while !file_exists(stop_file) {
+            spin = 0
+            while spin < 50000 {
+                spin = spin + 1
+            }
+        }
+    }
+
+    server.stop()
+    server.free()
+    conn.close()
+    print('STEP5_SUITE_DONE=1')
+    return 0
+}
+"#;
+
+    let src_path = temp.join("step5_suite.strand");
+    let exe_path = temp.join("step5_suite.exe");
+    fs::write(&src_path, src).unwrap();
+    compile(&src_path, &exe_path);
+
+    let ready_file = temp.join("ws.port");
+    let stop_file = temp.join("ws.stop");
+    let child = Command::new(&exe_path)
+        .current_dir(&temp)
+        .env("STRAND_WS_READY", &ready_file)
+        .env("STRAND_WS_STOP", &stop_file)
+        .stdout(std::process::Stdio::piped())
+        .stderr(std::process::Stdio::piped())
+        .spawn()
+        .expect("spawn step5_suite");
+
+    let mut port_str = String::new();
+    for _ in 0..200 {
+        if ready_file.is_file() {
+            if let Ok(s) = fs::read_to_string(&ready_file) {
+                if !s.trim().is_empty() {
+                    port_str = s.trim().to_string();
+                    break;
+                }
+            }
+        }
+        std::thread::sleep(std::time::Duration::from_millis(25));
+    }
+    let port: u16 = port_str.parse().expect("WS server should publish port");
+
+    // Verify exact RFC 6455 handshake test vector + PING -> PONG frame!
+    {
+        let mut s = TcpStream::connect(("127.0.0.1", port)).unwrap();
+        s.set_read_timeout(Some(std::time::Duration::from_secs(5))).unwrap();
+        let req = "GET /ws/room/rfc HTTP/1.1\r\n\
+                   Host: localhost\r\n\
+                   Upgrade: websocket\r\n\
+                   Connection: Upgrade\r\n\
+                   Sec-WebSocket-Key: dGhlIHNhbXBsZSBub25jZQ==\r\n\
+                   Sec-WebSocket-Version: 13\r\n\r\n";
+        s.write_all(req.as_bytes()).unwrap();
+
+        // Read HTTP 101 headers byte-by-byte
+        let mut hdr = Vec::new();
+        let mut b = [0u8; 1];
+        while hdr.len() < 4096 {
+            s.read_exact(&mut b).unwrap();
+            hdr.push(b[0]);
+            if hdr.ends_with(b"\r\n\r\n") {
+                break;
+            }
+        }
+        let hdr_str = String::from_utf8_lossy(&hdr);
+        assert!(hdr_str.starts_with("HTTP/1.1 101"), "{hdr_str}");
+        assert!(
+            hdr_str.contains("Sec-WebSocket-Accept: s3pPLMBiTxaQ9kYGzzhZRbK+xOo="),
+            "RFC 6455 Sec-WebSocket-Accept mismatch:\n{hdr_str}"
+        );
+
+        // Read server's initial welcome frame ("joined:rfc")
+        let mut fh = [0u8; 2];
+        s.read_exact(&mut fh).unwrap();
+        assert_eq!(fh[0], 0x81);
+        let mut wbuf = vec![0u8; (fh[1] & 0x7F) as usize];
+        s.read_exact(&mut wbuf).unwrap();
+        assert_eq!(String::from_utf8_lossy(&wbuf), "joined:rfc");
+
+        // Send masked PING frame (opcode 0x9, payload "hi", mask 0x11,0x22,0x33,0x44)
+        let ping_frame: [u8; 8] = [
+            0x89, 0x82,
+            0x11, 0x22, 0x33, 0x44,
+            b'h' ^ 0x11, b'i' ^ 0x22,
+        ];
+        s.write_all(&ping_frame).unwrap();
+
+        // Expect automatic unmasked PONG frame (opcode 0xA, payload "hi")
+        let mut ph = [0u8; 2];
+        s.read_exact(&mut ph).unwrap();
+        assert_eq!(ph[0], 0x8A, "expected PONG opcode 0x8A, got {:#x}", ph[0]);
+        let mut pbuf = vec![0u8; (ph[1] & 0x7F) as usize];
+        s.read_exact(&mut pbuf).unwrap();
+        assert_eq!(String::from_utf8_lossy(&pbuf), "hi");
+
+        // Send masked CLOSE frame (opcode 0x8, 0 len)
+        let close_frame: [u8; 6] = [0x88, 0x80, 0x01, 0x02, 0x03, 0x04];
+        let _ = s.write_all(&close_frame);
+    }
+
+    fs::write(&stop_file, "stop").unwrap();
+    let output = child.wait_with_output().expect("wait step5_suite");
+    let stdout = String::from_utf8_lossy(&output.stdout).replace("\r\n", "\n");
+    let stderr = String::from_utf8_lossy(&output.stderr);
+    assert!(output.status.success(), "step5_suite failed:\nstdout:\n{stdout}\nstderr:\n{stderr}");
+
+    for expected in [
+        "PW_SALTED=true",
+        "PW_VERIFY_OK=true",
+        "PW_VERIFY_BAD=true",
+        "PW_VERIFY_MALFORMED=true",
+        "JWT_VALID=true",
+        "JWT_BOOL_OK=true",
+        "JWT_WRONG_SEC=true",
+        "JWT_TAMPER=true",
+        "JWT_EXPIRED=true",
+        "JWT_ALG_NONE_BLOCKED=true",
+        "BEARER_OK=true",
+        "RBAC_JSON_OK=true",
+        "RBAC_ANY_OK=true",
+        "SCHEMA_ERR_COUNT=6",
+        "SCHEMA_VALID=true",
+        "TYPED_JSON_OK=true",
+        "JSON_SCHEMA_OK=true",
+        "TASK_DB_OK=true",
+        "WS_BROADCAST_OK=true",
+        "STEP5_SUITE_DONE=1",
+    ] {
+        assert!(stdout.contains(expected), "missing `{expected}` in:\n{stdout}");
+    }
+    let _ = fs::remove_dir_all(&temp);
+
+    // 2) End-to-end compile & run of examples/web_development/rest_api
+    let api_temp = std::env::temp_dir().join("strand_rest_api_e2e");
+    let _ = fs::remove_dir_all(&api_temp);
+    fs::create_dir_all(&api_temp).unwrap();
+    let api_exe = api_temp.join("rest_api.exe");
+    compile(&root().join("examples").join("web_development").join("rest_api").join("main.strand"), &api_exe);
+    let api_out = Command::new(&api_exe)
+        .current_dir(&api_temp)
+        .env("STRAND_API_TEST", "1")
+        .output()
+        .expect("run rest_api");
+    let api_stdout = String::from_utf8_lossy(&api_out.stdout).replace("\r\n", "\n");
+    assert!(api_out.status.success(), "rest_api failed: {api_stdout}");
+    for expected in [
+        "OPENAPI_OK=true",
+        "DOCS_UI_OK=true",
+        "VALIDATION_422=true",
+        "CREATE_OK=true",
+        "LIST_OK=true",
+        "UPDATE_OK=true",
+        "BG_TASK_OK=true",
+        "WS_OK=true",
+        "DELETE_OK=true",
+    ] {
+        assert!(api_stdout.contains(expected), "missing `{expected}` in:\n{api_stdout}");
+    }
+    let _ = fs::remove_dir_all(&api_temp);
+
+    // 3) End-to-end compile & run of examples/web_development/authentication
+    let auth_temp = std::env::temp_dir().join("strand_auth_api_e2e");
+    let _ = fs::remove_dir_all(&auth_temp);
+    fs::create_dir_all(&auth_temp).unwrap();
+    let auth_exe = auth_temp.join("auth_api.exe");
+    compile(&root().join("examples").join("web_development").join("authentication").join("main.strand"), &auth_exe);
+    let auth_out = Command::new(&auth_exe)
+        .current_dir(&auth_temp)
+        .env("STRAND_AUTH_TEST", "1")
+        .output()
+        .expect("run authentication");
+    let auth_stdout = String::from_utf8_lossy(&auth_out.stdout).replace("\r\n", "\n");
+    assert!(auth_out.status.success(), "authentication failed: {auth_stdout}");
+    for expected in [
+        "REGISTER_OK=true",
+        "BAD_PW_401=true",
+        "ME_OK=true",
+        "RBAC_DENY_OK=true",
+        "RBAC_ALLOW_OK=true",
+    ] {
+        assert!(auth_stdout.contains(expected), "missing `{expected}` in:\n{auth_stdout}");
+    }
+    let _ = fs::remove_dir_all(&auth_temp);
+}
+
+fn assert_valid_png(bytes: &[u8], expected_w: u32, expected_h: u32, label: &str) {
+    const PNG_SIG: [u8; 8] = [0x89, b'P', b'N', b'G', 0x0D, 0x0A, 0x1A, 0x0A];
+    assert!(bytes.len() > 64, "{label}: PNG too small ({} bytes)", bytes.len());
+    assert_eq!(&bytes[..8], &PNG_SIG, "{label}: invalid PNG signature");
+    assert_eq!(&bytes[12..16], b"IHDR", "{label}: missing IHDR chunk");
+    let w = u32::from_be_bytes([bytes[16], bytes[17], bytes[18], bytes[19]]);
+    let h = u32::from_be_bytes([bytes[20], bytes[21], bytes[22], bytes[23]]);
+    assert_eq!((w, h), (expected_w, expected_h), "{label}: unexpected PNG dimensions");
+    assert!(bytes.windows(4).any(|win| win == b"IDAT"), "{label}: missing IDAT chunk");
+    assert!(bytes.windows(4).any(|win| win == b"IEND"), "{label}: missing IEND chunk");
+}
+
+#[test]
+fn native_viz_and_dashboard() {
+    // 1) End-to-end compile & run of examples/data_science/data_visualization
+    let viz_temp = std::env::temp_dir().join("strand_viz_gallery_e2e");
+    let _ = fs::remove_dir_all(&viz_temp);
+    fs::create_dir_all(&viz_temp).unwrap();
+    let viz_dir = root().join("examples").join("data_science").join("data_visualization");
+    fs::copy(viz_dir.join("quarterly_metrics.csv"), viz_temp.join("quarterly_metrics.csv")).unwrap();
+    fs::copy(viz_dir.join("ohlc_prices.csv"), viz_temp.join("ohlc_prices.csv")).unwrap();
+
+    let viz_exe = viz_temp.join("viz_gallery.exe");
+    compile(&viz_dir.join("main.strand"), &viz_exe);
+    let viz_out = Command::new(&viz_exe)
+        .current_dir(&viz_temp)
+        .output()
+        .expect("run viz_gallery");
+    let viz_stdout = String::from_utf8_lossy(&viz_out.stdout).replace("\r\n", "\n");
+    let viz_stderr = String::from_utf8_lossy(&viz_out.stderr);
+    assert!(viz_out.status.success(), "viz_gallery failed:\n{viz_stdout}\n{viz_stderr}");
+    for expected in [
+        "LINE_OK=true",
+        "STACKED_BAR_OK=true",
+        "AREA_OK=true",
+        "SCATTER_OK=true",
+        "BOX_OK=true",
+        "VIOLIN_OK=true",
+        "HEATMAP_OK=true",
+        "DONUT_OK=true",
+        "CANDLE_OK=true",
+        "HIST_OK=true",
+        "GALLERY_DASH_OK=true",
+    ] {
+        assert!(viz_stdout.contains(expected), "missing `{expected}` in:\n{viz_stdout}");
+    }
+
+    // Verify real binary PNG headers + dimensions for every chart type
+    assert_valid_png(&fs::read(viz_temp.join("quarterly_revenue.png")).unwrap(), 840, 440, "line");
+    for name in [
+        "stacked_sales.png",
+        "growth_area.png",
+        "perf_scatter.png",
+        "latency_box.png",
+        "latency_violin.png",
+        "corr_heatmap.png",
+        "market_donut.png",
+        "stock_candles.png",
+        "order_hist.png",
+    ] {
+        assert_valid_png(&fs::read(viz_temp.join(name)).unwrap(), 800, 440, name);
+    }
+
+    // Verify SVG and interactive HTML features (tooltips, legend filter, zoom/pan, dashboard table)
+    let line_html = fs::read_to_string(viz_temp.join("quarterly_revenue.html")).unwrap();
+    assert!(
+        line_html.contains("<svg")
+            && line_html.contains("data-tip=")
+            && line_html.contains("sv-leg")
+            && line_html.contains("wheel")
+            && line_html.contains("Reset Zoom")
+    );
+    let dash_html = fs::read_to_string(viz_temp.join("gallery_dashboard.html")).unwrap();
+    assert!(dash_html.contains("Strand Native Visualization Gallery") && dash_html.contains("sd-table") && dash_html.contains("Export CSV"));
+    let _ = fs::remove_dir_all(&viz_temp);
+
+    // 2) End-to-end compile & run of examples/web_development/dashboard (STRAND_DASH_TEST=1)
+    let dash_temp = std::env::temp_dir().join("strand_web_dash_e2e");
+    let _ = fs::remove_dir_all(&dash_temp);
+    fs::create_dir_all(&dash_temp).unwrap();
+    let dash_dir = root().join("examples").join("web_development").join("dashboard");
+    fs::copy(dash_dir.join("sales_dashboard.csv"), dash_temp.join("sales_dashboard.csv")).unwrap();
+
+    let dash_exe = dash_temp.join("dash_app.exe");
+    compile(&dash_dir.join("main.strand"), &dash_exe);
+    let dash_out = Command::new(&dash_exe)
+        .current_dir(&dash_temp)
+        .env("STRAND_DASH_TEST", "1")
+        .output()
+        .expect("run dash_app");
+    let dash_stdout = String::from_utf8_lossy(&dash_out.stdout).replace("\r\n", "\n");
+    assert!(dash_out.status.success(), "dash_app failed: {dash_stdout}");
+    for expected in [
+        "DASH_ALL_OK=true",
+        "DASH_FILTER_OK=true",
+        "CSV_EXPORT_OK=true",
+        "SVG_LIVE_OK=true",
+    ] {
+        assert!(dash_stdout.contains(expected), "missing `{expected}` in:\n{dash_stdout}");
+    }
+
+    // 3) Live binary HTTP PNG + pie/bar/table-matrix/plasma-heatmap verification
+    let live_src = dash_temp.join("live_png.strand");
+    let port_file = dash_temp.join("port.txt");
+    let stop_file = dash_temp.join("stop.txt");
+    fs::write(
+        &live_src,
+        format!(
+            r#"fn handle_png(c: web) {{
+    ch = viz.chart('pie', 'Live Pie')
+    ch.size(640, 360)
+    ch.labels('Alpha,Beta,Gamma')
+    ch.add_series('Share', '50,30,20')
+    c.send_chart_png(ch)
+    ch.free()
+}}
+fn handle_bar(c: web) {{
+    ch = viz.chart('bar', 'Live Bar')
+    ch.size(640, 360)
+    ch.labels('X,Y')
+    ch.add_series('S1', '10,20')
+    ch.add_series('S2', '15,25')
+    c.send_chart_png(ch)
+    ch.free()
+}}
+fn main() -> i32 {{
+    hm = viz.chart('heatmap', 'Plasma')
+    hm.palette('plasma')
+    hm.col_labels('C1,C2')
+    hm.add_row_data('R1', '0.1,0.9')
+    hm.add_row_data('R2', '0.5,0.2')
+    print(format('PLASMA_OK={{}}', hm.svg().contains('Plasma')))
+    hm.free()
+
+    hm2 = viz.chart('heatmap', 'Coolwarm')
+    hm2.palette('coolwarm')
+    hm2.col_labels('A,B')
+    hm2.add_row_data('R1', '-1,1')
+    print(format('COOLWARM_OK={{}}', hm2.svg().contains('Coolwarm')))
+    hm2.free()
+
+    srv = web.app()
+    srv.get('/pie.png', handle_png)
+    srv.get('/bar.png', handle_bar)
+    port = srv.start(0)
+    write_text('{}', to_text(port))
+    while !file_exists('{}') {{
+        spin = 0
+        while spin < 50000 {{
+            spin = spin + 1
+        }}
+    }}
+    srv.stop()
+    srv.free()
+    return 0
+}}
+"#,
+            port_file.display().to_string().replace('\\', "/"),
+            stop_file.display().to_string().replace('\\', "/")
+        ),
+    )
+    .unwrap();
+    let live_exe = dash_temp.join("live_png.exe");
+    compile(&live_src, &live_exe);
+    let child = Command::new(&live_exe)
+        .current_dir(&dash_temp)
+        .stdout(std::process::Stdio::piped())
+        .stderr(std::process::Stdio::piped())
+        .spawn()
+        .expect("spawn live_png");
+
+    let mut port = 0u16;
+    for _ in 0..100 {
+        if let Ok(s) = fs::read_to_string(&port_file) {
+            if let Ok(p) = s.trim().parse::<u16>() {
+                port = p;
+                break;
+            }
+        }
+        std::thread::sleep(std::time::Duration::from_millis(25));
+    }
+    assert!(port > 0, "live_png server did not start");
+
+    use std::io::{Read, Write};
+    use std::net::TcpStream;
+    for path in ["/pie.png", "/bar.png"] {
+        let mut s = TcpStream::connect(("127.0.0.1", port)).expect("connect");
+        write!(s, "GET {path} HTTP/1.1\r\nHost: 127.0.0.1\r\nConnection: close\r\n\r\n").unwrap();
+        let mut raw = Vec::new();
+        s.read_to_end(&mut raw).unwrap();
+        let sep = raw.windows(4).position(|w| w == b"\r\n\r\n").expect("http header sep");
+        let hdr = String::from_utf8_lossy(&raw[..sep]);
+        assert!(hdr.contains("200 OK") && hdr.contains("image/png"), "bad headers for {path}:\n{hdr}");
+        assert_valid_png(&raw[sep + 4..], 640, 360, path);
+    }
+
+    fs::write(&stop_file, "stop").unwrap();
+    let live_out = child.wait_with_output().expect("wait live_png");
+    let live_stdout = String::from_utf8_lossy(&live_out.stdout).replace("\r\n", "\n");
+    assert!(live_out.status.success(), "live_png failed: {live_stdout}");
+    assert!(live_stdout.contains("PLASMA_OK=true") && live_stdout.contains("COOLWARM_OK=true"));
+    let _ = fs::remove_dir_all(&dash_temp);
+}
+
+#[test]
+fn native_scientific_computing() {
+    let temp = std::env::temp_dir().join("strand_step7_sci_e2e");
+    let _ = fs::remove_dir_all(&temp);
+    fs::create_dir_all(&temp).unwrap();
+
+    // 1) End-to-end compile & run of examples/scientific_computing/numerical_lab
+    let lab_exe = temp.join("numerical_lab.exe");
+    compile(
+        &root().join("examples").join("scientific_computing").join("numerical_lab").join("main.strand"),
+        &lab_exe,
+    );
+    let lab_out = Command::new(&lab_exe).current_dir(&temp).output().expect("run numerical_lab");
+    let lab_stdout = String::from_utf8_lossy(&lab_out.stdout).replace("\r\n", "\n");
+    assert!(lab_out.status.success(), "numerical_lab failed:\n{lab_stdout}");
+    for expected in [
+        "NDARRAY_OK=true",
+        "LINALG_OK=true",
+        "FFT_OK=true",
+        "SCIPY_OK=true",
+        "STATS_OK=true",
+    ] {
+        assert!(lab_stdout.contains(expected), "missing `{expected}` in:\n{lab_stdout}");
+    }
+
+    // 2) End-to-end compile & run of examples/scientific_computing/benchmarks/bench_strand.strand
+    let bench_exe = temp.join("bench_strand.exe");
+    compile(
+        &root().join("examples").join("scientific_computing").join("benchmarks").join("bench_strand.strand"),
+        &bench_exe,
+    );
+    let bench_out = Command::new(&bench_exe).current_dir(&temp).output().expect("run bench_strand");
+    let bench_stdout = String::from_utf8_lossy(&bench_out.stdout).replace("\r\n", "\n");
+    assert!(bench_out.status.success(), "bench_strand failed:\n{bench_stdout}");
+    for expected in ["MATMUL_256_X5_MS=", "SOLVE_200_X10_MS=", "FFT_65536_X20_MS=", "QUAD_5000_MS=", "BFGS_500_MS="] {
+        assert!(bench_stdout.contains(expected), "missing `{expected}` in:\n{bench_stdout}");
+    }
+
+    // 3) Extra coverage: 3D tensors, permute, concat/stack/where, table interop, pinv/lstsq/cond/norm,
+    //    fftfreq, interp_linear, ttest_rel, poisson/binom CDF, scalar-array ops & unary negation
+    let extra_src = temp.join("sci_extra.strand");
+    fs::write(
+        &extra_src,
+        r#"fn near(a: float, b: float, tol: float) -> bool {
+    return abs(a - b) <= tol
+}
+fn main() -> i32 {
+    // 3D tensor + permute + squeeze/unsqueeze + concat/stack/where
+    t3 = np.arange(0.0, 24.0, 1.0).reshape('2,3,4')
+    t3.set3(1, 2, 3, 99.0)
+    tp = t3.permute('2,0,1')
+    unsq = np.array('1, 2, 3').unsqueeze(0)
+    sq = unsq.squeeze()
+    cc = np.concat(np.array('1, 2'), np.array('3, 4, 5'), 0)
+    st = np.stack(np.array('1, 2, 3'), np.array('4, 5, 6'), 0)
+    wh = np.where(np.array('1, 0, 1'), np.array('10, 20, 30'), np.array('-1, -2, -3'))
+    neg_a = -np.array('2, -3')
+    rsub = 10.0 - np.array('3, 4')
+    rdiv = 12.0 / np.array('3, 4')
+
+    // Table <-> ndarray interop
+    tbl = t3.slice('0, :, :').to_table('c0,c1,c2,c3')
+    back = np.from_table(tbl, 'c0,c3')
+
+    // Linear algebra extras: pinv, lstsq, cond, norm, trace
+    a = np.array('1, 1; 1, 2; 1, 3')
+    y = np.array('2, 3, 4')
+    coef = linalg.lstsq(a, y)
+    pinv_a = linalg.pinv(a)
+    n1 = linalg.norm(np.array('1, -2; 3, 4'), '1')
+    ninf = linalg.norm(np.array('1, -2; 3, 4'), 'inf')
+    nfro = linalg.norm(np.array('3, 4'), '2')
+    cnd = linalg.cond(np.array('2, 0; 0, 1'))
+
+    // SciPy extras: fftfreq, interp_linear
+    freqs = sci.fftfreq(8, 0.125)
+    il = sci.interp_linear(np.array('0, 2, 4'), np.array('0, 10, 20'), np.array('1, 3'))
+
+    // Stats extras: ttest_rel, poisson, binom_cdf, chi2_ppf
+    trel = stats.ttest_rel(np.array('10, 12, 14, 16, 18'), np.array('9, 11, 13, 15, 17'))
+    p_cdf = stats.poisson_cdf(2, 2.0)
+    b_cdf = stats.binom_cdf(2, 4, 0.5)
+    c2_q = stats.chi2_ppf(0.95, 1.0)
+
+    print(format('T3D_OK={}', near(t3.at3(1, 2, 3), 99.0, 1e-12) && tp.shape().eq('4,2,3') && near(tp.at3(3, 1, 2), 99.0, 1e-12)))
+    print(format('COMBINE_OK={}', sq.shape().eq('3') && cc.size() == 5 && st.shape().eq('2,3') && near(wh[1], -2.0, 1e-12) && near(neg_a[0], -2.0, 1e-12) && near(rsub[0], 7.0, 1e-12) && near(rdiv[1], 3.0, 1e-12)))
+    print(format('INTEROP_OK={}', back.shape().eq('3,2') && near(back[2, 1], 11.0, 1e-12)))
+    print(format('LA_EXTRA_OK={}', near(coef[0], 1.0, 1e-10) && near(coef[1], 1.0, 1e-10) && pinv_a.shape().eq('2,3') && near(n1, 6.0, 1e-12) && near(ninf, 7.0, 1e-12) && near(nfro, 5.0, 1e-12) && near(cnd, 2.0, 1e-10)))
+    print(format('SCI_EXTRA_OK={}', near(freqs[1], 1.0, 1e-12) && near(freqs[7], -1.0, 1e-12) && near(il[0], 5.0, 1e-12) && near(il[1], 15.0, 1e-12)))
+    print(format('STATS_EXTRA_OK={}', trel.num('pvalue') < 0.001 && near(p_cdf, 0.676676416, 1e-5) && near(b_cdf, 0.6875, 1e-10) && near(c2_q, 3.84145882, 1e-4)))
+    return 0
+}
+"#,
+    )
+    .unwrap();
+    let extra_exe = temp.join("sci_extra.exe");
+    compile(&extra_src, &extra_exe);
+    let extra_out = Command::new(&extra_exe).current_dir(&temp).output().expect("run sci_extra");
+    let extra_stdout = String::from_utf8_lossy(&extra_out.stdout).replace("\r\n", "\n");
+    assert!(extra_out.status.success(), "sci_extra failed:\n{extra_stdout}");
+    for expected in [
+        "T3D_OK=true",
+        "COMBINE_OK=true",
+        "INTEROP_OK=true",
+        "LA_EXTRA_OK=true",
+        "SCI_EXTRA_OK=true",
+        "STATS_EXTRA_OK=true",
+    ] {
+        assert!(extra_stdout.contains(expected), "missing `{expected}` in:\n{extra_stdout}");
+    }
+    let _ = fs::remove_dir_all(&temp);
+}
+
+#[test]
+fn native_machine_learning() {
+    let temp = std::env::temp_dir().join("strand_step8_ml_e2e");
+    let _ = fs::remove_dir_all(&temp);
+    fs::create_dir_all(&temp).unwrap();
+
+    // 1. Run Example 5A (ml_pipeline)
+    let pipeline_src = root().join("examples/machine_learning/ml_pipeline/main.strand");
+    let pipeline_exe = temp.join("ml_pipeline.exe");
+    compile(&pipeline_src, &pipeline_exe);
+    let pipe_out = Command::new(&pipeline_exe)
+        .current_dir(&temp)
+        .output()
+        .expect("run ml_pipeline");
+    let pipe_stdout = String::from_utf8_lossy(&pipe_out.stdout).replace("\r\n", "\n");
+    assert!(pipe_out.status.success(), "ml_pipeline failed:\n{pipe_stdout}");
+    for expected in [
+        "REGRESSION SUITE",
+        "CLASSIFICATION SUITE",
+        "UNSUPERVISED LEARNING",
+        "max_abs_diff=0",
+        "exact_match_acc=1",
+        "outlier_points_detected=3",
+        "All ML pipeline stages completed successfully!",
+    ] {
+        assert!(
+            pipe_stdout.contains(expected),
+            "ml_pipeline missing `{expected}` in:\n{pipe_stdout}"
+        );
+    }
+
+    // 2. Run Example 5B (customer_churn) in temp dir with CSV copied over
+    let churn_dir = temp.join("churn");
+    fs::create_dir_all(&churn_dir).unwrap();
+    fs::copy(
+        root().join("examples/machine_learning/customer_churn/churn_customers.csv"),
+        churn_dir.join("churn_customers.csv"),
+    )
+    .unwrap();
+    let churn_src = root().join("examples/machine_learning/customer_churn/main.strand");
+    let churn_exe = temp.join("customer_churn.exe");
+    compile(&churn_src, &churn_exe);
+    let churn_out = Command::new(&churn_exe)
+        .current_dir(&churn_dir)
+        .output()
+        .expect("run customer_churn");
+    let churn_stdout = String::from_utf8_lossy(&churn_out.stdout).replace("\r\n", "\n");
+    assert!(churn_out.status.success(), "customer_churn failed:\n{churn_stdout}");
+    for expected in [
+        "Loaded 120 customers",
+        "Charts written | churn_roc_curve.svg=true  churn_feature_importance.svg=true",
+        "Account A (High Risk)   -> class=1",
+        "Account C (Low Risk)    -> class=0",
+    ] {
+        assert!(
+            churn_stdout.contains(expected),
+            "customer_churn missing `{expected}` in:\n{churn_stdout}"
+        );
+    }
+    assert!(churn_dir.join("churn_roc_curve.svg").exists(), "missing ROC SVG");
+    assert!(churn_dir.join("churn_feature_importance.svg").exists(), "missing FI SVG");
+    assert!(churn_dir.join("churn_model.smod").exists(), "missing saved .smod model");
+    let roc_svg = fs::read_to_string(churn_dir.join("churn_roc_curve.svg")).unwrap();
+    assert!(roc_svg.contains("<svg") && roc_svg.contains("RandomForest"));
+
+    // 3. Detailed numerical verification of all 19 ML models, metrics, CV, and .smod persistence
+    let verify_src = temp.join("ml_verify.strand");
+    fs::write(
+        &verify_src,
+        r#"
+fn near(a: float, b: float, tol: float) -> bool {
+    return abs(a - b) <= tol
+}
+
+fn main() -> i32 {
+    // Regression: y = 5 + 2*x0 - 3*x1 + 0*x2
+    random.seed(101)
+    Xr = np.zeros('120,3')
+    yr = np.zeros('120')
+    i = 0
+    while i < 120 {
+        x0 = random.normal(0.0, 2.0)
+        x1 = random.normal(0.0, 2.0)
+        x2 = random.normal(0.0, 1.0)
+        Xr[i, 0] = x0
+        Xr[i, 1] = x1
+        Xr[i, 2] = x2
+        yr[i] = 5.0 + 2.0 * x0 - 3.0 * x1 + random.normal(0.0, 0.1)
+        i += 1
+    }
+    ols = ml.linear_reg()
+    ols.fit(Xr, yr)
+    w = ols.weights()
+    reg_ols_ok = ols.score(Xr, yr) > 0.995 && near(ols.intercept(), 5.0, 0.1) && near(w[0], 2.0, 0.1) && near(w[1], -3.0, 0.1)
+
+    ridge = ml.ridge()
+    ridge.fit(Xr, yr)
+    lasso = ml.lasso(0.2, 1000)
+    lasso.fit(Xr, yr)
+    wl = lasso.weights()
+    reg_pen_ok = ridge.score(Xr, yr) > 0.99 && lasso.score(Xr, yr) > 0.98 && abs(wl[2]) < 0.05
+
+    dt_r = ml.decision_tree_reg()
+    dt_r.fit(Xr, yr)
+    rf_r = ml.random_forest_reg(20, 7, 42)
+    rf_r.fit(Xr, yr)
+    gb_r = ml.gbdt_reg(50, 0.1, 3)
+    gb_r.fit(Xr, yr)
+    knn_r = ml.knn_reg()
+    knn_r.fit(Xr, yr)
+    reg_nl_ok = dt_r.score(Xr, yr) > 0.90 && rf_r.score(Xr, yr) > 0.92 && gb_r.score(Xr, yr) > 0.97 && knn_r.score(Xr, yr) > 0.90
+
+    // Binary + 3-class classification + predict_proba (n, K) shape consistency
+    random.seed(202)
+    Xc = np.zeros('120,3')
+    yc = np.zeros('120')
+    i = 0
+    while i < 120 {
+        c = i % 2
+        mu = -2.0
+        if c == 1 { mu = 2.0 }
+        Xc[i, 0] = random.normal(mu, 0.6)
+        Xc[i, 1] = random.normal(mu * 0.8, 0.6)
+        Xc[i, 2] = random.normal(0.0, 1.0)
+        yc[i] = c as float
+        i += 1
+    }
+    logm = ml.logistic_reg()
+    logm.fit(Xc, yc)
+    dt_c = ml.decision_tree_clf()
+    dt_c.fit(Xc, yc)
+    rf_c = ml.random_forest_clf(20, 6, 42)
+    rf_c.fit(Xc, yc)
+    gb_c = ml.gbdt_clf(30, 0.1, 3)
+    gb_c.fit(Xc, yc)
+    svm_c = ml.svm_clf()
+    svm_c.fit(Xc, yc)
+    knn_c = ml.knn_clf()
+    knn_c.fit(Xc, yc)
+    nb_c = ml.naive_bayes()
+    nb_c.fit(Xc, yc)
+
+    p_log = logm.predict_proba(Xc)
+    p_rf = rf_c.predict_proba(Xc)
+    p_gb = gb_c.predict_proba(Xc)
+    p_knn = knn_c.predict_proba(Xc)
+    p_nb = nb_c.predict_proba(Xc)
+    proba_shapes_ok = p_log.shape().eq('120,2') && p_rf.shape().eq('120,2') && p_gb.shape().eq('120,2') && p_knn.shape().eq('120,2') && p_nb.shape().eq('120,2')
+    clf_acc_ok = logm.score(Xc, yc) > 0.95 && dt_c.score(Xc, yc) > 0.95 && rf_c.score(Xc, yc) > 0.95 && gb_c.score(Xc, yc) > 0.95 && svm_c.score(Xc, yc) > 0.95 && knn_c.score(Xc, yc) > 0.95 && nb_c.score(Xc, yc) > 0.95
+
+    auc = ml.roc_auc(yc, p_rf.slice(':, 1'))
+    roc = ml.roc_curve(yc, p_rf.slice(':, 1'))
+    cm = ml.confusion_matrix(yc, rf_c.predict(Xc))
+    rep = ml.classification_report(yc, rf_c.predict(Xc))
+    cv = ml.cross_val_score(logm, Xc, yc, 4)
+    metrics_ok = auc > 0.98 && roc.ndim() == 2 && cm.shape().eq('2,2') && rep.num('f1') > 0.95 && cv.len() == 4 && cv.mean() > 0.95
+
+    // Unsupervised: KMeans, DBSCAN, PCA, StandardScaler, MinMaxScaler
+    random.seed(303)
+    Xu = np.zeros('62,3')
+    i = 0
+    while i < 60 {
+        g = i % 2
+        cx = -5.0
+        if g == 1 { cx = 5.0 }
+        Xu[i, 0] = random.normal(cx, 0.3)
+        Xu[i, 1] = random.normal(cx * 0.5, 0.3)
+        Xu[i, 2] = random.normal(0.0, 0.1)
+        i += 1
+    }
+    Xu[60, 0] = 30.0
+    Xu[61, 0] = -30.0
+
+    Xu_clean = Xu.slice('0:60, :')
+    km = ml.kmeans(2)
+    km.fit(Xu_clean)
+    sil = ml.silhouette_score(Xu_clean, km.labels())
+    dbs = ml.dbscan(1.5, 4)
+    dl = dbs.fit_predict(Xu)
+    pca = ml.pca(2)
+    pca.fit(Xu_clean)
+    Z = pca.transform(Xu_clean)
+    Xr_pca = pca.inverse_transform(Z)
+    evr = pca.explained_variance_ratio()
+
+    sc = ml.standard_scaler()
+    sc.fit(Xu_clean)
+    Xs = sc.transform(Xu_clean)
+    Xsb = sc.inverse_transform(Xs)
+
+    mm = ml.minmax_scaler()
+    mm.fit(Xu_clean)
+    Xm = mm.transform(Xu_clean)
+    Xmb = mm.inverse_transform(Xm)
+
+    unsup_ok = sil > 0.85 && km.centers().shape().eq('2,3') && dl[60] < 0.0 && dl[61] < 0.0 && Z.shape().eq('60,2') && evr[0] > 0.95 && (Xu_clean - Xr_pca).abs().mean() < 0.15 && (Xu_clean - Xsb).abs().max() < 1e-10 && near(Xm.min(), 0.0, 1e-12) && near(Xm.max(), 1.0, 1e-12) && (Xu_clean - Xmb).abs().max() < 1e-10
+
+    // Save/Load lossless round-trip across diverse model families
+    ok1 = ols.save('ols.smod') && rf_c.save('rf.smod') && gb_c.save('gb.smod') && knn_c.save('knn.smod') && nb_c.save('nb.smod') && km.save('km.smod') && pca.save('pca.smod') && sc.save('sc.smod')
+    ols2 = ml.load('ols.smod')
+    rf2 = ml.load('rf.smod')
+    gb2 = ml.load('gb.smod')
+    knn2 = ml.load('knn.smod')
+    nb2 = ml.load('nb.smod')
+    km2 = ml.load('km.smod')
+    pca2 = ml.load('pca.smod')
+    sc2 = ml.load('sc.smod')
+
+    persist_ok = ok1
+        && (ols.predict(Xr) - ols2.predict(Xr)).abs().max() < 1e-12
+        && (rf_c.predict_proba(Xc) - rf2.predict_proba(Xc)).abs().max() < 1e-12
+        && (gb_c.predict_proba(Xc) - gb2.predict_proba(Xc)).abs().max() < 1e-12
+        && (knn_c.predict_proba(Xc) - knn2.predict_proba(Xc)).abs().max() < 1e-12
+        && (nb_c.predict_proba(Xc) - nb2.predict_proba(Xc)).abs().max() < 1e-12
+        && (km.predict(Xu_clean) - km2.predict(Xu_clean)).abs().max() < 1e-12
+        && (pca.transform(Xu_clean) - pca2.transform(Xu_clean)).abs().max() < 1e-12
+        && (sc.transform(Xu_clean) - sc2.transform(Xu_clean)).abs().max() < 1e-12
+
+    print(format('REG_OLS_OK={}', reg_ols_ok))
+    print(format('REG_PEN_OK={}', reg_pen_ok))
+    print(format('REG_NL_OK={}', reg_nl_ok))
+    print(format('PROBA_SHAPES_OK={}', proba_shapes_ok))
+    print(format('CLF_ACC_OK={}', clf_acc_ok))
+    print(format('METRICS_OK={}', metrics_ok))
+    print(format('UNSUP_OK={}', unsup_ok))
+    print(format('PERSIST_OK={}', persist_ok))
+    return 0
+}
+"#,
+    )
+    .unwrap();
+    let verify_exe = temp.join("ml_verify.exe");
+    compile(&verify_src, &verify_exe);
+    let verify_out = Command::new(&verify_exe)
+        .current_dir(&temp)
+        .output()
+        .expect("run ml_verify");
+    let verify_stdout = String::from_utf8_lossy(&verify_out.stdout).replace("\r\n", "\n");
+    assert!(verify_out.status.success(), "ml_verify failed:\n{verify_stdout}");
+    for expected in [
+        "REG_OLS_OK=true",
+        "REG_PEN_OK=true",
+        "REG_NL_OK=true",
+        "PROBA_SHAPES_OK=true",
+        "CLF_ACC_OK=true",
+        "METRICS_OK=true",
+        "UNSUP_OK=true",
+        "PERSIST_OK=true",
+    ] {
+        assert!(
+            verify_stdout.contains(expected),
+            "ml_verify missing `{expected}` in:\n{verify_stdout}"
+        );
+    }
+
+    let _ = fs::remove_dir_all(&temp);
+}
+
+
+
+
+

@@ -1,0 +1,287 @@
+// Strand JWT + Password Hashing + RBAC Authentication Service (Example 2B)
+// Demonstrates PBKDF2-HMAC-SHA256 salted password hashing, HS256 JWT signing
+// and verification, Bearer token auth, and Role-Based Access Control (RBAC)
+// backed by Strand's native SQL database.
+
+fn register_schema() -> map {
+    r = map.new()
+    r['username'] = 'string:required:minlen=3:maxlen=40'
+    r['email'] = 'email:required'
+    r['password'] = 'string:required:minlen=8:maxlen=128'
+    r['role'] = 'string:optional:enum=viewer|editor|admin:default=viewer'
+    return r
+}
+
+fn login_schema() -> map {
+    r = map.new()
+    r['email'] = 'email:required'
+    r['password'] = 'string:required:minlen=1'
+    return r
+}
+
+fn article_schema() -> map {
+    r = map.new()
+    r['title'] = 'string:required:minlen=3:maxlen=140'
+    r['body'] = 'string:required:minlen=5'
+    return r
+}
+
+fn handle_register(c: web) {
+    rules = register_schema()
+    body = c.validate(rules)
+    map.free(rules)
+    if c.is_aborted() {
+        map.free(body)
+        return
+    }
+
+    conn = c.db()
+    chk = list.new()
+    chk.push(body['email'])
+    existing = conn.scalar_params('SELECT COUNT(*) FROM users WHERE email = ?', chk)
+    list.free(chk)
+    if !existing.eq('0') {
+        map.free(body)
+        c.json_error(409, 'Email already registered')
+        return
+    }
+
+    pw_hash = auth.hash_password_iters(body['password'], 20000)
+    p = list.new()
+    p.push(body['username'])
+    p.push(body['email'])
+    p.push(pw_hash)
+    p.push(body['role'])
+    conn.exec_params('INSERT INTO users (username, email, password_hash, role) VALUES (?, ?, ?, ?)', p)
+    uid = conn.last_id()
+    list.free(p)
+
+    out = map.new()
+    out['id'] = to_text(uid)
+    out['username'] = body['username']
+    out['email'] = body['email']
+    out['role'] = body['role']
+    map.free(body)
+    c.status(201)
+    c.json(out)
+    map.free(out)
+}
+
+fn handle_login(c: web) {
+    rules = login_schema()
+    body = c.validate(rules)
+    map.free(rules)
+    if c.is_aborted() {
+        map.free(body)
+        return
+    }
+
+    conn = c.db()
+    p = list.new()
+    p.push(body['email'])
+    row = conn.query_one_params('SELECT id, username, email, password_hash, role FROM users WHERE email = ?', p)
+    list.free(p)
+
+    if !row.has('id') {
+        map.free(row)
+        map.free(body)
+        c.json_error(401, 'Invalid email or password')
+        return
+    }
+
+    ok = auth.verify_password(body['password'], row['password_hash'])
+    map.free(body)
+    if !ok {
+        map.free(row)
+        c.json_error(401, 'Invalid email or password')
+        return
+    }
+
+    claims = map.new()
+    claims['sub'] = row['id']
+    claims['user'] = row['username']
+    claims['email'] = row['email']
+    claims['role'] = row['role']
+    claims['roles'] = row['role']
+    token = auth.jwt_sign(claims, c.config('jwt_secret'), 3600)
+    map.free(claims)
+
+    out = map.new()
+    out['access_token'] = token
+    out['token_type'] = 'bearer'
+    out['role'] = row['role']
+    map.free(row)
+    c.json(out)
+    map.free(out)
+}
+
+fn handle_me(c: web) {
+    claims = c.require_jwt(c.config('jwt_secret'))
+    if c.is_aborted() {
+        map.free(claims)
+        return
+    }
+    out = map.new()
+    out['id'] = claims['sub']
+    out['username'] = claims['user']
+    out['email'] = claims['email']
+    out['role'] = claims['role']
+    map.free(claims)
+    c.json(out)
+    map.free(out)
+}
+
+fn handle_create_article(c: web) {
+    claims = c.require_jwt(c.config('jwt_secret'))
+    if c.is_aborted() {
+        map.free(claims)
+        return
+    }
+    if !c.require_role('admin,editor') {
+        map.free(claims)
+        return
+    }
+    rules = article_schema()
+    body = c.validate(rules)
+    map.free(rules)
+    if c.is_aborted() {
+        map.free(claims)
+        map.free(body)
+        return
+    }
+
+    conn = c.db()
+    p = list.new()
+    p.push(body['title'])
+    p.push(body['body'])
+    p.push(claims['user'])
+    conn.exec_params('INSERT INTO articles (title, body, author) VALUES (?, ?, ?)', p)
+    aid = conn.last_id()
+    list.free(p)
+    map.free(claims)
+    map.free(body)
+
+    qp = list.new()
+    qp.push(to_text(aid))
+    tbl = conn.query_params('SELECT id, title, body, author FROM articles WHERE id = ?', qp)
+    list.free(qp)
+    c.status(201)
+    c.json_row(tbl, 0)
+    tbl.free()
+}
+
+fn handle_admin_users(c: web) {
+    claims = c.require_jwt(c.config('jwt_secret'))
+    if c.is_aborted() {
+        map.free(claims)
+        return
+    }
+    if !c.require_role('admin') {
+        map.free(claims)
+        return
+    }
+    map.free(claims)
+    conn = c.db()
+    tbl = conn.query('SELECT id, username, email, role FROM users ORDER BY id')
+    c.json_table(tbl)
+    tbl.free()
+}
+
+fn main() -> i32 {
+    conn = db.open(':memory:')
+    conn.exec('CREATE TABLE users (id INTEGER PRIMARY KEY AUTOINCREMENT, username TEXT NOT NULL, email TEXT UNIQUE NOT NULL, password_hash TEXT NOT NULL, role TEXT NOT NULL)')
+    conn.exec('CREATE TABLE articles (id INTEGER PRIMARY KEY AUTOINCREMENT, title TEXT NOT NULL, body TEXT NOT NULL, author TEXT NOT NULL)')
+
+    server = web.app()
+    server.attach_db(conn)
+    jwt_sec = env('JWT_SECRET')
+    if jwt_sec.len() == 0 {
+        jwt_sec = 'strand-auth-demo-jwt-secret-key-2026'
+    }
+    server.set('jwt_secret', jwt_sec)
+    server.api_info('Strand Auth & RBAC API', '1.0.0', 'PBKDF2 Password Hashing, HS256 JWT, and Role-Based Access Control')
+    server.enable_docs('/openapi.json', '/docs')
+
+    server.post('/auth/register', handle_register)
+    server.post('/auth/login', handle_login)
+    server.get('/auth/me', handle_me)
+    server.post('/api/articles', handle_create_article)
+    server.get('/api/admin/users', handle_admin_users)
+
+    rs = register_schema()
+    ls = login_schema()
+    as_map = article_schema()
+    server.doc_route('POST', '/auth/register', 'Register a new user', 'auth', false, rs)
+    server.doc_route('POST', '/auth/login', 'Authenticate and issue JWT', 'auth', false, ls)
+    server.doc_route('GET', '/auth/me', 'Inspect current authenticated user', 'auth', true)
+    server.doc_route('POST', '/api/articles', 'Create an article (editor/admin)', 'articles', true, as_map)
+    server.doc_route('GET', '/api/admin/users', 'List all users (admin only)', 'admin', true)
+    map.free(rs)
+    map.free(ls)
+    map.free(as_map)
+
+    if env('STRAND_AUTH_TEST').eq('1') {
+        // Register viewer + admin
+        r1 = server.dispatch('POST', '/auth/register', 'Content-Type: application/json\r\n', '{"username":"alice","email":"alice@example.com","password":"password123","role":"viewer"}')
+        r2 = server.dispatch('POST', '/auth/register', 'Content-Type: application/json\r\n', '{"username":"boss","email":"boss@example.com","password":"supersecret99","role":"admin"}')
+        r_dup = server.dispatch('POST', '/auth/register', 'Content-Type: application/json\r\n', '{"username":"alice2","email":"alice@example.com","password":"password123"}')
+        print(format('REGISTER_OK={}', r1['status'].eq('201') && r2['status'].eq('201') && r_dup['status'].eq('409')))
+        map.free(r1)
+        map.free(r2)
+        map.free(r_dup)
+
+        // Login wrong password -> 401
+        r_bad = server.dispatch('POST', '/auth/login', 'Content-Type: application/json\r\n', '{"email":"alice@example.com","password":"wrong"}')
+        print(format('BAD_PW_401={}', r_bad['status'].eq('401')))
+        map.free(r_bad)
+
+        // Login viewer + admin -> JWTs
+        r_vl = server.dispatch('POST', '/auth/login', 'Content-Type: application/json\r\n', '{"email":"alice@example.com","password":"password123"}')
+        v_body = map.parse_json(r_vl['body'])
+        v_tok = '' + v_body['access_token']
+        map.free(v_body)
+        map.free(r_vl)
+
+        r_al = server.dispatch('POST', '/auth/login', 'Content-Type: application/json\r\n', '{"email":"boss@example.com","password":"supersecret99"}')
+        a_body = map.parse_json(r_al['body'])
+        a_tok = '' + a_body['access_token']
+        map.free(a_body)
+        map.free(r_al)
+
+        // /auth/me with viewer token -> 200; without token -> 401
+        r_me = server.dispatch('GET', '/auth/me', 'Authorization: Bearer ' + v_tok + '\r\n', '')
+        r_no = server.dispatch('GET', '/auth/me', '', '')
+        print(format('ME_OK={}', r_me['status'].eq('200') && r_me['body'].contains('"username":"alice"') && r_no['status'].eq('401')))
+        map.free(r_me)
+        map.free(r_no)
+
+        // RBAC: viewer denied /api/articles (403) and /api/admin/users (403)
+        r_v_art = server.dispatch('POST', '/api/articles', 'Authorization: Bearer ' + v_tok + '\r\nContent-Type: application/json\r\n', '{"title":"Hello","body":"World content"}')
+        r_v_adm = server.dispatch('GET', '/api/admin/users', 'Authorization: Bearer ' + v_tok + '\r\n', '')
+        print(format('RBAC_DENY_OK={}', r_v_art['status'].eq('403') && r_v_adm['status'].eq('403')))
+        map.free(r_v_art)
+        map.free(r_v_adm)
+
+        // RBAC: admin allowed both (201 & 200, password hashes never leaked!)
+        r_a_art = server.dispatch('POST', '/api/articles', 'Authorization: Bearer ' + a_tok + '\r\nContent-Type: application/json\r\n', '{"title":"Release Notes","body":"Strand Step 5 shipped!"}')
+        r_a_adm = server.dispatch('GET', '/api/admin/users', 'Authorization: Bearer ' + a_tok + '\r\n', '')
+        print(format('RBAC_ALLOW_OK={}', r_a_art['status'].eq('201') && r_a_art['body'].contains('"author":"boss"') && r_a_adm['status'].eq('200') && !r_a_adm['body'].contains('pbkdf2_sha256')))
+        map.free(r_a_art)
+        map.free(r_a_adm)
+
+        server.free()
+        conn.close()
+        return 0
+    }
+
+    port_str = env('PORT')
+    port = 8082
+    if port_str.len() > 0 {
+        port = to_int(port_str)
+    }
+    print(format('Strand Auth & RBAC API running on http://127.0.0.1:{}', port))
+    server.listen(port)
+    server.free()
+    conn.close()
+    return 0
+}

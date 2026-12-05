@@ -373,6 +373,355 @@ const RESERVED: &[&str] = &[
     "web_html_escape",
     "web_render_string",
     "web_render_file",
+    "web_attach_db",
+    "web_api_info",
+    "web_doc_route",
+    "web_openapi_json",
+    "web_enable_docs",
+    "web_ws_route",
+    "web_bg_run",
+    "web_ctx_bg",
+    "web_task_status",
+    "web_task_result",
+    "web_wait_tasks",
+    "web_validate",
+    "web_is_aborted",
+    "web_bearer",
+    "web_require_jwt",
+    "web_require_role",
+    "web_ctx_db",
+    "web_resp_json_table",
+    "web_resp_json_row",
+    "web_json_error",
+    "value_path",
+    "value_param",
+    "value_send",
+    "value_db",
+    "value_background",
+    "auth_hash_password",
+    "auth_hash_password_iters",
+    "auth_verify_password",
+    "auth_jwt_sign",
+    "auth_jwt_verify",
+    "auth_jwt_valid",
+    "auth_jwt_decode",
+    "auth_bearer",
+    "auth_has_role",
+    "auth_has_any_role",
+    "api_validate",
+    "api_to_json",
+    "api_schema_json",
+    "api_table_json",
+    "api_row_json",
+    "task_id",
+    "task_name",
+    "task_payload",
+    "task_db",
+    "task_config",
+    "task_set_result",
+    "ws_connect",
+    "ws_send",
+    "ws_recv",
+    "ws_is_open",
+    "ws_path",
+    "ws_param",
+    "ws_query",
+    "ws_header",
+    "ws_db",
+    "ws_config",
+    "ws_join",
+    "ws_broadcast",
+    "ws_close",
+    "ws_free",
+    "value_html",
+    "value_theme",
+    "value_save_html",
+    "viz_chart",
+    "viz_size",
+    "viz_axis",
+    "viz_theme",
+    "viz_palette",
+    "viz_bins",
+    "viz_labels",
+    "viz_add_series",
+    "viz_add_xy",
+    "viz_add_ohlc",
+    "viz_from_table",
+    "viz_from_table_groups",
+    "viz_from_table_matrix",
+    "viz_from_table_ohlc",
+    "viz_svg",
+    "viz_embed_html",
+    "viz_html",
+    "viz_save_svg",
+    "viz_save_html",
+    "viz_save_png",
+    "viz_free",
+    "web_send_chart_png",
+    "dash_new",
+    "dash_subtitle",
+    "dash_theme",
+    "dash_export_url",
+    "dash_kpi",
+    "dash_filter_select",
+    "dash_filter_range",
+    "dash_filter_search",
+    "dash_add_chart",
+    "dash_add_table",
+    "dash_add_note",
+    "dash_html",
+    "dash_save_html",
+    "dash_free",
+    "value_size",
+    "value_rows",
+    "value_cols",
+    "value_sum",
+    "value_mean",
+    "value_min",
+    "value_max",
+    "value_var",
+    "value_stdev",
+    "value_prod",
+    "value_median",
+    "value_quantile",
+    "value_transpose",
+    "value_clip",
+    "value_cumsum",
+    "value_cumprod",
+    "np_seed",
+    "np_zeros",
+    "np_ones",
+    "np_full",
+    "np_arange",
+    "np_linspace",
+    "np_logspace",
+    "np_eye",
+    "np_diag",
+    "np_rand",
+    "np_randn",
+    "np_uniform",
+    "np_array",
+    "np_from_table",
+    "np_concat",
+    "np_stack",
+    "np_vstack",
+    "np_hstack",
+    "np_where",
+    "np_outer",
+    "nd_free",
+    "nd_ndim",
+    "nd_size",
+    "nd_len",
+    "nd_dim",
+    "nd_rows",
+    "nd_cols",
+    "nd_shape",
+    "nd_get",
+    "nd_at2",
+    "nd_at3",
+    "nd_at_nd",
+    "nd_set",
+    "nd_set2",
+    "nd_set3",
+    "nd_set_nd",
+    "nd_json",
+    "nd_text",
+    "nd_to_list",
+    "nd_to_table",
+    "nd_copy",
+    "nd_flatten",
+    "nd_reshape",
+    "nd_squeeze",
+    "nd_unsqueeze",
+    "nd_permute",
+    "nd_transpose",
+    "nd_slice",
+    "nd_mask",
+    "nd_add",
+    "nd_sub",
+    "nd_mul",
+    "nd_div",
+    "nd_pow",
+    "nd_gt",
+    "nd_ge",
+    "nd_lt",
+    "nd_le",
+    "nd_eq",
+    "nd_maximum",
+    "nd_minimum",
+    "nd_add_s",
+    "nd_sub_s",
+    "nd_rsub_s",
+    "nd_mul_s",
+    "nd_div_s",
+    "nd_rdiv_s",
+    "nd_pow_s",
+    "nd_gt_s",
+    "nd_lt_s",
+    "nd_neg",
+    "nd_abs",
+    "nd_sqrt",
+    "nd_exp",
+    "nd_log",
+    "nd_log10",
+    "nd_sin",
+    "nd_cos",
+    "nd_tan",
+    "nd_floor",
+    "nd_ceil",
+    "nd_round",
+    "nd_clip",
+    "nd_sum",
+    "nd_prod",
+    "nd_mean",
+    "nd_min",
+    "nd_max",
+    "nd_argmin",
+    "nd_argmax",
+    "nd_var",
+    "nd_std",
+    "nd_quantile",
+    "nd_median",
+    "nd_any",
+    "nd_all",
+    "nd_sort",
+    "nd_cumsum",
+    "nd_cumprod",
+    "nd_sum_axis",
+    "nd_mean_axis",
+    "nd_min_axis",
+    "nd_max_axis",
+    "nd_var_axis",
+    "nd_std_axis",
+    "nd_argmin_axis",
+    "nd_argmax_axis",
+    "nd_dot",
+    "nd_matmul",
+    "nd_norm",
+    "linalg_det",
+    "linalg_solve",
+    "linalg_inv",
+    "linalg_pinv",
+    "linalg_lstsq",
+    "linalg_cholesky",
+    "linalg_lu_l",
+    "linalg_lu_u",
+    "linalg_lu_p",
+    "linalg_qr_q",
+    "linalg_qr_r",
+    "linalg_svd_u",
+    "linalg_svd_s",
+    "linalg_svd_vt",
+    "linalg_eigvals",
+    "linalg_eigvecs",
+    "linalg_eig_real",
+    "linalg_rank",
+    "linalg_cond",
+    "linalg_trace",
+    "linalg_norm",
+    "sci_fft_real",
+    "sci_fft_imag",
+    "sci_ifft_real",
+    "sci_ifft_imag",
+    "sci_rfft_mag",
+    "sci_fftfreq",
+    "sci_convolve",
+    "sci_trapz",
+    "sci_simpson",
+    "sci_quad",
+    "sci_ode_rk4",
+    "sci_ode_rk45",
+    "sci_ode_sys_rk4",
+    "sci_interp_linear",
+    "sci_interp_cubic",
+    "sci_polyfit",
+    "sci_polyval",
+    "sci_brentq",
+    "sci_newton",
+    "sci_minimize_1d",
+    "sci_minimize_nm",
+    "sci_minimize_bfgs",
+    "stats_norm_pdf",
+    "stats_norm_cdf",
+    "stats_norm_ppf",
+    "stats_t_pdf",
+    "stats_t_cdf",
+    "stats_t_ppf",
+    "stats_chi2_pdf",
+    "stats_chi2_cdf",
+    "stats_chi2_ppf",
+    "stats_f_cdf",
+    "stats_binom_pmf",
+    "stats_binom_cdf",
+    "stats_poisson_pmf",
+    "stats_poisson_cdf",
+    "stats_ttest_1samp",
+    "stats_ttest_ind",
+    "stats_ttest_rel",
+    "stats_chisquare",
+    "stats_chi2_contingency",
+    "stats_anova",
+    "stats_pearsonr",
+    "stats_spearmanr",
+    "stats_mannwhitneyu",
+    "value_predict",
+    "value_labels",
+    "ml_linear_reg",
+    "ml_ridge",
+    "ml_lasso",
+    "ml_logistic_reg",
+    "ml_tree_clf",
+    "ml_tree_reg",
+    "ml_rf_clf",
+    "ml_rf_reg",
+    "ml_gbdt_reg",
+    "ml_gbdt_clf",
+    "ml_knn_clf",
+    "ml_knn_reg",
+    "ml_svm_clf",
+    "ml_naive_bayes",
+    "ml_kmeans",
+    "ml_dbscan",
+    "ml_pca",
+    "ml_standard_scaler",
+    "ml_minmax_scaler",
+    "ml_fit_any",
+    "ml_fit",
+    "ml_fit_x",
+    "ml_predict",
+    "ml_predict_proba",
+    "ml_fit_predict",
+    "ml_transform",
+    "ml_inverse_transform",
+    "ml_score",
+    "ml_weights",
+    "ml_intercept",
+    "ml_feature_importances",
+    "ml_centers",
+    "ml_labels",
+    "ml_inertia",
+    "ml_components",
+    "ml_explained_variance_ratio",
+    "ml_summary",
+    "ml_save",
+    "ml_load",
+    "ml_free",
+    "ml_accuracy",
+    "ml_precision",
+    "ml_recall",
+    "ml_f1",
+    "ml_roc_auc",
+    "ml_roc_curve",
+    "ml_confusion_matrix",
+    "ml_classification_report",
+    "ml_mse",
+    "ml_rmse",
+    "ml_mae",
+    "ml_r2",
+    "ml_silhouette",
+    "ml_split_mask",
+    "ml_take_rows",
+    "ml_cross_val_score",
     "open_bytes",
     "write_bytes",
     "append_text",
@@ -901,6 +1250,12 @@ fn resolve_type(ty: &ast::AstTy) -> Result<Ty> {
             "db" => Ok(Ty::Db),
             "app" => Ok(Ty::WebApp),
             "web" => Ok(Ty::WebCtx),
+            "ws" => Ok(Ty::WsConn),
+            "task" => Ok(Ty::WebTask),
+            "chart" => Ok(Ty::Chart),
+            "dash" => Ok(Ty::Dash),
+            "ndarray" | "array" => Ok(Ty::Array),
+            "model" => Ok(Ty::Model),
             "text" => Ok(Ty::Ptr(Box::new(Ty::I8))),
             other => {
                 let known = STRUCTS.with(|slots| slots.borrow().iter().any(|(found, _)| found == other));
@@ -1044,12 +1399,28 @@ impl<'a> Checker<'a> {
                 } = &lhs.kind
                 {
                     if !matches!(op, AssignOp::Eq) {
-                        return Err(CompileError::new(span, "a table cell is assigned with ="));
+                        return Err(CompileError::new(span, "an indexed cell is assigned with ="));
                     }
                     let base = self.check_expr(base, None)?;
-                    if base.ty != Ty::Table {
-                        return Err(CompileError::new(span, "a table cell is written sheet[row, col]"));
-                    }
+                    if base.ty == Ty::Array {
+                        if self.gpu {
+                            return Err(CompileError::new(span, "a gpu function cannot use an ndarray"));
+                        }
+                        let row = self.expect_int(index)?;
+                        let col_i = self.expect_int(col)?;
+                        let val = self.arg_f64(rhs)?;
+                        ir::StmtKind::Expr(ir::Expr {
+                            kind: ir::ExprKind::Call {
+                                name: "nd_set2".into(),
+                                args: vec![base, row, col_i, val],
+                                kind: CallKind::Builtin,
+                            },
+                            ty: Ty::Void,
+                            span,
+                        })
+                    } else if base.ty != Ty::Table {
+                        return Err(CompileError::new(span, "a table or ndarray cell is written x[row, col]"));
+                    } else {
                     let row = self.check_expr(index, Some(&Ty::I64))?;
                     let col = self.check_expr(col, Some(&Ty::I64))?;
                     let value = self.check_expr(rhs, None)?;
@@ -1078,6 +1449,7 @@ impl<'a> Checker<'a> {
                         ty: Ty::Void,
                         span,
                     })
+                    }
                 } else if let ast::ExprKind::Index {
                     base,
                     index,
@@ -1116,6 +1488,24 @@ impl<'a> Checker<'a> {
                             kind: ir::ExprKind::Call {
                                 name: call_name.to_string(),
                                 args: vec![base_checked, key, val],
+                                kind: CallKind::Builtin,
+                            },
+                            ty: Ty::Void,
+                            span,
+                        })
+                    } else if base_checked.ty == Ty::Array {
+                        if !matches!(op, AssignOp::Eq) {
+                            return Err(CompileError::new(span, "an ndarray element is assigned with ="));
+                        }
+                        if self.gpu {
+                            return Err(CompileError::new(span, "a gpu function cannot use an ndarray"));
+                        }
+                        let idx = self.expect_int(index)?;
+                        let val = self.arg_f64(rhs)?;
+                        ir::StmtKind::Expr(ir::Expr {
+                            kind: ir::ExprKind::Call {
+                                name: "nd_set".into(),
+                                args: vec![base_checked, idx, val],
                                 kind: CallKind::Builtin,
                             },
                             ty: Ty::Void,
@@ -1488,22 +1878,35 @@ impl<'a> Checker<'a> {
             ast::ExprKind::Index { base, index, index2 } => {
                 if let Some(col) = index2 {
                     if self.gpu {
-                        return Err(CompileError::new(span, "a gpu function cannot use a csv"));
+                        return Err(CompileError::new(span, "a gpu function cannot use 2D handle indexing"));
                     }
                     let base = self.check_expr(base, None)?;
-                    if base.ty != Ty::Table {
-                        return Err(CompileError::new(span, "a csv cell is written sheet[row, col]"));
-                    }
-                    let row = self.check_expr(index, Some(&Ty::I64))?;
-                    let col = self.check_expr(col, Some(&Ty::I64))?;
-                    ir::Expr {
-                        kind: ir::ExprKind::Call {
-                            name: "csv_at".into(),
-                            args: vec![base, row, col],
-                            kind: CallKind::Builtin,
-                        },
-                        ty: Ty::Ptr(Box::new(Ty::I8)),
-                        span,
+                    if base.ty == Ty::Array {
+                        let row = self.expect_int(index)?;
+                        let col = self.expect_int(col)?;
+                        ir::Expr {
+                            kind: ir::ExprKind::Call {
+                                name: "nd_at2".into(),
+                                args: vec![base, row, col],
+                                kind: CallKind::Builtin,
+                            },
+                            ty: Ty::F64,
+                            span,
+                        }
+                    } else if base.ty != Ty::Table {
+                        return Err(CompileError::new(span, "a csv or ndarray cell is written x[row, col]"));
+                    } else {
+                        let row = self.check_expr(index, Some(&Ty::I64))?;
+                        let col = self.check_expr(col, Some(&Ty::I64))?;
+                        ir::Expr {
+                            kind: ir::ExprKind::Call {
+                                name: "csv_at".into(),
+                                args: vec![base, row, col],
+                                kind: CallKind::Builtin,
+                            },
+                            ty: Ty::Ptr(Box::new(Ty::I8)),
+                            span,
+                        }
                     }
                 } else {
                 let base = self.check_expr(base, None)?;
@@ -1553,6 +1956,20 @@ impl<'a> Checker<'a> {
                             kind: CallKind::Builtin,
                         },
                         ty: str_ty(),
+                        span,
+                    }
+                } else if base.ty == Ty::Array {
+                    if self.gpu {
+                        return Err(CompileError::new(span, "a gpu function cannot use an ndarray"));
+                    }
+                    let index = self.expect_int(index)?;
+                    ir::Expr {
+                        kind: ir::ExprKind::Call {
+                            name: "nd_get".into(),
+                            args: vec![base, index],
+                            kind: CallKind::Builtin,
+                        },
+                        ty: Ty::F64,
                         span,
                     }
                 } else {
@@ -1713,6 +2130,12 @@ impl<'a> Checker<'a> {
             UnaryOp::Neg => {
                 let hint = expect.filter(|ty| ty.is_numeric());
                 let expr = self.check_expr(expr, hint)?;
+                if expr.ty == Ty::Array {
+                    if self.gpu {
+                        return Err(CompileError::new(span, "a gpu function cannot use an ndarray"));
+                    }
+                    return Ok(Self::builtin_call("nd_neg", vec![expr], Ty::Array, span));
+                }
                 if !expr.ty.is_numeric() {
                     return Err(CompileError::new(
                         span,
@@ -1805,6 +2228,47 @@ impl<'a> Checker<'a> {
                 ty: str_ty(),
                 span,
             });
+        }
+        if matches!(op, BinOp::Add | BinOp::Sub | BinOp::Mul | BinOp::Div)
+            && (left.ty == Ty::Array || right.ty == Ty::Array)
+        {
+            if self.gpu {
+                return Err(CompileError::new(span, "a gpu function cannot use an ndarray"));
+            }
+            let to_f64 = |e: ir::Expr| {
+                if e.ty == Ty::F64 {
+                    e
+                } else {
+                    ir::Expr { kind: ir::ExprKind::Cast { expr: Box::new(e) }, ty: Ty::F64, span }
+                }
+            };
+            if left.ty == Ty::Array && right.ty == Ty::Array {
+                let bname = match op {
+                    BinOp::Add => "nd_add",
+                    BinOp::Sub => "nd_sub",
+                    BinOp::Mul => "nd_mul",
+                    BinOp::Div => "nd_div",
+                    _ => unreachable!(),
+                };
+                return Ok(Self::builtin_call(bname, vec![left, right], Ty::Array, span));
+            } else if left.ty == Ty::Array && right.ty.is_numeric() {
+                let bname = match op {
+                    BinOp::Add => "nd_add_s",
+                    BinOp::Sub => "nd_sub_s",
+                    BinOp::Mul => "nd_mul_s",
+                    BinOp::Div => "nd_div_s",
+                    _ => unreachable!(),
+                };
+                return Ok(Self::builtin_call(bname, vec![left, to_f64(right)], Ty::Array, span));
+            } else if left.ty.is_numeric() && right.ty == Ty::Array {
+                return match op {
+                    BinOp::Add => Ok(Self::builtin_call("nd_add_s", vec![right, to_f64(left)], Ty::Array, span)),
+                    BinOp::Mul => Ok(Self::builtin_call("nd_mul_s", vec![right, to_f64(left)], Ty::Array, span)),
+                    BinOp::Sub => Ok(Self::builtin_call("nd_rsub_s", vec![to_f64(left), right], Ty::Array, span)),
+                    BinOp::Div => Ok(Self::builtin_call("nd_rdiv_s", vec![to_f64(left), right], Ty::Array, span)),
+                    _ => unreachable!(),
+                };
+            }
         }
         let ty = match op {
             BinOp::Add | BinOp::Sub => self.arith_or_ptr(op, &left, &right, span)?,
@@ -3654,8 +4118,8 @@ impl<'a> Checker<'a> {
                 let mut checked = vec![self.arg_str(&args[0])?];
                 for arg in args.iter().skip(1) {
                     let value = self.check_expr(arg, None)?;
-                    if value.ty != text && !value.ty.is_numeric() && value.ty != Ty::Bool && value.ty != Ty::List && value.ty != Ty::Map {
-                        return Err(CompileError::new(arg.span, "format fills {} with text, a number, bool, list, or map"));
+                    if value.ty != text && !value.ty.is_numeric() && value.ty != Ty::Bool && value.ty != Ty::List && value.ty != Ty::Map && value.ty != Ty::Array && value.ty != Ty::Model {
+                        return Err(CompileError::new(arg.span, "format fills {} with text, a number, bool, list, map, ndarray, or model"));
                     }
                     checked.push(value);
                 }
@@ -3830,6 +4294,41 @@ impl<'a> Checker<'a> {
         let Some((_, form)) = crate::math::lookup(name) else {
             return Err(CompileError::new(span, format!("unknown prelude function '{name}'")));
         };
+        if let Some(a0) = args.first() {
+            let first_probe = self.check_expr(a0, None)?;
+            if first_probe.ty == Ty::Array {
+                if self.gpu {
+                    return Err(CompileError::new(span, "a gpu function cannot use an ndarray"));
+                }
+                if name == "pow" {
+                    self.one_name(args, 2, span, "pow")?;
+                    let rhs = self.check_expr(&args[1], None)?;
+                    if rhs.ty == Ty::Array {
+                        return Ok(Self::builtin_call("nd_pow", vec![first_probe, rhs], Ty::Array, span));
+                    }
+                    let rhs_f = self.arg_f64(&args[1])?;
+                    return Ok(Self::builtin_call("nd_pow_s", vec![first_probe, rhs_f], Ty::Array, span));
+                }
+                let nd_fn = match name {
+                    "abs" => Some("nd_abs"),
+                    "sqrt" => Some("nd_sqrt"),
+                    "exp" => Some("nd_exp"),
+                    "log" => Some("nd_log"),
+                    "log10" => Some("nd_log10"),
+                    "sin" => Some("nd_sin"),
+                    "cos" => Some("nd_cos"),
+                    "tan" => Some("nd_tan"),
+                    "floor" => Some("nd_floor"),
+                    "ceil" => Some("nd_ceil"),
+                    "round" => Some("nd_round"),
+                    _ => None,
+                };
+                if let Some(target) = nd_fn {
+                    self.one_name(args, 1, span, name)?;
+                    return Ok(Self::builtin_call(target, vec![first_probe], Ty::Array, span));
+                }
+            }
+        }
         let need = crate::math::arity(form);
         if args.len() != need {
             let message = if need == 0 {
@@ -3971,6 +4470,123 @@ impl<'a> Checker<'a> {
         })
     }
 
+    fn arg_ws_conn(&mut self, arg: &ast::Expr, span: Span, name: &str) -> Result<ir::Expr> {
+        let expr = self.check_expr(arg, None)?;
+        if expr.ty != Ty::WsConn {
+            return Err(CompileError::new(span, format!("{name} expects a ws connection")));
+        }
+        Ok(expr)
+    }
+
+    fn arg_web_task(&mut self, arg: &ast::Expr, span: Span, name: &str) -> Result<ir::Expr> {
+        let expr = self.check_expr(arg, None)?;
+        if expr.ty != Ty::WebTask {
+            return Err(CompileError::new(span, format!("{name} expects a background task context")));
+        }
+        Ok(expr)
+    }
+
+    fn arg_chart(&mut self, arg: &ast::Expr, span: Span, name: &str) -> Result<ir::Expr> {
+        let expr = self.check_expr(arg, None)?;
+        if expr.ty != Ty::Chart {
+            return Err(CompileError::new(span, format!("{name} expects a chart")));
+        }
+        Ok(expr)
+    }
+
+    fn arg_dash(&mut self, arg: &ast::Expr, span: Span, name: &str) -> Result<ir::Expr> {
+        let expr = self.check_expr(arg, None)?;
+        if expr.ty != Ty::Dash {
+            return Err(CompileError::new(span, format!("{name} expects a dashboard")));
+        }
+        Ok(expr)
+    }
+
+    fn arg_array(&mut self, arg: &ast::Expr, span: Span, name: &str) -> Result<ir::Expr> {
+        let expr = self.check_expr(arg, None)?;
+        if expr.ty != Ty::Array {
+            return Err(CompileError::new(span, format!("{name} expects an ndarray")));
+        }
+        Ok(expr)
+    }
+
+    fn arg_model(&mut self, arg: &ast::Expr, span: Span, name: &str) -> Result<ir::Expr> {
+        let expr = self.check_expr(arg, None)?;
+        if expr.ty != Ty::Model {
+            return Err(CompileError::new(span, format!("{name} expects a model")));
+        }
+        Ok(expr)
+    }
+
+    fn arg_fn_sig(&mut self, arg: &ast::Expr, span: Span, name: &str, want_params: &[Ty], want_ret: &Ty, desc: &str) -> Result<ir::Expr> {
+        let ast::ExprKind::Var(fname) = &arg.kind else {
+            return Err(CompileError::new(span, format!("{name} expects a function name ({desc})")));
+        };
+        let Some(sig) = self.sigs.get(fname) else {
+            return Err(CompileError::new(arg.span, format!("unknown function '{fname}'")));
+        };
+        if sig.gpu {
+            return Err(CompileError::new(arg.span, format!("callback '{fname}' cannot be a gpu function")));
+        }
+        let ok = sig.params.len() == want_params.len()
+            && sig.params.iter().zip(want_params.iter()).all(|((_, p), w)| p == w)
+            && &sig.ret == want_ret;
+        if !ok {
+            return Err(CompileError::new(arg.span, format!("function '{fname}' must have signature {desc}")));
+        }
+        Ok(ir::Expr {
+            kind: ir::ExprKind::FnRef(fname.clone()),
+            ty: Ty::Ptr(Box::new(Ty::Void)),
+            span: arg.span,
+        })
+    }
+
+    fn arg_ws_handler(&mut self, arg: &ast::Expr, span: Span, name: &str) -> Result<ir::Expr> {
+        let ast::ExprKind::Var(fname) = &arg.kind else {
+            return Err(CompileError::new(span, format!("{name} expects a WebSocket handler function name")));
+        };
+        let Some(sig) = self.sigs.get(fname) else {
+            return Err(CompileError::new(arg.span, format!("unknown handler function '{fname}'")));
+        };
+        if sig.gpu {
+            return Err(CompileError::new(arg.span, format!("handler '{fname}' cannot be a gpu function")));
+        }
+        if sig.params.len() != 1 || sig.params[0].1 != Ty::WsConn || sig.ret != Ty::Void {
+            return Err(CompileError::new(
+                arg.span,
+                format!("WebSocket handler '{fname}' must have signature fn {fname}(s: ws)"),
+            ));
+        }
+        Ok(ir::Expr {
+            kind: ir::ExprKind::FnRef(fname.clone()),
+            ty: Ty::Ptr(Box::new(Ty::Void)),
+            span: arg.span,
+        })
+    }
+
+    fn arg_task_handler(&mut self, arg: &ast::Expr, span: Span, name: &str) -> Result<ir::Expr> {
+        let ast::ExprKind::Var(fname) = &arg.kind else {
+            return Err(CompileError::new(span, format!("{name} expects a task function name")));
+        };
+        let Some(sig) = self.sigs.get(fname) else {
+            return Err(CompileError::new(arg.span, format!("unknown task function '{fname}'")));
+        };
+        if sig.gpu {
+            return Err(CompileError::new(arg.span, format!("task '{fname}' cannot be a gpu function")));
+        }
+        if sig.params.len() != 1 || sig.params[0].1 != Ty::WebTask || sig.ret != Ty::Void {
+            return Err(CompileError::new(
+                arg.span,
+                format!("background task '{fname}' must have signature fn {fname}(t: task)"),
+            ));
+        }
+        Ok(ir::Expr {
+            kind: ir::ExprKind::FnRef(fname.clone()),
+            ty: Ty::Ptr(Box::new(Ty::Void)),
+            span: arg.span,
+        })
+    }
+
     fn arg_bool(&mut self, arg: &ast::Expr, span: Span, name: &str) -> Result<ir::Expr> {
         let expr = self.check_expr(arg, Some(&Ty::Bool))?;
         if expr.ty != Ty::Bool {
@@ -4028,8 +4644,13 @@ impl<'a> Checker<'a> {
                     Ty::Map => "map_free",
                     Ty::Db => "db_close",
                     Ty::WebApp => "web_free",
+                    Ty::WsConn => "ws_free",
+                    Ty::Chart => "viz_free",
+                    Ty::Dash => "dash_free",
+                    Ty::Array => "nd_free",
+                    Ty::Model => "ml_free",
                     Ty::Ptr(_) => "data_free",
-                    _ => return Err(CompileError::new(span, "free expects a table, list, map, db, app, or text")),
+                    _ => return Err(CompileError::new(span, "free expects a table, list, map, db, app, ws, chart, dash, ndarray, model, or text")),
                 };
                 return Ok(Some(Self::builtin_call(target, vec![first], Ty::Void, span)));
             }
@@ -4038,6 +4659,7 @@ impl<'a> Checker<'a> {
                 let first = self.check_expr(&args[0], None)?;
                 return match first.ty {
                     Ty::Db => Ok(Some(Self::builtin_call("db_close", vec![first], Ty::Void, span))),
+                    Ty::WsConn => Ok(Some(Self::builtin_call("ws_close", vec![first], Ty::Void, span))),
                     _ => self.check_builtin("close", args, span).map(Some),
                 };
             }
@@ -4053,6 +4675,10 @@ impl<'a> Checker<'a> {
                         let key = self.arg_str(&args[1])?;
                         Ok(Some(Self::builtin_call("web_query", vec![first, key], text, span)))
                     }
+                    Ty::WsConn => {
+                        let key = self.arg_str(&args[1])?;
+                        Ok(Some(Self::builtin_call("ws_query", vec![first, key], text, span)))
+                    }
                     _ => self.check_builtin("csv_query", args, span).map(Some),
                 };
             }
@@ -4063,7 +4689,9 @@ impl<'a> Checker<'a> {
                 return match first.ty {
                     Ty::WebApp => Ok(Some(Self::builtin_call("web_get_config", vec![first, key], text, span))),
                     Ty::WebCtx => Ok(Some(Self::builtin_call("web_ctx_config", vec![first, key], text, span))),
-                    _ => Err(CompileError::new(span, "config expects a web app or web request context")),
+                    Ty::WsConn => Ok(Some(Self::builtin_call("ws_config", vec![first, key], text, span))),
+                    Ty::WebTask => Ok(Some(Self::builtin_call("task_config", vec![first, key], text, span))),
+                    _ => Err(CompileError::new(span, "config expects a web app, web context, ws, or task")),
                 };
             }
             "value_header" => {
@@ -4074,7 +4702,93 @@ impl<'a> Checker<'a> {
                         let key = self.arg_str(&args[1])?;
                         Ok(Some(Self::builtin_call("web_header", vec![first, key], text, span)))
                     }
+                    Ty::WsConn => {
+                        let key = self.arg_str(&args[1])?;
+                        Ok(Some(Self::builtin_call("ws_header", vec![first, key], text, span)))
+                    }
                     _ => self.check_builtin("csv_header", args, span).map(Some),
+                };
+            }
+            "value_path" => {
+                self.one_name(args, 1, span, "path")?;
+                let first = self.check_expr(&args[0], None)?;
+                return match first.ty {
+                    Ty::WebCtx => Ok(Some(Self::builtin_call("web_path", vec![first], text, span))),
+                    Ty::WsConn => Ok(Some(Self::builtin_call("ws_path", vec![first], text, span))),
+                    _ => Err(CompileError::new(span, "path expects a web context or ws connection")),
+                };
+            }
+            "value_param" => {
+                self.one_name(args, 2, span, "param")?;
+                let first = self.check_expr(&args[0], None)?;
+                let key = self.arg_str(&args[1])?;
+                return match first.ty {
+                    Ty::WebCtx => Ok(Some(Self::builtin_call("web_param", vec![first, key], text, span))),
+                    Ty::WsConn => Ok(Some(Self::builtin_call("ws_param", vec![first, key], text, span))),
+                    _ => Err(CompileError::new(span, "param expects a web context or ws connection")),
+                };
+            }
+            "value_send" => {
+                if let Some(a0) = args.first() {
+                    let t0 = self.check_expr(a0, None)?.ty;
+                    if t0 == Ty::WsConn {
+                        return self.check_core_builtin("ws_send", args, span);
+                    }
+                }
+                return self.check_core_builtin("web_send", args, span);
+            }
+            "value_db" => {
+                self.one_name(args, 1, span, "db")?;
+                let first = self.check_expr(&args[0], None)?;
+                return match first.ty {
+                    Ty::WebCtx => Ok(Some(Self::builtin_call("web_ctx_db", vec![first], Ty::Db, span))),
+                    Ty::WsConn => Ok(Some(Self::builtin_call("ws_db", vec![first], Ty::Db, span))),
+                    Ty::WebTask => Ok(Some(Self::builtin_call("task_db", vec![first], Ty::Db, span))),
+                    _ => Err(CompileError::new(span, "db() expects a web context, ws connection, or task")),
+                };
+            }
+            "value_background" => {
+                self.one_name(args, 4, span, "background")?;
+                let first = self.check_expr(&args[0], None)?;
+                let tname = self.arg_str(&args[1])?;
+                let handler = self.arg_task_handler(&args[2], span, "background")?;
+                let payload = self.arg_str(&args[3])?;
+                return match first.ty {
+                    Ty::WebApp => Ok(Some(Self::builtin_call("web_bg_run", vec![first, tname, handler, payload], text, span))),
+                    Ty::WebCtx => Ok(Some(Self::builtin_call("web_ctx_bg", vec![first, tname, handler, payload], text, span))),
+                    _ => Err(CompileError::new(span, "background expects a web app or web context")),
+                };
+            }
+            "value_html" => {
+                if let Some(a0) = args.first() {
+                    let t0 = self.check_expr(a0, None)?.ty;
+                    match t0 {
+                        Ty::WebCtx => return self.check_core_builtin("web_resp_html", args, span),
+                        Ty::Chart => return self.check_core_builtin("viz_html", args, span),
+                        Ty::Dash => return self.check_core_builtin("dash_html", args, span),
+                        _ => {}
+                    }
+                }
+                return Err(CompileError::new(span, "html expects a web context, chart, or dashboard"));
+            }
+            "value_theme" => {
+                self.one_name(args, 2, span, "theme")?;
+                let first = self.check_expr(&args[0], None)?;
+                let mode = self.arg_str(&args[1])?;
+                return match first.ty {
+                    Ty::Chart => Ok(Some(Self::builtin_call("viz_theme", vec![first, mode], Ty::Void, span))),
+                    Ty::Dash => Ok(Some(Self::builtin_call("dash_theme", vec![first, mode], Ty::Void, span))),
+                    _ => Err(CompileError::new(span, "theme expects a chart or dashboard")),
+                };
+            }
+            "value_save_html" => {
+                self.one_name(args, 2, span, "save_html")?;
+                let first = self.check_expr(&args[0], None)?;
+                let path = self.arg_str(&args[1])?;
+                return match first.ty {
+                    Ty::Chart => Ok(Some(Self::builtin_call("viz_save_html", vec![first, path], Ty::Bool, span))),
+                    Ty::Dash => Ok(Some(Self::builtin_call("dash_save_html", vec![first, path], Ty::Bool, span))),
+                    _ => Err(CompileError::new(span, "save_html expects a chart or dashboard")),
                 };
             }
             "value_len" => {
@@ -4083,13 +4797,55 @@ impl<'a> Checker<'a> {
                 return match first.ty {
                     Ty::List => Ok(Some(Self::builtin_call("list_len", vec![first], Ty::I64, span))),
                     Ty::Map => Ok(Some(Self::builtin_call("dict_len", vec![first], Ty::I64, span))),
+                    Ty::Array => Ok(Some(Self::builtin_call("nd_len", vec![first], Ty::I64, span))),
                     _ => self.check_builtin("text_len", args, span).map(Some),
                 };
             }
+            "value_size" => {
+                if let Some(a0) = args.first() {
+                    if self.check_expr(a0, None)?.ty == Ty::Array {
+                        return self.check_core_builtin("nd_size", args, span);
+                    }
+                }
+                return self.check_core_builtin("viz_size", args, span);
+            }
+            "value_rows" => {
+                if let Some(a0) = args.first() {
+                    if self.check_expr(a0, None)?.ty == Ty::Array {
+                        return self.check_core_builtin("nd_rows", args, span);
+                    }
+                }
+                return self.check_builtin("csv_rows", args, span).map(Some);
+            }
+            "value_cols" => {
+                if let Some(a0) = args.first() {
+                    if self.check_expr(a0, None)?.ty == Ty::Array {
+                        return self.check_core_builtin("nd_cols", args, span);
+                    }
+                }
+                return self.check_builtin("csv_cols", args, span).map(Some);
+            }
+            "value_sum" | "value_mean" | "value_min" | "value_max" | "value_var" | "value_stdev"
+            | "value_prod" | "value_median" | "value_quantile" | "value_transpose" | "value_clip"
+            | "value_cumsum" | "value_cumprod" => {
+                let suffix = &name["value_".len()..];
+                if let Some(a0) = args.first() {
+                    if self.check_expr(a0, None)?.ty == Ty::Array {
+                        let nd_name = if suffix == "stdev" { "nd_std".to_string() } else { format!("nd_{suffix}") };
+                        return self.check_core_builtin(&nd_name, args, span);
+                    }
+                }
+                let csv_name = format!("csv_{suffix}");
+                return self.check_builtin(&csv_name, args, span).map(Some);
+            }
             "value_slice" => {
                 if let Some(a0) = args.first() {
-                    if self.check_expr(a0, None)?.ty == Ty::List {
+                    let t0 = self.check_expr(a0, None)?.ty;
+                    if t0 == Ty::List {
                         return self.check_core_builtin("list_slice", args, span);
+                    }
+                    if t0 == Ty::Array {
+                        return self.check_core_builtin("nd_slice", args, span);
                     }
                 }
                 return self.check_builtin("text_slice", args, span).map(Some);
@@ -4120,6 +4876,7 @@ impl<'a> Checker<'a> {
                 return match first.ty {
                     Ty::List => Ok(Some(Self::builtin_call("list_json", vec![first], text, span))),
                     Ty::Map => Ok(Some(Self::builtin_call("map_json", vec![first], text, span))),
+                    Ty::Array => Ok(Some(Self::builtin_call("nd_json", vec![first], text, span))),
                     _ => self.check_builtin("json_text", args, span).map(Some),
                 };
             }
@@ -4128,6 +4885,7 @@ impl<'a> Checker<'a> {
                     match self.check_expr(a0, None)?.ty {
                         Ty::List => return self.check_core_builtin("list_set", args, span),
                         Ty::Map => return self.check_core_builtin("map_set", args, span),
+                        Ty::Array => return self.check_core_builtin("nd_set", args, span),
                         Ty::WebApp => return self.check_core_builtin("web_set_config", args, span),
                         Ty::WebCtx => return self.check_core_builtin("web_local_set", args, span),
                         _ => {}
@@ -4166,8 +4924,12 @@ impl<'a> Checker<'a> {
             }
             "value_sort" => {
                 if let Some(a0) = args.first() {
-                    if self.check_expr(a0, None)?.ty == Ty::List {
+                    let t0 = self.check_expr(a0, None)?.ty;
+                    if t0 == Ty::List {
                         return self.check_core_builtin("list_sort", args, span);
+                    }
+                    if t0 == Ty::Array {
+                        return self.check_core_builtin("nd_sort", args, span);
                     }
                 }
                 return self.check_builtin("csv_sort", args, span).map(Some);
@@ -4182,8 +4944,10 @@ impl<'a> Checker<'a> {
             }
             "value_join" => {
                 if let Some(a0) = args.first() {
-                    if self.check_expr(a0, None)?.ty == Ty::List {
-                        return self.check_core_builtin("list_join", args, span);
+                    match self.check_expr(a0, None)?.ty {
+                        Ty::List => return self.check_core_builtin("list_join", args, span),
+                        Ty::WsConn => return self.check_core_builtin("ws_join", args, span),
+                        _ => {}
                     }
                 }
                 return self.check_builtin("csv_join", args, span).map(Some);
@@ -4193,12 +4957,13 @@ impl<'a> Checker<'a> {
                     match self.check_expr(a0, None)?.ty {
                         Ty::List => return self.check_core_builtin("list_get", args, span),
                         Ty::Map => return self.check_core_builtin("map_get", args, span),
+                        Ty::Array => return self.check_core_builtin("nd_get", args, span),
                         Ty::WebApp => return self.check_core_builtin("web_get", args, span),
                         Ty::WebCtx => return self.check_core_builtin("web_local_get", args, span),
                         _ => {}
                     }
                 }
-                return Err(CompileError::new(span, "get expects a list, map, app, or web context"));
+                return Err(CompileError::new(span, "get expects a list, map, ndarray, app, or web context"));
             }
             "value_has" => {
                 if let Some(a0) = args.first() {
@@ -4257,8 +5022,12 @@ impl<'a> Checker<'a> {
                     return Ok(Some(Self::builtin_call("map_json", vec![val], text, span)));
                 } else if val.ty == Ty::Table {
                     return Ok(Some(Self::builtin_call("csv_text", vec![val], text, span)));
+                } else if val.ty == Ty::Array {
+                    return Ok(Some(Self::builtin_call("nd_text", vec![val], text, span)));
+                } else if val.ty == Ty::Model {
+                    return Ok(Some(Self::builtin_call("ml_summary", vec![val], text, span)));
                 }
-                return Err(CompileError::new(span, "to_text expects text, a number, bool, list, map, or table"));
+                return Err(CompileError::new(span, "to_text expects text, a number, bool, list, map, table, ndarray, or model"));
             }
             "to_int" => {
                 self.one_name(args, 1, span, name)?;
@@ -4784,6 +5553,1003 @@ impl<'a> Checker<'a> {
                 self.one_name(args, 3, span, "abort")?;
                 let c = self.arg_web_ctx(&args[0], span, "abort")?;
                 return Ok(Some(Self::builtin_call("web_abort", vec![c, self.arg_i64(&args[1])?, self.arg_str(&args[2])?], Ty::Void, span)));
+            }
+            "web_attach_db" => {
+                self.one_name(args, 2, span, "attach_db")?;
+                let app = self.arg_web_app(&args[0], span, "attach_db")?;
+                let conn = self.arg_db(&args[1], span, "attach_db")?;
+                return Ok(Some(Self::builtin_call("web_attach_db", vec![app, conn], Ty::Void, span)));
+            }
+            "web_api_info" => {
+                self.one_name(args, 4, span, "api_info")?;
+                let app = self.arg_web_app(&args[0], span, "api_info")?;
+                return Ok(Some(Self::builtin_call("web_api_info", vec![app, self.arg_str(&args[1])?, self.arg_str(&args[2])?, self.arg_str(&args[3])?], Ty::Void, span)));
+            }
+            "web_doc_route" => {
+                if args.len() != 6 && args.len() != 7 {
+                    return Err(CompileError::new(span, "doc_route expects 5 or 6 arguments: (method, pattern, summary, tag, auth_required[, rules_map])"));
+                }
+                let app = self.arg_web_app(&args[0], span, "doc_route")?;
+                let m = self.arg_str(&args[1])?;
+                let pat = self.arg_str(&args[2])?;
+                let summary = self.arg_str(&args[3])?;
+                let tag = self.arg_str(&args[4])?;
+                let auth_req = self.arg_bool(&args[5], span, "doc_route")?;
+                let schema = if args.len() == 7 {
+                    self.arg_map(&args[6], span, "doc_route")?
+                } else {
+                    ir::Expr { kind: ir::ExprKind::Null, ty: Ty::Ptr(Box::new(Ty::Void)), span }
+                };
+                return Ok(Some(Self::builtin_call("web_doc_route", vec![app, m, pat, summary, tag, auth_req, schema], Ty::Void, span)));
+            }
+            "web_openapi_json" => {
+                self.one_name(args, 1, span, "openapi_json")?;
+                let app = self.arg_web_app(&args[0], span, "openapi_json")?;
+                return Ok(Some(Self::builtin_call("web_openapi_json", vec![app], text, span)));
+            }
+            "web_enable_docs" => {
+                self.one_name(args, 3, span, "enable_docs")?;
+                let app = self.arg_web_app(&args[0], span, "enable_docs")?;
+                return Ok(Some(Self::builtin_call("web_enable_docs", vec![app, self.arg_str(&args[1])?, self.arg_str(&args[2])?], Ty::Void, span)));
+            }
+            "web_ws_route" => {
+                self.one_name(args, 3, span, "ws")?;
+                let app = self.arg_web_app(&args[0], span, "ws")?;
+                let pat = self.arg_str(&args[1])?;
+                let h = self.arg_ws_handler(&args[2], span, "ws")?;
+                return Ok(Some(Self::builtin_call("web_ws_route", vec![app, pat, h], Ty::Void, span)));
+            }
+            "web_task_status" | "web_task_result" => {
+                self.one_name(args, 2, span, name)?;
+                let app = self.arg_web_app(&args[0], span, name)?;
+                return Ok(Some(Self::builtin_call(name, vec![app, self.arg_str(&args[1])?], text, span)));
+            }
+            "web_wait_tasks" => {
+                self.one_name(args, 1, span, "wait_tasks")?;
+                let app = self.arg_web_app(&args[0], span, "wait_tasks")?;
+                return Ok(Some(Self::builtin_call("web_wait_tasks", vec![app], Ty::Void, span)));
+            }
+            "web_validate" => {
+                self.one_name(args, 2, span, "validate")?;
+                let c = self.arg_web_ctx(&args[0], span, "validate")?;
+                let rules = self.arg_map(&args[1], span, "validate")?;
+                return Ok(Some(Self::builtin_call("web_validate", vec![c, rules], Ty::Map, span)));
+            }
+            "web_is_aborted" => {
+                self.one_name(args, 1, span, "is_aborted")?;
+                let c = self.arg_web_ctx(&args[0], span, "is_aborted")?;
+                return Ok(Some(Self::builtin_call("web_is_aborted", vec![c], Ty::Bool, span)));
+            }
+            "web_bearer" => {
+                self.one_name(args, 1, span, "bearer")?;
+                let c = self.arg_web_ctx(&args[0], span, "bearer")?;
+                return Ok(Some(Self::builtin_call("web_bearer", vec![c], text, span)));
+            }
+            "web_require_jwt" => {
+                self.one_name(args, 2, span, "require_jwt")?;
+                let c = self.arg_web_ctx(&args[0], span, "require_jwt")?;
+                return Ok(Some(Self::builtin_call("web_require_jwt", vec![c, self.arg_str(&args[1])?], Ty::Map, span)));
+            }
+            "web_require_role" => {
+                self.one_name(args, 2, span, "require_role")?;
+                let c = self.arg_web_ctx(&args[0], span, "require_role")?;
+                return Ok(Some(Self::builtin_call("web_require_role", vec![c, self.arg_str(&args[1])?], Ty::Bool, span)));
+            }
+            "web_resp_json_table" => {
+                self.one_name(args, 2, span, "json_table")?;
+                let c = self.arg_web_ctx(&args[0], span, "json_table")?;
+                let tbl = self.arg_table(&args[1], span, "json_table")?;
+                return Ok(Some(Self::builtin_call("web_resp_json_table", vec![c, tbl], Ty::Void, span)));
+            }
+            "web_resp_json_row" => {
+                self.one_name(args, 3, span, "json_row")?;
+                let c = self.arg_web_ctx(&args[0], span, "json_row")?;
+                let tbl = self.arg_table(&args[1], span, "json_row")?;
+                let idx = self.arg_i64(&args[2])?;
+                return Ok(Some(Self::builtin_call("web_resp_json_row", vec![c, tbl, idx], Ty::Void, span)));
+            }
+            "web_json_error" => {
+                self.one_name(args, 3, span, "json_error")?;
+                let c = self.arg_web_ctx(&args[0], span, "json_error")?;
+                return Ok(Some(Self::builtin_call("web_json_error", vec![c, self.arg_i64(&args[1])?, self.arg_str(&args[2])?], Ty::Void, span)));
+            }
+            /* --- auth module --- */
+            "auth_hash_password" | "auth_bearer" => {
+                self.one_name(args, 1, span, name)?;
+                return Ok(Some(Self::builtin_call(name, vec![self.arg_str(&args[0])?], text, span)));
+            }
+            "auth_hash_password_iters" => {
+                self.one_name(args, 2, span, "auth.hash_password_iters")?;
+                return Ok(Some(Self::builtin_call(name, vec![self.arg_str(&args[0])?, self.arg_i64(&args[1])?], text, span)));
+            }
+            "auth_verify_password" | "auth_jwt_valid" | "auth_has_role" | "auth_has_any_role" => {
+                self.one_name(args, 2, span, name)?;
+                return Ok(Some(Self::builtin_call(name, vec![self.arg_str(&args[0])?, self.arg_str(&args[1])?], Ty::Bool, span)));
+            }
+            "auth_jwt_sign" => {
+                self.one_name(args, 3, span, "auth.jwt_sign")?;
+                let claims = self.arg_map(&args[0], span, "auth.jwt_sign")?;
+                let sec = self.arg_str(&args[1])?;
+                let ttl = self.arg_i64(&args[2])?;
+                return Ok(Some(Self::builtin_call("auth_jwt_sign", vec![claims, sec, ttl], text, span)));
+            }
+            "auth_jwt_verify" => {
+                self.one_name(args, 2, span, "auth.jwt_verify")?;
+                return Ok(Some(Self::builtin_call("auth_jwt_verify", vec![self.arg_str(&args[0])?, self.arg_str(&args[1])?], Ty::Map, span)));
+            }
+            "auth_jwt_decode" => {
+                self.one_name(args, 1, span, "auth.jwt_decode")?;
+                return Ok(Some(Self::builtin_call("auth_jwt_decode", vec![self.arg_str(&args[0])?], Ty::Map, span)));
+            }
+            /* --- api module --- */
+            "api_validate" => {
+                self.one_name(args, 2, span, "api.validate")?;
+                let data = self.arg_map(&args[0], span, "api.validate")?;
+                let rules = self.arg_map(&args[1], span, "api.validate")?;
+                return Ok(Some(Self::builtin_call("api_validate", vec![data, rules], Ty::List, span)));
+            }
+            "api_to_json" => {
+                self.one_name(args, 2, span, "api.to_json")?;
+                let data = self.arg_map(&args[0], span, "api.to_json")?;
+                let rules = self.arg_map(&args[1], span, "api.to_json")?;
+                return Ok(Some(Self::builtin_call("api_to_json", vec![data, rules], text, span)));
+            }
+            "api_schema_json" => {
+                self.one_name(args, 1, span, "api.schema_json")?;
+                let rules = self.arg_map(&args[0], span, "api.schema_json")?;
+                return Ok(Some(Self::builtin_call("api_schema_json", vec![rules], text, span)));
+            }
+            "api_table_json" => {
+                self.one_name(args, 1, span, "api.table_json")?;
+                let tbl = self.arg_table(&args[0], span, "api.table_json")?;
+                return Ok(Some(Self::builtin_call("api_table_json", vec![tbl], text, span)));
+            }
+            "api_row_json" => {
+                self.one_name(args, 2, span, "api.row_json")?;
+                let tbl = self.arg_table(&args[0], span, "api.row_json")?;
+                let idx = self.arg_i64(&args[1])?;
+                return Ok(Some(Self::builtin_call("api_row_json", vec![tbl, idx], text, span)));
+            }
+            /* --- task context --- */
+            "task_id" | "task_name" | "task_payload" => {
+                self.one_name(args, 1, span, name)?;
+                let t = self.arg_web_task(&args[0], span, name)?;
+                return Ok(Some(Self::builtin_call(name, vec![t], text, span)));
+            }
+            "task_set_result" => {
+                self.one_name(args, 2, span, "set_result")?;
+                let t = self.arg_web_task(&args[0], span, "set_result")?;
+                return Ok(Some(Self::builtin_call("task_set_result", vec![t, self.arg_str(&args[1])?], Ty::Void, span)));
+            }
+            /* --- ws module & handle --- */
+            "ws_connect" => {
+                self.one_name(args, 1, span, "ws.connect")?;
+                return Ok(Some(Self::builtin_call("ws_connect", vec![self.arg_str(&args[0])?], Ty::WsConn, span)));
+            }
+            "ws_send" => {
+                self.one_name(args, 2, span, "send")?;
+                let s = self.arg_ws_conn(&args[0], span, "send")?;
+                return Ok(Some(Self::builtin_call("ws_send", vec![s, self.arg_str(&args[1])?], Ty::Bool, span)));
+            }
+            "ws_recv" => {
+                self.one_name(args, 1, span, "recv")?;
+                let s = self.arg_ws_conn(&args[0], span, "recv")?;
+                return Ok(Some(Self::builtin_call("ws_recv", vec![s], text, span)));
+            }
+            "ws_is_open" => {
+                self.one_name(args, 1, span, "is_open")?;
+                let s = self.arg_ws_conn(&args[0], span, "is_open")?;
+                return Ok(Some(Self::builtin_call("ws_is_open", vec![s], Ty::Bool, span)));
+            }
+            "ws_join" => {
+                self.one_name(args, 2, span, "join")?;
+                let s = self.arg_ws_conn(&args[0], span, "join")?;
+                return Ok(Some(Self::builtin_call("ws_join", vec![s, self.arg_str(&args[1])?], Ty::Void, span)));
+            }
+            "ws_broadcast" => {
+                self.one_name(args, 3, span, "broadcast")?;
+                let s = self.arg_ws_conn(&args[0], span, "broadcast")?;
+                return Ok(Some(Self::builtin_call("ws_broadcast", vec![s, self.arg_str(&args[1])?, self.arg_str(&args[2])?], Ty::I64, span)));
+            }
+            "ws_close" | "ws_free" => {
+                self.one_name(args, 1, span, name)?;
+                let s = self.arg_ws_conn(&args[0], span, name)?;
+                return Ok(Some(Self::builtin_call(name, vec![s], Ty::Void, span)));
+            }
+            /* --- viz / chart --- */
+            "viz_chart" => {
+                self.one_name(args, 2, span, "viz.chart")?;
+                return Ok(Some(Self::builtin_call("viz_chart", vec![self.arg_str(&args[0])?, self.arg_str(&args[1])?], Ty::Chart, span)));
+            }
+            "viz_size" => {
+                self.one_name(args, 3, span, "size")?;
+                let ch = self.arg_chart(&args[0], span, "size")?;
+                return Ok(Some(Self::builtin_call("viz_size", vec![ch, self.arg_i64(&args[1])?, self.arg_i64(&args[2])?], Ty::Void, span)));
+            }
+            "viz_axis" | "viz_add_series" => {
+                self.one_name(args, 3, span, name)?;
+                let ch = self.arg_chart(&args[0], span, name)?;
+                return Ok(Some(Self::builtin_call(name, vec![ch, self.arg_str(&args[1])?, self.arg_str(&args[2])?], Ty::Void, span)));
+            }
+            "viz_add_xy" => {
+                self.one_name(args, 4, span, "add_xy")?;
+                let ch = self.arg_chart(&args[0], span, "add_xy")?;
+                return Ok(Some(Self::builtin_call("viz_add_xy", vec![ch, self.arg_str(&args[1])?, self.arg_str(&args[2])?, self.arg_str(&args[3])?], Ty::Void, span)));
+            }
+            "viz_add_ohlc" => {
+                self.one_name(args, 6, span, "add_ohlc")?;
+                let ch = self.arg_chart(&args[0], span, "add_ohlc")?;
+                return Ok(Some(Self::builtin_call(
+                    "viz_add_ohlc",
+                    vec![ch, self.arg_str(&args[1])?, self.arg_f64(&args[2])?, self.arg_f64(&args[3])?, self.arg_f64(&args[4])?, self.arg_f64(&args[5])?],
+                    Ty::Void,
+                    span,
+                )));
+            }
+            "viz_theme" | "viz_palette" | "viz_labels" => {
+                self.one_name(args, 2, span, name)?;
+                let ch = self.arg_chart(&args[0], span, name)?;
+                return Ok(Some(Self::builtin_call(name, vec![ch, self.arg_str(&args[1])?], Ty::Void, span)));
+            }
+            "viz_bins" => {
+                self.one_name(args, 2, span, "bins")?;
+                let ch = self.arg_chart(&args[0], span, "bins")?;
+                return Ok(Some(Self::builtin_call("viz_bins", vec![ch, self.arg_i64(&args[1])?], Ty::Void, span)));
+            }
+            "viz_from_table" | "viz_from_table_groups" | "viz_from_table_matrix" => {
+                self.one_name(args, 4, span, name)?;
+                let ch = self.arg_chart(&args[0], span, name)?;
+                let tbl = self.arg_table(&args[1], span, name)?;
+                return Ok(Some(Self::builtin_call(name, vec![ch, tbl, self.arg_str(&args[2])?, self.arg_str(&args[3])?], Ty::Void, span)));
+            }
+            "viz_from_table_ohlc" => {
+                self.one_name(args, 7, span, "from_table_ohlc")?;
+                let ch = self.arg_chart(&args[0], span, "from_table_ohlc")?;
+                let tbl = self.arg_table(&args[1], span, "from_table_ohlc")?;
+                return Ok(Some(Self::builtin_call(
+                    "viz_from_table_ohlc",
+                    vec![ch, tbl, self.arg_str(&args[2])?, self.arg_str(&args[3])?, self.arg_str(&args[4])?, self.arg_str(&args[5])?, self.arg_str(&args[6])?],
+                    Ty::Void,
+                    span,
+                )));
+            }
+            "viz_svg" | "viz_embed_html" | "viz_html" => {
+                self.one_name(args, 1, span, name)?;
+                let ch = self.arg_chart(&args[0], span, name)?;
+                return Ok(Some(Self::builtin_call(name, vec![ch], text, span)));
+            }
+            "viz_save_svg" | "viz_save_html" | "viz_save_png" => {
+                self.one_name(args, 2, span, name)?;
+                let ch = self.arg_chart(&args[0], span, name)?;
+                return Ok(Some(Self::builtin_call(name, vec![ch, self.arg_str(&args[1])?], Ty::Bool, span)));
+            }
+            "viz_free" => {
+                self.one_name(args, 1, span, "free")?;
+                let ch = self.arg_chart(&args[0], span, "free")?;
+                return Ok(Some(Self::builtin_call("viz_free", vec![ch], Ty::Void, span)));
+            }
+            "web_send_chart_png" => {
+                self.one_name(args, 2, span, "send_chart_png")?;
+                let c = self.arg_web_ctx(&args[0], span, "send_chart_png")?;
+                let ch = self.arg_chart(&args[1], span, "send_chart_png")?;
+                return Ok(Some(Self::builtin_call("web_send_chart_png", vec![c, ch], Ty::Void, span)));
+            }
+            /* --- dash / interactive dashboard --- */
+            "dash_new" => {
+                self.one_name(args, 1, span, "dash.new")?;
+                return Ok(Some(Self::builtin_call("dash_new", vec![self.arg_str(&args[0])?], Ty::Dash, span)));
+            }
+            "dash_subtitle" | "dash_theme" | "dash_export_url" => {
+                self.one_name(args, 2, span, name)?;
+                let d = self.arg_dash(&args[0], span, name)?;
+                return Ok(Some(Self::builtin_call(name, vec![d, self.arg_str(&args[1])?], Ty::Void, span)));
+            }
+            "dash_kpi" | "dash_filter_select" => {
+                self.one_name(args, 5, span, name)?;
+                let d = self.arg_dash(&args[0], span, name)?;
+                return Ok(Some(Self::builtin_call(
+                    name,
+                    vec![d, self.arg_str(&args[1])?, self.arg_str(&args[2])?, self.arg_str(&args[3])?, self.arg_str(&args[4])?],
+                    Ty::Void,
+                    span,
+                )));
+            }
+            "dash_filter_range" => {
+                self.one_name(args, 6, span, "filter_range")?;
+                let d = self.arg_dash(&args[0], span, "filter_range")?;
+                return Ok(Some(Self::builtin_call(
+                    "dash_filter_range",
+                    vec![d, self.arg_str(&args[1])?, self.arg_str(&args[2])?, self.arg_f64(&args[3])?, self.arg_f64(&args[4])?, self.arg_f64(&args[5])?],
+                    Ty::Void,
+                    span,
+                )));
+            }
+            "dash_filter_search" => {
+                self.one_name(args, 4, span, "filter_search")?;
+                let d = self.arg_dash(&args[0], span, "filter_search")?;
+                return Ok(Some(Self::builtin_call("dash_filter_search", vec![d, self.arg_str(&args[1])?, self.arg_str(&args[2])?, self.arg_str(&args[3])?], Ty::Void, span)));
+            }
+            "dash_add_chart" => {
+                self.one_name(args, 3, span, "add_chart")?;
+                let d = self.arg_dash(&args[0], span, "add_chart")?;
+                let ch = self.arg_chart(&args[1], span, "add_chart")?;
+                return Ok(Some(Self::builtin_call("dash_add_chart", vec![d, ch, self.arg_i64(&args[2])?], Ty::Void, span)));
+            }
+            "dash_add_table" => {
+                self.one_name(args, 4, span, "add_table")?;
+                let d = self.arg_dash(&args[0], span, "add_table")?;
+                let title = self.arg_str(&args[1])?;
+                let tbl = self.arg_table(&args[2], span, "add_table")?;
+                let url = self.arg_str(&args[3])?;
+                return Ok(Some(Self::builtin_call("dash_add_table", vec![d, title, tbl, url], Ty::Void, span)));
+            }
+            "dash_add_note" => {
+                self.one_name(args, 3, span, "add_note")?;
+                let d = self.arg_dash(&args[0], span, "add_note")?;
+                return Ok(Some(Self::builtin_call("dash_add_note", vec![d, self.arg_str(&args[1])?, self.arg_str(&args[2])?], Ty::Void, span)));
+            }
+            "dash_html" => {
+                self.one_name(args, 1, span, "html")?;
+                let d = self.arg_dash(&args[0], span, "html")?;
+                return Ok(Some(Self::builtin_call("dash_html", vec![d], text, span)));
+            }
+            "dash_save_html" => {
+                self.one_name(args, 2, span, "save_html")?;
+                let d = self.arg_dash(&args[0], span, "save_html")?;
+                return Ok(Some(Self::builtin_call("dash_save_html", vec![d, self.arg_str(&args[1])?], Ty::Bool, span)));
+            }
+            "dash_free" => {
+                self.one_name(args, 1, span, "free")?;
+                let d = self.arg_dash(&args[0], span, "free")?;
+                return Ok(Some(Self::builtin_call("dash_free", vec![d], Ty::Void, span)));
+            }
+            /* --- np / ndarray (NumPy-style N-D Arrays) --- */
+            "np_seed" => {
+                self.one_name(args, 1, span, "np.seed")?;
+                return Ok(Some(Self::builtin_call("np_seed", vec![self.arg_i64(&args[0])?], Ty::Void, span)));
+            }
+            "np_zeros" | "np_ones" | "np_rand" | "np_randn" | "np_array" => {
+                self.one_name(args, 1, span, name)?;
+                return Ok(Some(Self::builtin_call(name, vec![self.arg_str(&args[0])?], Ty::Array, span)));
+            }
+            "np_full" => {
+                self.one_name(args, 2, span, "np.full")?;
+                return Ok(Some(Self::builtin_call("np_full", vec![self.arg_str(&args[0])?, self.arg_f64(&args[1])?], Ty::Array, span)));
+            }
+            "np_arange" => {
+                self.one_name(args, 3, span, "np.arange")?;
+                return Ok(Some(Self::builtin_call("np_arange", vec![self.arg_f64(&args[0])?, self.arg_f64(&args[1])?, self.arg_f64(&args[2])?], Ty::Array, span)));
+            }
+            "np_linspace" | "np_logspace" => {
+                self.one_name(args, 3, span, name)?;
+                return Ok(Some(Self::builtin_call(name, vec![self.arg_f64(&args[0])?, self.arg_f64(&args[1])?, self.arg_i64(&args[2])?], Ty::Array, span)));
+            }
+            "np_eye" => {
+                self.one_name(args, 1, span, "np.eye")?;
+                return Ok(Some(Self::builtin_call("np_eye", vec![self.arg_i64(&args[0])?], Ty::Array, span)));
+            }
+            "np_diag" => {
+                self.one_name(args, 1, span, "np.diag")?;
+                let a = self.arg_array(&args[0], span, "np.diag")?;
+                return Ok(Some(Self::builtin_call("np_diag", vec![a], Ty::Array, span)));
+            }
+            "np_uniform" => {
+                self.one_name(args, 3, span, "np.uniform")?;
+                return Ok(Some(Self::builtin_call("np_uniform", vec![self.arg_f64(&args[0])?, self.arg_f64(&args[1])?, self.arg_str(&args[2])?], Ty::Array, span)));
+            }
+            "np_from_table" => {
+                self.one_name(args, 2, span, "np.from_table")?;
+                let tbl = self.arg_table(&args[0], span, "np.from_table")?;
+                return Ok(Some(Self::builtin_call("np_from_table", vec![tbl, self.arg_str(&args[1])?], Ty::Array, span)));
+            }
+            "np_concat" | "np_stack" => {
+                self.one_name(args, 3, span, name)?;
+                let a = self.arg_array(&args[0], span, name)?;
+                let b = self.arg_array(&args[1], span, name)?;
+                return Ok(Some(Self::builtin_call(name, vec![a, b, self.arg_i64(&args[2])?], Ty::Array, span)));
+            }
+            "np_vstack" | "np_hstack" | "np_outer" => {
+                self.one_name(args, 2, span, name)?;
+                let a = self.arg_array(&args[0], span, name)?;
+                let b = self.arg_array(&args[1], span, name)?;
+                return Ok(Some(Self::builtin_call(name, vec![a, b], Ty::Array, span)));
+            }
+            "np_where" => {
+                self.one_name(args, 3, span, "np.where")?;
+                let c = self.arg_array(&args[0], span, "np.where")?;
+                let x = self.arg_array(&args[1], span, "np.where")?;
+                let y = self.arg_array(&args[2], span, "np.where")?;
+                return Ok(Some(Self::builtin_call("np_where", vec![c, x, y], Ty::Array, span)));
+            }
+            "nd_free" => {
+                self.one_name(args, 1, span, "free")?;
+                let a = self.arg_array(&args[0], span, "free")?;
+                return Ok(Some(Self::builtin_call("nd_free", vec![a], Ty::Void, span)));
+            }
+            "nd_ndim" | "nd_size" | "nd_len" | "nd_rows" | "nd_cols" | "nd_argmin" | "nd_argmax" => {
+                self.one_name(args, 1, span, name)?;
+                let a = self.arg_array(&args[0], span, name)?;
+                return Ok(Some(Self::builtin_call(name, vec![a], Ty::I64, span)));
+            }
+            "nd_dim" => {
+                self.one_name(args, 2, span, "dim")?;
+                let a = self.arg_array(&args[0], span, "dim")?;
+                return Ok(Some(Self::builtin_call("nd_dim", vec![a, self.arg_i64(&args[1])?], Ty::I64, span)));
+            }
+            "nd_shape" | "nd_json" | "nd_text" => {
+                self.one_name(args, 1, span, name)?;
+                let a = self.arg_array(&args[0], span, name)?;
+                return Ok(Some(Self::builtin_call(name, vec![a], text, span)));
+            }
+            "nd_get" => {
+                self.one_name(args, 2, span, "get")?;
+                let a = self.arg_array(&args[0], span, "get")?;
+                return Ok(Some(Self::builtin_call("nd_get", vec![a, self.arg_i64(&args[1])?], Ty::F64, span)));
+            }
+            "nd_at2" => {
+                self.one_name(args, 3, span, "at")?;
+                let a = self.arg_array(&args[0], span, "at")?;
+                return Ok(Some(Self::builtin_call("nd_at2", vec![a, self.arg_i64(&args[1])?, self.arg_i64(&args[2])?], Ty::F64, span)));
+            }
+            "nd_at3" => {
+                self.one_name(args, 4, span, "at3")?;
+                let a = self.arg_array(&args[0], span, "at3")?;
+                return Ok(Some(Self::builtin_call("nd_at3", vec![a, self.arg_i64(&args[1])?, self.arg_i64(&args[2])?, self.arg_i64(&args[3])?], Ty::F64, span)));
+            }
+            "nd_at_nd" => {
+                self.one_name(args, 2, span, "at_nd")?;
+                let a = self.arg_array(&args[0], span, "at_nd")?;
+                return Ok(Some(Self::builtin_call("nd_at_nd", vec![a, self.arg_str(&args[1])?], Ty::F64, span)));
+            }
+            "nd_set" => {
+                self.one_name(args, 3, span, "set")?;
+                let a = self.arg_array(&args[0], span, "set")?;
+                return Ok(Some(Self::builtin_call("nd_set", vec![a, self.arg_i64(&args[1])?, self.arg_f64(&args[2])?], Ty::Void, span)));
+            }
+            "nd_set2" => {
+                self.one_name(args, 4, span, "set2")?;
+                let a = self.arg_array(&args[0], span, "set2")?;
+                return Ok(Some(Self::builtin_call("nd_set2", vec![a, self.arg_i64(&args[1])?, self.arg_i64(&args[2])?, self.arg_f64(&args[3])?], Ty::Void, span)));
+            }
+            "nd_set3" => {
+                self.one_name(args, 5, span, "set3")?;
+                let a = self.arg_array(&args[0], span, "set3")?;
+                return Ok(Some(Self::builtin_call("nd_set3", vec![a, self.arg_i64(&args[1])?, self.arg_i64(&args[2])?, self.arg_i64(&args[3])?, self.arg_f64(&args[4])?], Ty::Void, span)));
+            }
+            "nd_set_nd" => {
+                self.one_name(args, 3, span, "set_nd")?;
+                let a = self.arg_array(&args[0], span, "set_nd")?;
+                return Ok(Some(Self::builtin_call("nd_set_nd", vec![a, self.arg_str(&args[1])?, self.arg_f64(&args[2])?], Ty::Void, span)));
+            }
+            "nd_to_list" => {
+                self.one_name(args, 1, span, "to_list")?;
+                let a = self.arg_array(&args[0], span, "to_list")?;
+                return Ok(Some(Self::builtin_call("nd_to_list", vec![a], Ty::List, span)));
+            }
+            "nd_to_table" => {
+                self.one_name(args, 2, span, "to_table")?;
+                let a = self.arg_array(&args[0], span, "to_table")?;
+                return Ok(Some(Self::builtin_call("nd_to_table", vec![a, self.arg_str(&args[1])?], Ty::Table, span)));
+            }
+            "nd_copy" | "nd_flatten" | "nd_squeeze" | "nd_transpose" | "nd_sort"
+            | "nd_cumsum" | "nd_cumprod" | "nd_neg" | "nd_abs" | "nd_sqrt"
+            | "nd_exp" | "nd_log" | "nd_log10" | "nd_sin" | "nd_cos" | "nd_tan"
+            | "nd_floor" | "nd_ceil" | "nd_round" => {
+                self.one_name(args, 1, span, name)?;
+                let a = self.arg_array(&args[0], span, name)?;
+                return Ok(Some(Self::builtin_call(name, vec![a], Ty::Array, span)));
+            }
+            "nd_reshape" | "nd_permute" | "nd_slice" => {
+                self.one_name(args, 2, span, name)?;
+                let a = self.arg_array(&args[0], span, name)?;
+                return Ok(Some(Self::builtin_call(name, vec![a, self.arg_str(&args[1])?], Ty::Array, span)));
+            }
+            "nd_unsqueeze" | "nd_sum_axis" | "nd_mean_axis" | "nd_min_axis" | "nd_max_axis"
+            | "nd_var_axis" | "nd_std_axis" | "nd_argmin_axis" | "nd_argmax_axis" => {
+                self.one_name(args, 2, span, name)?;
+                let a = self.arg_array(&args[0], span, name)?;
+                return Ok(Some(Self::builtin_call(name, vec![a, self.arg_i64(&args[1])?], Ty::Array, span)));
+            }
+            "nd_clip" => {
+                self.one_name(args, 3, span, "clip")?;
+                let a = self.arg_array(&args[0], span, "clip")?;
+                return Ok(Some(Self::builtin_call("nd_clip", vec![a, self.arg_f64(&args[1])?, self.arg_f64(&args[2])?], Ty::Array, span)));
+            }
+            "nd_mask" | "nd_add" | "nd_sub" | "nd_mul" | "nd_div" | "nd_pow"
+            | "nd_gt" | "nd_ge" | "nd_lt" | "nd_le" | "nd_eq" | "nd_maximum" | "nd_minimum"
+            | "nd_matmul" => {
+                self.one_name(args, 2, span, name)?;
+                let a = self.arg_array(&args[0], span, name)?;
+                let b = self.arg_array(&args[1], span, name)?;
+                return Ok(Some(Self::builtin_call(name, vec![a, b], Ty::Array, span)));
+            }
+            "nd_add_s" | "nd_sub_s" | "nd_mul_s" | "nd_div_s" | "nd_pow_s" | "nd_gt_s" | "nd_lt_s" => {
+                self.one_name(args, 2, span, name)?;
+                let a = self.arg_array(&args[0], span, name)?;
+                return Ok(Some(Self::builtin_call(name, vec![a, self.arg_f64(&args[1])?], Ty::Array, span)));
+            }
+            "nd_rsub_s" | "nd_rdiv_s" => {
+                self.one_name(args, 2, span, name)?;
+                let s = self.arg_f64(&args[0])?;
+                let a = self.arg_array(&args[1], span, name)?;
+                return Ok(Some(Self::builtin_call(name, vec![s, a], Ty::Array, span)));
+            }
+            "nd_sum" | "nd_prod" | "nd_mean" | "nd_min" | "nd_max" | "nd_var" | "nd_std" | "nd_median" | "nd_norm" => {
+                self.one_name(args, 1, span, name)?;
+                let a = self.arg_array(&args[0], span, name)?;
+                return Ok(Some(Self::builtin_call(name, vec![a], Ty::F64, span)));
+            }
+            "nd_quantile" => {
+                self.one_name(args, 2, span, "quantile")?;
+                let a = self.arg_array(&args[0], span, "quantile")?;
+                return Ok(Some(Self::builtin_call("nd_quantile", vec![a, self.arg_f64(&args[1])?], Ty::F64, span)));
+            }
+            "nd_any" | "nd_all" => {
+                self.one_name(args, 1, span, name)?;
+                let a = self.arg_array(&args[0], span, name)?;
+                return Ok(Some(Self::builtin_call(name, vec![a], Ty::Bool, span)));
+            }
+            "nd_dot" => {
+                self.one_name(args, 2, span, "dot")?;
+                let a = self.arg_array(&args[0], span, "dot")?;
+                let b = self.arg_array(&args[1], span, "dot")?;
+                return Ok(Some(Self::builtin_call("nd_dot", vec![a, b], Ty::F64, span)));
+            }
+            /* --- linalg (Linear Algebra) --- */
+            "linalg_det" | "linalg_cond" | "linalg_trace" => {
+                self.one_name(args, 1, span, name)?;
+                let a = self.arg_array(&args[0], span, name)?;
+                return Ok(Some(Self::builtin_call(name, vec![a], Ty::F64, span)));
+            }
+            "linalg_rank" => {
+                self.one_name(args, 1, span, "linalg.rank")?;
+                let a = self.arg_array(&args[0], span, "linalg.rank")?;
+                return Ok(Some(Self::builtin_call("linalg_rank", vec![a], Ty::I64, span)));
+            }
+            "linalg_norm" => {
+                self.one_name(args, 2, span, "linalg.norm")?;
+                let a = self.arg_array(&args[0], span, "linalg.norm")?;
+                return Ok(Some(Self::builtin_call("linalg_norm", vec![a, self.arg_str(&args[1])?], Ty::F64, span)));
+            }
+            "linalg_inv" | "linalg_pinv" | "linalg_cholesky"
+            | "linalg_lu_l" | "linalg_lu_u" | "linalg_lu_p"
+            | "linalg_qr_q" | "linalg_qr_r"
+            | "linalg_svd_u" | "linalg_svd_s" | "linalg_svd_vt"
+            | "linalg_eigvals" | "linalg_eigvecs" | "linalg_eig_real" => {
+                self.one_name(args, 1, span, name)?;
+                let a = self.arg_array(&args[0], span, name)?;
+                return Ok(Some(Self::builtin_call(name, vec![a], Ty::Array, span)));
+            }
+            "linalg_solve" | "linalg_lstsq" => {
+                self.one_name(args, 2, span, name)?;
+                let a = self.arg_array(&args[0], span, name)?;
+                let b = self.arg_array(&args[1], span, name)?;
+                return Ok(Some(Self::builtin_call(name, vec![a, b], Ty::Array, span)));
+            }
+            /* --- sci (FFT, Integration, ODEs, Interpolation, Optimization) --- */
+            "sci_fft_real" | "sci_fft_imag" | "sci_rfft_mag" => {
+                self.one_name(args, 1, span, name)?;
+                let x = self.arg_array(&args[0], span, name)?;
+                return Ok(Some(Self::builtin_call(name, vec![x], Ty::Array, span)));
+            }
+            "sci_ifft_real" | "sci_ifft_imag" | "sci_convolve" | "sci_polyval" => {
+                self.one_name(args, 2, span, name)?;
+                let a = self.arg_array(&args[0], span, name)?;
+                let b = self.arg_array(&args[1], span, name)?;
+                return Ok(Some(Self::builtin_call(name, vec![a, b], Ty::Array, span)));
+            }
+            "sci_fftfreq" => {
+                self.one_name(args, 2, span, "sci.fftfreq")?;
+                return Ok(Some(Self::builtin_call("sci_fftfreq", vec![self.arg_i64(&args[0])?, self.arg_f64(&args[1])?], Ty::Array, span)));
+            }
+            "sci_trapz" | "sci_simpson" => {
+                self.one_name(args, 2, span, name)?;
+                let y = self.arg_array(&args[0], span, name)?;
+                let x = self.arg_array(&args[1], span, name)?;
+                return Ok(Some(Self::builtin_call(name, vec![y, x], Ty::F64, span)));
+            }
+            "sci_quad" => {
+                self.one_name(args, 3, span, "sci.quad")?;
+                let f = self.arg_fn_sig(&args[0], span, "sci.quad", &[Ty::F64], &Ty::F64, "fn f(x: float) -> float")?;
+                return Ok(Some(Self::builtin_call("sci_quad", vec![f, self.arg_f64(&args[1])?, self.arg_f64(&args[2])?], Ty::F64, span)));
+            }
+            "sci_ode_rk4" => {
+                self.one_name(args, 5, span, "sci.ode_rk4")?;
+                let f = self.arg_fn_sig(&args[0], span, "sci.ode_rk4", &[Ty::F64, Ty::F64], &Ty::F64, "fn f(t: float, y: float) -> float")?;
+                return Ok(Some(Self::builtin_call("sci_ode_rk4", vec![f, self.arg_f64(&args[1])?, self.arg_f64(&args[2])?, self.arg_f64(&args[3])?, self.arg_i64(&args[4])?], Ty::Array, span)));
+            }
+            "sci_ode_rk45" => {
+                self.one_name(args, 5, span, "sci.ode_rk45")?;
+                let f = self.arg_fn_sig(&args[0], span, "sci.ode_rk45", &[Ty::F64, Ty::F64], &Ty::F64, "fn f(t: float, y: float) -> float")?;
+                return Ok(Some(Self::builtin_call("sci_ode_rk45", vec![f, self.arg_f64(&args[1])?, self.arg_f64(&args[2])?, self.arg_f64(&args[3])?, self.arg_f64(&args[4])?], Ty::Array, span)));
+            }
+            "sci_ode_sys_rk4" => {
+                self.one_name(args, 5, span, "sci.ode_sys_rk4")?;
+                let f = self.arg_fn_sig(&args[0], span, "sci.ode_sys_rk4", &[Ty::F64, Ty::Array], &Ty::Array, "fn f(t: float, y: ndarray) -> ndarray")?;
+                let y0 = self.arg_array(&args[1], span, "sci.ode_sys_rk4")?;
+                return Ok(Some(Self::builtin_call("sci_ode_sys_rk4", vec![f, y0, self.arg_f64(&args[2])?, self.arg_f64(&args[3])?, self.arg_i64(&args[4])?], Ty::Array, span)));
+            }
+            "sci_interp_linear" | "sci_interp_cubic" => {
+                self.one_name(args, 3, span, name)?;
+                let x = self.arg_array(&args[0], span, name)?;
+                let y = self.arg_array(&args[1], span, name)?;
+                let xn = self.arg_array(&args[2], span, name)?;
+                return Ok(Some(Self::builtin_call(name, vec![x, y, xn], Ty::Array, span)));
+            }
+            "sci_polyfit" => {
+                self.one_name(args, 3, span, "sci.polyfit")?;
+                let x = self.arg_array(&args[0], span, "sci.polyfit")?;
+                let y = self.arg_array(&args[1], span, "sci.polyfit")?;
+                return Ok(Some(Self::builtin_call("sci_polyfit", vec![x, y, self.arg_i64(&args[2])?], Ty::Array, span)));
+            }
+            "sci_brentq" | "sci_minimize_1d" => {
+                self.one_name(args, 4, span, name)?;
+                let f = self.arg_fn_sig(&args[0], span, name, &[Ty::F64], &Ty::F64, "fn f(x: float) -> float")?;
+                return Ok(Some(Self::builtin_call(name, vec![f, self.arg_f64(&args[1])?, self.arg_f64(&args[2])?, self.arg_f64(&args[3])?], Ty::F64, span)));
+            }
+            "sci_newton" => {
+                self.one_name(args, 3, span, "sci.newton")?;
+                let f = self.arg_fn_sig(&args[0], span, "sci.newton", &[Ty::F64], &Ty::F64, "fn f(x: float) -> float")?;
+                return Ok(Some(Self::builtin_call("sci_newton", vec![f, self.arg_f64(&args[1])?, self.arg_f64(&args[2])?], Ty::F64, span)));
+            }
+            "sci_minimize_nm" | "sci_minimize_bfgs" => {
+                self.one_name(args, 4, span, name)?;
+                let f = self.arg_fn_sig(&args[0], span, name, &[Ty::Array], &Ty::F64, "fn f(x: ndarray) -> float")?;
+                let x0 = self.arg_array(&args[1], span, name)?;
+                return Ok(Some(Self::builtin_call(name, vec![f, x0, self.arg_f64(&args[2])?, self.arg_i64(&args[3])?], Ty::Array, span)));
+            }
+            /* --- stats (Distributions & Hypothesis Tests) --- */
+            "stats_norm_pdf" | "stats_norm_cdf" | "stats_norm_ppf" | "stats_f_cdf" => {
+                self.one_name(args, 3, span, name)?;
+                return Ok(Some(Self::builtin_call(name, vec![self.arg_f64(&args[0])?, self.arg_f64(&args[1])?, self.arg_f64(&args[2])?], Ty::F64, span)));
+            }
+            "stats_t_pdf" | "stats_t_cdf" | "stats_t_ppf" | "stats_chi2_pdf" | "stats_chi2_cdf" | "stats_chi2_ppf" => {
+                self.one_name(args, 2, span, name)?;
+                return Ok(Some(Self::builtin_call(name, vec![self.arg_f64(&args[0])?, self.arg_f64(&args[1])?], Ty::F64, span)));
+            }
+            "stats_binom_pmf" | "stats_binom_cdf" => {
+                self.one_name(args, 3, span, name)?;
+                return Ok(Some(Self::builtin_call(name, vec![self.arg_i64(&args[0])?, self.arg_i64(&args[1])?, self.arg_f64(&args[2])?], Ty::F64, span)));
+            }
+            "stats_poisson_pmf" | "stats_poisson_cdf" => {
+                self.one_name(args, 2, span, name)?;
+                return Ok(Some(Self::builtin_call(name, vec![self.arg_i64(&args[0])?, self.arg_f64(&args[1])?], Ty::F64, span)));
+            }
+            "stats_ttest_1samp" => {
+                self.one_name(args, 2, span, "stats.ttest_1samp")?;
+                let a = self.arg_array(&args[0], span, "stats.ttest_1samp")?;
+                return Ok(Some(Self::builtin_call("stats_ttest_1samp", vec![a, self.arg_f64(&args[1])?], Ty::Map, span)));
+            }
+            "stats_chi2_contingency" => {
+                self.one_name(args, 1, span, "stats.chi2_contingency")?;
+                let m = self.arg_array(&args[0], span, "stats.chi2_contingency")?;
+                return Ok(Some(Self::builtin_call("stats_chi2_contingency", vec![m], Ty::Map, span)));
+            }
+            "stats_ttest_ind" | "stats_ttest_rel" | "stats_chisquare"
+            | "stats_anova" | "stats_pearsonr" | "stats_spearmanr" | "stats_mannwhitneyu" => {
+                self.one_name(args, 2, span, name)?;
+                let a = self.arg_array(&args[0], span, name)?;
+                let b = self.arg_array(&args[1], span, name)?;
+                return Ok(Some(Self::builtin_call(name, vec![a, b], Ty::Map, span)));
+            }
+            "value_predict" => {
+                if !args.is_empty() {
+                    let first = self.check_expr(&args[0], None)?;
+                    if first.ty == Ty::Model {
+                        self.one_name(args, 2, span, "predict")?;
+                        let x = self.arg_array(&args[1], span, "predict")?;
+                        return Ok(Some(Self::builtin_call("ml_predict", vec![first, x], Ty::Array, span)));
+                    }
+                }
+                return self.check_builtin("csv_predict", args, span).map(Some);
+            }
+            "value_labels" => {
+                if !args.is_empty() {
+                    let first = self.check_expr(&args[0], None)?;
+                    if first.ty == Ty::Model {
+                        self.one_name(args, 1, span, "labels")?;
+                        return Ok(Some(Self::builtin_call("ml_labels", vec![first], Ty::Array, span)));
+                    }
+                }
+                return self.check_core_builtin("viz_labels", args, span);
+            }
+            "ml_linear_reg" | "ml_naive_bayes" | "ml_standard_scaler" | "ml_minmax_scaler" => {
+                self.one_name(args, 0, span, name)?;
+                return Ok(Some(Self::builtin_call(name, vec![], Ty::Model, span)));
+            }
+            "ml_ridge" => {
+                if args.len() > 1 {
+                    return Err(CompileError::new(span, "ml.ridge expects 0 or 1 argument (alpha)"));
+                }
+                let alpha = if args.is_empty() {
+                    ir::Expr { kind: ir::ExprKind::Float(1.0), ty: Ty::F64, span }
+                } else {
+                    self.arg_f64(&args[0])?
+                };
+                return Ok(Some(Self::builtin_call("ml_ridge", vec![alpha], Ty::Model, span)));
+            }
+            "ml_lasso" => {
+                if args.len() > 2 {
+                    return Err(CompileError::new(span, "ml.lasso expects 0 to 2 arguments (alpha, max_iter)"));
+                }
+                let alpha = if args.is_empty() {
+                    ir::Expr { kind: ir::ExprKind::Float(0.1), ty: Ty::F64, span }
+                } else {
+                    self.arg_f64(&args[0])?
+                };
+                let iters = if args.len() < 2 {
+                    ir::Expr { kind: ir::ExprKind::Int(1000), ty: Ty::I64, span }
+                } else {
+                    self.arg_i64(&args[1])?
+                };
+                return Ok(Some(Self::builtin_call("ml_lasso", vec![alpha, iters], Ty::Model, span)));
+            }
+            "ml_logistic_reg" => {
+                if args.len() > 3 {
+                    return Err(CompileError::new(span, "ml.logistic_reg expects 0 to 3 arguments (lr, max_iter, l2)"));
+                }
+                let lr = if args.is_empty() {
+                    ir::Expr { kind: ir::ExprKind::Float(0.1), ty: Ty::F64, span }
+                } else {
+                    self.arg_f64(&args[0])?
+                };
+                let iters = if args.len() < 2 {
+                    ir::Expr { kind: ir::ExprKind::Int(500), ty: Ty::I64, span }
+                } else {
+                    self.arg_i64(&args[1])?
+                };
+                let l2 = if args.len() < 3 {
+                    ir::Expr { kind: ir::ExprKind::Float(0.01), ty: Ty::F64, span }
+                } else {
+                    self.arg_f64(&args[2])?
+                };
+                return Ok(Some(Self::builtin_call("ml_logistic_reg", vec![lr, iters, l2], Ty::Model, span)));
+            }
+            "ml_tree_clf" | "ml_tree_reg" => {
+                if args.len() > 2 {
+                    return Err(CompileError::new(span, format!("{name} expects 0 to 2 arguments (max_depth, min_split)")));
+                }
+                let md = if args.is_empty() {
+                    ir::Expr { kind: ir::ExprKind::Int(6), ty: Ty::I64, span }
+                } else {
+                    self.arg_i64(&args[0])?
+                };
+                let ms = if args.len() < 2 {
+                    ir::Expr { kind: ir::ExprKind::Int(2), ty: Ty::I64, span }
+                } else {
+                    self.arg_i64(&args[1])?
+                };
+                return Ok(Some(Self::builtin_call(name, vec![md, ms], Ty::Model, span)));
+            }
+            "ml_rf_clf" | "ml_rf_reg" => {
+                if args.len() > 3 {
+                    return Err(CompileError::new(span, format!("{name} expects 0 to 3 arguments (n_trees, max_depth, seed)")));
+                }
+                let nt = if args.is_empty() {
+                    ir::Expr { kind: ir::ExprKind::Int(25), ty: Ty::I64, span }
+                } else {
+                    self.arg_i64(&args[0])?
+                };
+                let md = if args.len() < 2 {
+                    ir::Expr { kind: ir::ExprKind::Int(6), ty: Ty::I64, span }
+                } else {
+                    self.arg_i64(&args[1])?
+                };
+                let sd = if args.len() < 3 {
+                    ir::Expr { kind: ir::ExprKind::Int(42), ty: Ty::I64, span }
+                } else {
+                    self.arg_i64(&args[2])?
+                };
+                return Ok(Some(Self::builtin_call(name, vec![nt, md, sd], Ty::Model, span)));
+            }
+            "ml_gbdt_reg" | "ml_gbdt_clf" => {
+                if args.len() > 3 {
+                    return Err(CompileError::new(span, format!("{name} expects 0 to 3 arguments (n_estimators, lr, max_depth)")));
+                }
+                let ne = if args.is_empty() {
+                    ir::Expr { kind: ir::ExprKind::Int(50), ty: Ty::I64, span }
+                } else {
+                    self.arg_i64(&args[0])?
+                };
+                let lr = if args.len() < 2 {
+                    ir::Expr { kind: ir::ExprKind::Float(0.1), ty: Ty::F64, span }
+                } else {
+                    self.arg_f64(&args[1])?
+                };
+                let md = if args.len() < 3 {
+                    ir::Expr { kind: ir::ExprKind::Int(3), ty: Ty::I64, span }
+                } else {
+                    self.arg_i64(&args[2])?
+                };
+                return Ok(Some(Self::builtin_call(name, vec![ne, lr, md], Ty::Model, span)));
+            }
+            "ml_knn_clf" | "ml_knn_reg" => {
+                if args.len() > 1 {
+                    return Err(CompileError::new(span, format!("{name} expects 0 or 1 argument (k)")));
+                }
+                let k = if args.is_empty() {
+                    ir::Expr { kind: ir::ExprKind::Int(5), ty: Ty::I64, span }
+                } else {
+                    self.arg_i64(&args[0])?
+                };
+                return Ok(Some(Self::builtin_call(name, vec![k], Ty::Model, span)));
+            }
+            "ml_svm_clf" => {
+                if args.len() > 3 {
+                    return Err(CompileError::new(span, "ml.svm_clf expects 0 to 3 arguments (C, lr, max_iter)"));
+                }
+                let c = if args.is_empty() {
+                    ir::Expr { kind: ir::ExprKind::Float(1.0), ty: Ty::F64, span }
+                } else {
+                    self.arg_f64(&args[0])?
+                };
+                let lr = if args.len() < 2 {
+                    ir::Expr { kind: ir::ExprKind::Float(0.01), ty: Ty::F64, span }
+                } else {
+                    self.arg_f64(&args[1])?
+                };
+                let iters = if args.len() < 3 {
+                    ir::Expr { kind: ir::ExprKind::Int(1000), ty: Ty::I64, span }
+                } else {
+                    self.arg_i64(&args[2])?
+                };
+                return Ok(Some(Self::builtin_call("ml_svm_clf", vec![c, lr, iters], Ty::Model, span)));
+            }
+            "ml_kmeans" => {
+                if args.is_empty() || args.len() > 3 {
+                    return Err(CompileError::new(span, "ml.kmeans expects 1 to 3 arguments (k, max_iter, seed)"));
+                }
+                let k = self.arg_i64(&args[0])?;
+                let iters = if args.len() < 2 {
+                    ir::Expr { kind: ir::ExprKind::Int(100), ty: Ty::I64, span }
+                } else {
+                    self.arg_i64(&args[1])?
+                };
+                let sd = if args.len() < 3 {
+                    ir::Expr { kind: ir::ExprKind::Int(42), ty: Ty::I64, span }
+                } else {
+                    self.arg_i64(&args[2])?
+                };
+                return Ok(Some(Self::builtin_call("ml_kmeans", vec![k, iters, sd], Ty::Model, span)));
+            }
+            "ml_dbscan" => {
+                if args.is_empty() || args.len() > 2 {
+                    return Err(CompileError::new(span, "ml.dbscan expects 1 or 2 arguments (eps, min_pts)"));
+                }
+                let eps = self.arg_f64(&args[0])?;
+                let mp = if args.len() < 2 {
+                    ir::Expr { kind: ir::ExprKind::Int(5), ty: Ty::I64, span }
+                } else {
+                    self.arg_i64(&args[1])?
+                };
+                return Ok(Some(Self::builtin_call("ml_dbscan", vec![eps, mp], Ty::Model, span)));
+            }
+            "ml_pca" => {
+                self.one_name(args, 1, span, "ml.pca")?;
+                return Ok(Some(Self::builtin_call("ml_pca", vec![self.arg_i64(&args[0])?], Ty::Model, span)));
+            }
+            "ml_load" => {
+                self.one_name(args, 1, span, "ml.load")?;
+                return Ok(Some(Self::builtin_call("ml_load", vec![self.arg_str(&args[0])?], Ty::Model, span)));
+            }
+            "ml_fit_any" => {
+                if args.len() == 2 {
+                    let m = self.arg_model(&args[0], span, "fit")?;
+                    let x = self.arg_array(&args[1], span, "fit")?;
+                    return Ok(Some(Self::builtin_call("ml_fit_x", vec![m, x], Ty::Void, span)));
+                } else if args.len() == 3 {
+                    let m = self.arg_model(&args[0], span, "fit")?;
+                    let x = self.arg_array(&args[1], span, "fit")?;
+                    let y = self.arg_array(&args[2], span, "fit")?;
+                    return Ok(Some(Self::builtin_call("ml_fit", vec![m, x, y], Ty::Void, span)));
+                }
+                return Err(CompileError::new(span, "fit expects (X) or (X, y)"));
+            }
+            "ml_fit_x" => {
+                self.one_name(args, 2, span, "fit_x")?;
+                let m = self.arg_model(&args[0], span, "fit_x")?;
+                let x = self.arg_array(&args[1], span, "fit_x")?;
+                return Ok(Some(Self::builtin_call("ml_fit_x", vec![m, x], Ty::Void, span)));
+            }
+            "ml_fit" => {
+                self.one_name(args, 3, span, "fit")?;
+                let m = self.arg_model(&args[0], span, "fit")?;
+                let x = self.arg_array(&args[1], span, "fit")?;
+                let y = self.arg_array(&args[2], span, "fit")?;
+                return Ok(Some(Self::builtin_call("ml_fit", vec![m, x, y], Ty::Void, span)));
+            }
+            "ml_predict" | "ml_predict_proba" | "ml_fit_predict" | "ml_transform" | "ml_inverse_transform" => {
+                self.one_name(args, 2, span, name)?;
+                let m = self.arg_model(&args[0], span, name)?;
+                let x = self.arg_array(&args[1], span, name)?;
+                return Ok(Some(Self::builtin_call(name, vec![m, x], Ty::Array, span)));
+            }
+            "ml_score" => {
+                self.one_name(args, 3, span, "score")?;
+                let m = self.arg_model(&args[0], span, "score")?;
+                let x = self.arg_array(&args[1], span, "score")?;
+                let y = self.arg_array(&args[2], span, "score")?;
+                return Ok(Some(Self::builtin_call("ml_score", vec![m, x, y], Ty::F64, span)));
+            }
+            "ml_weights" | "ml_feature_importances" | "ml_centers" | "ml_labels"
+            | "ml_components" | "ml_explained_variance_ratio" => {
+                self.one_name(args, 1, span, name)?;
+                let m = self.arg_model(&args[0], span, name)?;
+                return Ok(Some(Self::builtin_call(name, vec![m], Ty::Array, span)));
+            }
+            "ml_intercept" | "ml_inertia" => {
+                self.one_name(args, 1, span, name)?;
+                let m = self.arg_model(&args[0], span, name)?;
+                return Ok(Some(Self::builtin_call(name, vec![m], Ty::F64, span)));
+            }
+            "ml_summary" => {
+                self.one_name(args, 1, span, "summary")?;
+                let m = self.arg_model(&args[0], span, "summary")?;
+                return Ok(Some(Self::builtin_call("ml_summary", vec![m], text, span)));
+            }
+            "ml_save" => {
+                self.one_name(args, 2, span, "save")?;
+                let m = self.arg_model(&args[0], span, "save")?;
+                return Ok(Some(Self::builtin_call("ml_save", vec![m, self.arg_str(&args[1])?], Ty::Bool, span)));
+            }
+            "ml_free" => {
+                self.one_name(args, 1, span, "free")?;
+                let m = self.arg_model(&args[0], span, "free")?;
+                return Ok(Some(Self::builtin_call("ml_free", vec![m], Ty::Void, span)));
+            }
+            "ml_accuracy" | "ml_precision" | "ml_recall" | "ml_f1" | "ml_roc_auc"
+            | "ml_mse" | "ml_rmse" | "ml_mae" | "ml_r2" | "ml_silhouette" => {
+                self.one_name(args, 2, span, name)?;
+                let a = self.arg_array(&args[0], span, name)?;
+                let b = self.arg_array(&args[1], span, name)?;
+                return Ok(Some(Self::builtin_call(name, vec![a, b], Ty::F64, span)));
+            }
+            "ml_roc_curve" | "ml_confusion_matrix" => {
+                self.one_name(args, 2, span, name)?;
+                let a = self.arg_array(&args[0], span, name)?;
+                let b = self.arg_array(&args[1], span, name)?;
+                return Ok(Some(Self::builtin_call(name, vec![a, b], Ty::Array, span)));
+            }
+            "ml_classification_report" => {
+                self.one_name(args, 2, span, "ml.classification_report")?;
+                let a = self.arg_array(&args[0], span, "ml.classification_report")?;
+                let b = self.arg_array(&args[1], span, "ml.classification_report")?;
+                return Ok(Some(Self::builtin_call("ml_classification_report", vec![a, b], Ty::Map, span)));
+            }
+            "ml_split_mask" => {
+                if args.len() < 2 || args.len() > 3 {
+                    return Err(CompileError::new(span, "ml.split_mask expects 2 or 3 arguments (n, test_ratio, seed)"));
+                }
+                let n = self.arg_i64(&args[0])?;
+                let tr = self.arg_f64(&args[1])?;
+                let sd = if args.len() < 3 {
+                    ir::Expr { kind: ir::ExprKind::Int(42), ty: Ty::I64, span }
+                } else {
+                    self.arg_i64(&args[2])?
+                };
+                return Ok(Some(Self::builtin_call("ml_split_mask", vec![n, tr, sd], Ty::Array, span)));
+            }
+            "ml_take_rows" => {
+                self.one_name(args, 3, span, "ml.take_rows")?;
+                let a = self.arg_array(&args[0], span, "ml.take_rows")?;
+                let mask = self.arg_array(&args[1], span, "ml.take_rows")?;
+                let flag = self.arg_i64(&args[2])?;
+                return Ok(Some(Self::builtin_call("ml_take_rows", vec![a, mask, flag], Ty::Array, span)));
+            }
+            "ml_cross_val_score" => {
+                if args.len() < 4 || args.len() > 5 {
+                    return Err(CompileError::new(span, "ml.cross_val_score expects 4 or 5 arguments (model, X, y, k_folds, seed)"));
+                }
+                let m = self.arg_model(&args[0], span, "ml.cross_val_score")?;
+                let x = self.arg_array(&args[1], span, "ml.cross_val_score")?;
+                let y = self.arg_array(&args[2], span, "ml.cross_val_score")?;
+                let kf = self.arg_i64(&args[3])?;
+                let sd = if args.len() < 5 {
+                    ir::Expr { kind: ir::ExprKind::Int(42), ty: Ty::I64, span }
+                } else {
+                    self.arg_i64(&args[4])?
+                };
+                return Ok(Some(Self::builtin_call("ml_cross_val_score", vec![m, x, y, kf, sd], Ty::Array, span)));
             }
             _ => Ok(None),
         }

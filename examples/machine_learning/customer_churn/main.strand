@@ -1,0 +1,207 @@
+// ============================================================================
+// Strand Example 5B: End-to-End Customer Churn Prediction Pipeline
+//   CSV -> ndarray -> StandardScaler -> Multi-Model Comparison + 5-Fold CV
+//   -> ROC Curve & Feature Importance SVG Charts -> Binary .smod Deployment
+// ============================================================================
+
+fn r4(v: float) -> float {
+    return round(v * 10000.0) / 10000.0
+}
+
+fn join_col_csv(mat: ndarray, col: int) -> text {
+    n = mat.len()
+    out = ""
+    i = 0
+    while i < n {
+        if i > 0 {
+            out = out + ","
+        }
+        out = out + format("{}", r4(mat[i, col]))
+        i += 1
+    }
+    return out
+}
+
+fn join_vec_csv(vec: ndarray) -> text {
+    n = vec.len()
+    out = ""
+    i = 0
+    while i < n {
+        if i > 0 {
+            out = out + ","
+        }
+        out = out + format("{}", r4(vec[i]))
+        i += 1
+    }
+    return out
+}
+
+fn main() {
+    print("Strand Customer Churn ML Pipeline (CSV -> Models -> Charts -> .smod)")
+    print("--------------------------------------------------------------------")
+
+    // 1. Load real CSV dataset & extract feature matrix X and label vector y
+    tbl = open_csv("churn_customers.csv")
+    X = np.from_table(tbl, "tenure_months,monthly_spend,support_tickets,weekly_logins,contract_months")
+    y_col = np.from_table(tbl, "churned")
+    y = y_col.flatten()
+    n_samples = X.len()
+    print(format("Loaded {} customers | X shape={} | churn rate={}",
+        n_samples, X.shape(), r4(y.mean())))
+
+    // 2. Stratified-style deterministic train/test split (75% / 25%) + StandardScaler
+    mask = ml.split_mask(n_samples, 0.25, 42)
+    X_tr = ml.take_rows(X, mask, 0)
+    y_tr = ml.take_rows(y, mask, 0)
+    X_te = ml.take_rows(X, mask, 1)
+    y_te = ml.take_rows(y, mask, 1)
+
+    scaler = ml.standard_scaler()
+    scaler.fit(X_tr)
+    X_tr_s = scaler.transform(X_tr)
+    X_te_s = scaler.transform(X_te)
+
+    // 3. Benchmark 4 classical classifiers
+    print("")
+    print("=== Model Benchmark (Hold-out Test + 5-Fold Cross-Validation) ===")
+
+    logm = ml.logistic_reg(0.2, 600, 0.05)
+    logm.fit(X_tr_s, y_tr)
+    p_log = logm.predict(X_te_s)
+    pr_log = logm.predict_proba(X_te_s)
+    pos_log = pr_log.slice(":, 1")
+    cv_log = ml.cross_val_score(logm, X, y, 5, 42)
+    print(format("  LogisticReg  | acc={}  f1={}  auc={}  cv5={}",
+        r4(ml.accuracy(y_te, p_log)), r4(ml.f1_score(y_te, p_log)),
+        r4(ml.roc_auc(y_te, pos_log)), r4(cv_log.mean())))
+
+    rf = ml.random_forest_clf(40, 6, 42)
+    rf.fit(X_tr, y_tr)
+    p_rf = rf.predict(X_te)
+    pr_rf = rf.predict_proba(X_te)
+    pos_rf = pr_rf.slice(":, 1")
+    cv_rf = ml.cross_val_score(rf, X, y, 5, 42)
+    print(format("  RandomForest | acc={}  f1={}  auc={}  cv5={}",
+        r4(ml.accuracy(y_te, p_rf)), r4(ml.f1_score(y_te, p_rf)),
+        r4(ml.roc_auc(y_te, pos_rf)), r4(cv_rf.mean())))
+
+    gb = ml.gbdt_clf(45, 0.1, 3)
+    gb.fit(X_tr, y_tr)
+    p_gb = gb.predict(X_te)
+    pr_gb = gb.predict_proba(X_te)
+    pos_gb = pr_gb.slice(":, 1")
+    cv_gb = ml.cross_val_score(gb, X, y, 5, 42)
+    print(format("  GBDTClf      | acc={}  f1={}  auc={}  cv5={}",
+        r4(ml.accuracy(y_te, p_gb)), r4(ml.f1_score(y_te, p_gb)),
+        r4(ml.roc_auc(y_te, pos_gb)), r4(cv_gb.mean())))
+
+    nb = ml.naive_bayes()
+    nb.fit(X_tr, y_tr)
+    p_nb = nb.predict(X_te)
+    pr_nb = nb.predict_proba(X_te)
+    pos_nb = pr_nb.slice(":, 1")
+    cv_nb = ml.cross_val_score(nb, X, y, 5, 42)
+    print(format("  GaussianNB   | acc={}  f1={}  auc={}  cv5={}",
+        r4(ml.accuracy(y_te, p_nb)), r4(ml.f1_score(y_te, p_nb)),
+        r4(ml.roc_auc(y_te, pos_nb)), r4(cv_nb.mean())))
+
+    // 4. Feature Importances & Confusion Matrix
+    fi = rf.feature_importances()
+    cm = ml.confusion_matrix(y_te, p_rf)
+    print("")
+    print(format("RF Feature Importances [tenure, spend, tickets, logins, contract]: {}", fi))
+    print(format("RF Hold-out Confusion Matrix: {}", cm))
+
+    // 5. Render native SVG charts (ROC Curve + Feature Importance Bar Chart)
+    roc_rf = ml.roc_curve(y_te, pos_rf)
+    roc_log = ml.roc_curve(y_te, pos_log)
+    roc_ch = viz.chart("line", "Customer Churn ROC Curve")
+    roc_ch.size(720, 420)
+    roc_ch.axis("False Positive Rate", "True Positive Rate")
+    roc_ch.add_xy("RandomForest", join_col_csv(roc_rf, 0), join_col_csv(roc_rf, 1))
+    roc_ch.add_xy("LogisticReg", join_col_csv(roc_log, 0), join_col_csv(roc_log, 1))
+    ok_roc = roc_ch.save_svg("churn_roc_curve.svg")
+
+    fi_ch = viz.chart("bar", "Random Forest Feature Importances")
+    fi_ch.size(720, 420)
+    fi_ch.axis("Feature", "Importance Share")
+    fi_ch.labels("Tenure,Spend,Tickets,Logins,Contract")
+    fi_ch.add_series("Importance", join_vec_csv(fi))
+    ok_fi = fi_ch.save_svg("churn_feature_importance.svg")
+    print(format("Charts written | churn_roc_curve.svg={}  churn_feature_importance.svg={}", ok_roc, ok_fi))
+
+    // 6. Export trained model & reload for production inference on 3 new accounts
+    ok_save = rf.save("churn_model.smod")
+    prod_model = ml.load("churn_model.smod")
+
+    prospects = np.zeros("3,5")
+    // Account A (High risk: 2 mo tenure, $125/mo, 7 tickets, 1.1 logins, 1-mo contract)
+    prospects[0, 0] = 2.0
+    prospects[0, 1] = 125.0
+    prospects[0, 2] = 7.0
+    prospects[0, 3] = 1.1
+    prospects[0, 4] = 1.0
+    // Account B (Medium risk: 14 mo tenure, $82/mo, 3 tickets, 4.5 logins, 1-mo contract)
+    prospects[1, 0] = 14.0
+    prospects[1, 1] = 82.0
+    prospects[1, 2] = 3.0
+    prospects[1, 3] = 4.5
+    prospects[1, 4] = 1.0
+    // Account C (Low risk: 42 mo tenure, $58/mo, 0 tickets, 12.5 logins, 24-mo contract)
+    prospects[2, 0] = 42.0
+    prospects[2, 1] = 58.0
+    prospects[2, 2] = 0.0
+    prospects[2, 3] = 12.5
+    prospects[2, 4] = 24.0
+
+    pred_cls = prod_model.predict(prospects)
+    pred_prob = prod_model.predict_proba(prospects)
+    print("")
+    print(format("=== Production Inference (reloaded {}, saved={}) ===", prod_model, ok_save))
+    print(format("  Account A (High Risk)   -> class={}  P(churn)={}", pred_cls[0], r4(pred_prob[0, 1])))
+    print(format("  Account B (Medium Risk) -> class={}  P(churn)={}", pred_cls[1], r4(pred_prob[1, 1])))
+    print(format("  Account C (Low Risk)    -> class={}  P(churn)={}", pred_cls[2], r4(pred_prob[2, 1])))
+
+    tbl.free()
+    X.free()
+    y_col.free()
+    y.free()
+    mask.free()
+    X_tr.free()
+    y_tr.free()
+    X_te.free()
+    y_te.free()
+    X_tr_s.free()
+    X_te_s.free()
+    p_log.free()
+    pr_log.free()
+    pos_log.free()
+    cv_log.free()
+    p_rf.free()
+    pr_rf.free()
+    pos_rf.free()
+    cv_rf.free()
+    p_gb.free()
+    pr_gb.free()
+    pos_gb.free()
+    cv_gb.free()
+    p_nb.free()
+    pr_nb.free()
+    pos_nb.free()
+    cv_nb.free()
+    fi.free()
+    cm.free()
+    roc_rf.free()
+    roc_log.free()
+    roc_ch.free()
+    fi_ch.free()
+    prospects.free()
+    pred_cls.free()
+    pred_prob.free()
+    scaler.free()
+    logm.free()
+    rf.free()
+    gb.free()
+    nb.free()
+    prod_model.free()
+}

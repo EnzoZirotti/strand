@@ -33,6 +33,8 @@ typedef int WebSock;
 
 #define STRAND_WEB_APP_MAGIC 0x57415050
 #define STRAND_WEB_CTX_MAGIC 0x57435458
+#define STRAND_WS_MAGIC      0x5753434E
+#define STRAND_TASK_MAGIC    0x5754534B
 
 /* ============================================================================
  * Helpers & Dynamic Byte Buffer
@@ -154,7 +156,54 @@ typedef struct {
     char *method;
     char *pattern;
     StrandWebHandler handler;
+    char *summary;
+    char *tag;
+    bool auth_required;
+    char *req_schema_json;
 } WebRoute;
+
+typedef struct {
+    char *pattern;
+    StrandWsHandler handler;
+} WebWsRoute;
+
+typedef struct StrandWebApp StrandWebApp;
+
+typedef struct {
+    int64_t magic;
+    StrandWebApp *app;
+    char *id;
+    char *name;
+    char *payload;
+    char *status;
+    char *result;
+    StrandTaskHandler fn;
+#ifdef _WIN32
+    HANDLE th;
+#else
+    pthread_t th;
+    bool has_th;
+#endif
+    bool joined;
+} WebTaskRec;
+
+typedef struct StrandWsConn {
+    int64_t magic;
+    StrandWebApp *app;
+    WebSock sock;
+    bool is_client;
+    volatile int open;
+    char *path;
+    void *params;
+    void *queries;
+    void *headers;
+    char *room;
+#ifdef _WIN32
+    CRITICAL_SECTION write_lock;
+#else
+    pthread_mutex_t write_lock;
+#endif
+} StrandWsConn;
 
 typedef struct {
     char *prefix;
@@ -171,10 +220,12 @@ typedef struct {
     char *val;
 } WebHeader;
 
-typedef struct StrandWebApp {
+struct StrandWebApp {
     int64_t magic;
     WebRoute *routes;
     int64_t nroutes;
+    WebWsRoute *ws_routes;
+    int64_t nws_routes;
     StrandWebHandler *before_mw;
     int64_t nbefore;
     StrandWebHandler *after_mw;
@@ -186,16 +237,49 @@ typedef struct StrandWebApp {
     char *template_dir;
     char *secret;
     void *config; /* StrandMap */
+    void *attached_db;
+    char *api_title;
+    char *api_version;
+    char *api_desc;
+    char *openapi_path;
+    char *docs_path;
+    WebTaskRec **tasks;
+    int64_t ntasks;
+    StrandWsConn **active_ws;
+    int64_t nactive_ws;
     volatile int running;
     int64_t bound_port;
     WebSock listen_sock;
 #ifdef _WIN32
+    CRITICAL_SECTION lock;
     HANDLE thread_handle;
+    HANDLE *ws_threads;
 #else
+    pthread_mutex_t lock;
     pthread_t thread_handle;
     bool has_thread;
+    pthread_t *ws_threads;
 #endif
-} StrandWebApp;
+    int64_t nws_threads;
+};
+
+static void app_lock(StrandWebApp *app) {
+    if (!app) return;
+#ifdef _WIN32
+    EnterCriticalSection(&app->lock);
+#else
+    pthread_mutex_lock(&app->lock);
+#endif
+}
+
+static void app_unlock(StrandWebApp *app) {
+    if (!app) return;
+#ifdef _WIN32
+    LeaveCriticalSection(&app->lock);
+#else
+    pthread_mutex_unlock(&app->lock);
+#endif
+}
 
 typedef struct StrandWebCtx {
     int64_t magic;
@@ -240,6 +324,22 @@ static StrandWebCtx *as_ctx(const void *p) {
     const StrandWebCtx *c = (const StrandWebCtx *)p;
     return c->magic == STRAND_WEB_CTX_MAGIC ? (StrandWebCtx *)c : NULL;
 }
+
+static WebTaskRec *as_task(const void *p) {
+    if (!p) return NULL;
+    const WebTaskRec *t = (const WebTaskRec *)p;
+    return t->magic == STRAND_TASK_MAGIC ? (WebTaskRec *)t : NULL;
+}
+
+static StrandWsConn *as_ws(const void *p) {
+    if (!p) return NULL;
+    const StrandWsConn *w = (const StrandWsConn *)p;
+    return w->magic == STRAND_WS_MAGIC ? (StrandWsConn *)w : NULL;
+}
+
+static bool try_serve_docs(StrandWebCtx *ctx);
+static bool try_handle_ws_upgrade(StrandWebApp *app, StrandWebCtx *ctx, WebSock client);
+static void ws_close_all_and_join(StrandWebApp *app);
 
 /* ============================================================================
  * HTML Escaping & Template Engine
@@ -856,16 +956,19 @@ static void dispatch_ctx(StrandWebCtx *ctx) {
     for (int64_t i = 0; i < app->nbefore; i++) {
         app->before_mw[i](ctx);
         if (ctx->aborted) {
-            invoke_error_handler(ctx, ctx->status, ctx->abort_msg);
+            if (!ctx->sent) invoke_error_handler(ctx, ctx->status, ctx->abort_msg);
             goto run_after;
         }
         if (ctx->sent) goto run_after;
     }
 
-    /* 2. Static files */
+    /* 2. OpenAPI spec / interactive docs */
+    if (try_serve_docs(ctx)) goto run_after;
+
+    /* 3. Static files */
     if (try_serve_static(ctx)) goto run_after;
 
-    /* 3. Route match */
+    /* 4. Route match */
     {
         bool path_matched_other = false;
         WBuf allow = {0};
@@ -874,7 +977,7 @@ static void dispatch_ctx(StrandWebCtx *ctx) {
                 if (method_matches(app->routes[i].method, ctx->method)) {
                     app->routes[i].handler(ctx);
                     if (ctx->aborted) {
-                        invoke_error_handler(ctx, ctx->status, ctx->abort_msg);
+                        if (!ctx->sent) invoke_error_handler(ctx, ctx->status, ctx->abort_msg);
                     } else if (!ctx->sent) {
                         ctx->sent = true;
                     }
@@ -1124,6 +1227,10 @@ static void handle_client(StrandWebApp *app, WebSock client, const char *remote_
     wb_free(&raw);
 
     if (ctx) {
+        if (try_handle_ws_upgrade(app, ctx, client)) {
+            ctx_destroy(ctx);
+            return;
+        }
         dispatch_ctx(ctx);
 
         WBuf resp = {0};
@@ -1263,6 +1370,14 @@ void *strand_web_app(void) {
     app->template_dir = w_strdup("templates");
     app->secret = w_strdup("strand-default-secret");
     app->config = strand_map_new();
+    app->api_title = w_strdup("Strand API");
+    app->api_version = w_strdup("1.0.0");
+    app->api_desc = w_strdup("Native HTTP/1.1 REST API built with Strand");
+#ifdef _WIN32
+    InitializeCriticalSection(&app->lock);
+#else
+    pthread_mutex_init(&app->lock, NULL);
+#endif
     return app;
 }
 
@@ -1270,10 +1385,11 @@ void strand_web_route(void *handle, const char *method, const char *pattern, Str
     StrandWebApp *app = as_app(handle);
     if (!app || !handler) return;
     app->routes = (WebRoute *)realloc(app->routes, (size_t)(app->nroutes + 1) * sizeof(WebRoute));
-    app->routes[app->nroutes].method = w_strdup(method && method[0] ? method : "GET");
-    app->routes[app->nroutes].pattern = w_strdup(pattern && pattern[0] ? pattern : "/");
-    app->routes[app->nroutes].handler = handler;
-    app->nroutes++;
+    WebRoute *r = &app->routes[app->nroutes++];
+    memset(r, 0, sizeof(*r));
+    r->method = w_strdup(method && method[0] ? method : "GET");
+    r->pattern = w_strdup(pattern && pattern[0] ? pattern : "/");
+    r->handler = handler;
 }
 
 void strand_web_use(void *handle, StrandWebHandler handler) {
@@ -1439,11 +1555,32 @@ void strand_web_free(void *handle) {
     StrandWebApp *app = as_app(handle);
     if (!app) return;
     strand_web_stop(app);
+    ws_close_all_and_join(app);
+    strand_web_wait_tasks(app);
     for (int64_t i = 0; i < app->nroutes; i++) {
         free(app->routes[i].method);
         free(app->routes[i].pattern);
+        free(app->routes[i].summary);
+        free(app->routes[i].tag);
+        free(app->routes[i].req_schema_json);
     }
     free(app->routes);
+    for (int64_t i = 0; i < app->nws_routes; i++) {
+        free(app->ws_routes[i].pattern);
+    }
+    free(app->ws_routes);
+    for (int64_t i = 0; i < app->ntasks; i++) {
+        WebTaskRec *t = app->tasks[i];
+        if (t) {
+            free(t->id); free(t->name); free(t->payload);
+            free(t->status); free(t->result);
+            t->magic = 0;
+            free(t);
+        }
+    }
+    free(app->tasks);
+    free(app->active_ws);
+    free(app->ws_threads);
     free(app->before_mw);
     free(app->after_mw);
     free(app->errors);
@@ -1454,7 +1591,17 @@ void strand_web_free(void *handle) {
     free(app->statics);
     free(app->template_dir);
     free(app->secret);
+    free(app->api_title);
+    free(app->api_version);
+    free(app->api_desc);
+    free(app->openapi_path);
+    free(app->docs_path);
     strand_map_free(app->config);
+#ifdef _WIN32
+    DeleteCriticalSection(&app->lock);
+#else
+    pthread_mutex_destroy(&app->lock);
+#endif
     app->magic = 0;
     free(app);
 }
@@ -1709,4 +1856,1196 @@ void strand_web_abort(void *c, int64_t status, const char *msg) {
     free(ctx->abort_msg);
     ctx->abort_msg = w_strdup(msg ? msg : status_reason(ctx->status));
     ctx->aborted = true;
+}
+
+/* ============================================================================
+ * FastAPI-Style Extensions: DB Attachment, Validation, Auth & Typed Responses
+ * ============================================================================ */
+
+void strand_web_attach_db(void *handle, void *db) {
+    StrandWebApp *app = as_app(handle);
+    if (!app) return;
+    app_lock(app);
+    app->attached_db = db;
+    app_unlock(app);
+}
+
+void *strand_web_ctx_db(const void *c) {
+    StrandWebCtx *ctx = as_ctx(c);
+    return (ctx && ctx->app) ? ctx->app->attached_db : NULL;
+}
+
+bool strand_web_is_aborted(const void *c) {
+    StrandWebCtx *ctx = as_ctx(c);
+    return ctx ? ctx->aborted : true;
+}
+
+void strand_web_json_error(void *c, int64_t status, const char *detail) {
+    StrandWebCtx *ctx = as_ctx(c);
+    if (!ctx) return;
+    char *q = strand_json_quote(w_cstr(detail));
+    WBuf b = {0};
+    wb_str(&b, "{\"detail\":");
+    wb_str(&b, q ? q : "\"error\"");
+    wb_ch(&b, '}');
+    strand_data_free(q);
+    strand_web_send(ctx, status, "application/json; charset=utf-8", b.data ? b.data : "{\"detail\":\"error\"}");
+    wb_free(&b);
+}
+
+void strand_web_resp_json_table(void *c, const void *table) {
+    char *j = strand_api_table_json(table);
+    strand_web_resp_json(c, j ? j : "[]");
+    strand_data_free(j);
+}
+
+void strand_web_resp_json_row(void *c, const void *table, int64_t row_idx) {
+    char *j = strand_api_row_json(table, row_idx);
+    strand_web_resp_json(c, j ? j : "{}");
+    strand_data_free(j);
+}
+
+void *strand_web_validate(void *c, const void *rules_map) {
+    StrandWebCtx *ctx = as_ctx(c);
+    if (!ctx) return strand_map_new();
+    const char *raw = ctx->body ? ctx->body : "";
+    while (*raw && isspace((unsigned char)*raw)) raw++;
+    if (raw[0] != '\0' && raw[0] != '{') {
+        strand_web_send(ctx, 422, "application/json; charset=utf-8",
+                        "{\"detail\":[\"request body must be a JSON object\"]}");
+        ctx->aborted = true;
+        return strand_map_new();
+    }
+    void *data = strand_map_parse_json(raw[0] ? raw : "{}");
+    void *errs = strand_api_validate(data, rules_map);
+    if (strand_list_len(errs) > 0) {
+        char *el = strand_list_json(errs);
+        WBuf b = {0};
+        wb_str(&b, "{\"detail\":");
+        wb_str(&b, el ? el : "[]");
+        wb_ch(&b, '}');
+        strand_data_free(el);
+        strand_web_send(ctx, 422, "application/json; charset=utf-8", b.data ? b.data : "{\"detail\":[]}");
+        wb_free(&b);
+        ctx->aborted = true;
+    }
+    strand_list_free(errs);
+    return data;
+}
+
+char *strand_web_bearer(const void *c) {
+    const char *h = strand_web_header(c, "authorization");
+    return strand_auth_bearer(h);
+}
+
+void *strand_web_require_jwt(void *c, const char *secret) {
+    StrandWebCtx *ctx = as_ctx(c);
+    if (!ctx) return strand_map_new();
+    char *tok = strand_web_bearer(ctx);
+    if (!tok || !tok[0]) {
+        strand_data_free(tok);
+        strand_web_json_error(ctx, 401, "Missing bearer token");
+        ctx->aborted = true;
+        return strand_map_new();
+    }
+    const char *sec = (secret && secret[0]) ? secret : (ctx->app ? ctx->app->secret : "");
+    void *claims = strand_auth_jwt_verify(tok, sec);
+    strand_data_free(tok);
+    if (strcmp(strand_map_get(claims, "_valid"), "1") != 0) {
+        const char *err = strand_map_get(claims, "_error");
+        WBuf msg = {0};
+        wb_str(&msg, "Invalid token: ");
+        wb_str(&msg, (err && err[0]) ? err : "unauthorized");
+        strand_web_json_error(ctx, 401, msg.data ? msg.data : "Invalid token");
+        wb_free(&msg);
+        ctx->aborted = true;
+        return claims;
+    }
+    /* Copy key identity/RBAC claims into request locals */
+    if (strand_map_has(claims, "sub")) strand_map_set(ctx->locals, "sub", strand_map_get(claims, "sub"));
+    if (strand_map_has(claims, "user")) strand_map_set(ctx->locals, "user", strand_map_get(claims, "user"));
+    if (strand_map_has(claims, "role")) strand_map_set(ctx->locals, "role", strand_map_get(claims, "role"));
+    if (strand_map_has(claims, "roles")) strand_map_set(ctx->locals, "roles", strand_map_get(claims, "roles"));
+    return claims;
+}
+
+bool strand_web_require_role(void *c, const char *allowed_roles) {
+    StrandWebCtx *ctx = as_ctx(c);
+    if (!ctx) return false;
+    const char *roles = strand_map_get(ctx->locals, "roles");
+    if (!roles || !roles[0]) roles = strand_map_get(ctx->locals, "role");
+    if (!strand_auth_has_any_role(roles, allowed_roles)) {
+        strand_web_json_error(ctx, 403, "Insufficient permissions");
+        ctx->aborted = true;
+        return false;
+    }
+    return true;
+}
+
+/* ============================================================================
+ * OpenAPI 3.0.3 Spec Generation & Offline Interactive API Docs UI
+ * ============================================================================ */
+
+void strand_web_api_info(void *handle, const char *title, const char *version, const char *desc) {
+    StrandWebApp *app = as_app(handle);
+    if (!app) return;
+    free(app->api_title); app->api_title = w_strdup(title && title[0] ? title : "Strand API");
+    free(app->api_version); app->api_version = w_strdup(version && version[0] ? version : "1.0.0");
+    free(app->api_desc); app->api_desc = w_strdup(desc ? desc : "");
+}
+
+void strand_web_doc_route(void *handle, const char *method, const char *pattern,
+                          const char *summary, const char *tag, bool auth_required,
+                          const void *req_rules_map) {
+    StrandWebApp *app = as_app(handle);
+    if (!app || !method || !pattern) return;
+    char *schema = req_rules_map ? strand_api_schema_json(req_rules_map) : NULL;
+    for (int64_t i = 0; i < app->nroutes; i++) {
+        if (w_strcasecmp(app->routes[i].method, method) == 0 &&
+            strcmp(app->routes[i].pattern, pattern) == 0) {
+            free(app->routes[i].summary);
+            app->routes[i].summary = w_strdup(summary ? summary : "");
+            free(app->routes[i].tag);
+            app->routes[i].tag = w_strdup(tag ? tag : "default");
+            app->routes[i].auth_required = auth_required;
+            free(app->routes[i].req_schema_json);
+            app->routes[i].req_schema_json = schema ? w_strdup(schema) : NULL;
+        }
+    }
+    strand_data_free(schema);
+}
+
+void strand_web_enable_docs(void *handle, const char *spec_path, const char *ui_path) {
+    StrandWebApp *app = as_app(handle);
+    if (!app) return;
+    free(app->openapi_path);
+    free(app->docs_path);
+    app->openapi_path = w_strdup((spec_path && spec_path[0]) ? spec_path : "/openapi.json");
+    app->docs_path = w_strdup((ui_path && ui_path[0]) ? ui_path : "/docs");
+}
+
+static void wb_json_quote(WBuf *b, const char *s) {
+    char *q = strand_json_quote(w_cstr(s));
+    wb_str(b, q ? q : "\"\"");
+    strand_data_free(q);
+}
+
+static char *pattern_to_openapi_path(const char *pattern) {
+    WBuf out = {0};
+    const char *p = w_cstr(pattern);
+    if (*p != '/') wb_ch(&out, '/');
+    while (*p) {
+        if (*p == '/') {
+            wb_ch(&out, '/');
+            p++;
+            continue;
+        }
+        const char *sl = strchr(p, '/');
+        size_t len = sl ? (size_t)(sl - p) : strlen(p);
+        if (len > 1 && (p[0] == ':' || p[0] == '*')) {
+            wb_ch(&out, '{');
+            wb_add(&out, p + 1, len - 1);
+            wb_ch(&out, '}');
+        } else if (len > 2 && p[0] == '<' && p[len - 1] == '>') {
+            const char *colon = NULL;
+            for (size_t i = 1; i + 1 < len; i++) {
+                if (p[i] == ':') { colon = p + i; break; }
+            }
+            wb_ch(&out, '{');
+            if (colon) wb_add(&out, colon + 1, (size_t)((p + len - 1) - (colon + 1)));
+            else wb_add(&out, p + 1, len - 2);
+            wb_ch(&out, '}');
+        } else {
+            wb_add(&out, p, len);
+        }
+        p = sl ? sl : p + len;
+    }
+    return out.data ? out.data : w_strdup("/");
+}
+
+static void append_path_params_json(WBuf *b, const char *pattern) {
+    WBuf params = {0};
+    int count = 0;
+    const char *p = w_cstr(pattern);
+    while (*p) {
+        if (*p == '/') { p++; continue; }
+        const char *sl = strchr(p, '/');
+        size_t len = sl ? (size_t)(sl - p) : strlen(p);
+        char name[128] = {0};
+        const char *ptype = "string";
+        bool is_param = false;
+        if (len > 1 && (p[0] == ':' || p[0] == '*')) {
+            size_t n = len - 1 < sizeof(name) - 1 ? len - 1 : sizeof(name) - 1;
+            memcpy(name, p + 1, n);
+            is_param = true;
+        } else if (len > 2 && p[0] == '<' && p[len - 1] == '>') {
+            const char *colon = NULL;
+            for (size_t i = 1; i + 1 < len; i++) {
+                if (p[i] == ':') { colon = p + i; break; }
+            }
+            if (colon) {
+                size_t tlen = (size_t)(colon - (p + 1));
+                if (tlen == 3 && w_strncasecmp(p + 1, "int", 3) == 0) ptype = "integer";
+                else if (tlen == 5 && w_strncasecmp(p + 1, "float", 5) == 0) ptype = "number";
+                size_t n = (size_t)((p + len - 1) - (colon + 1));
+                if (n >= sizeof(name)) n = sizeof(name) - 1;
+                memcpy(name, colon + 1, n);
+            } else {
+                size_t n = len - 2 < sizeof(name) - 1 ? len - 2 : sizeof(name) - 1;
+                memcpy(name, p + 1, n);
+            }
+            is_param = true;
+        }
+        if (is_param && name[0]) {
+            if (count > 0) wb_ch(&params, ',');
+            wb_str(&params, "{\"name\":");
+            wb_json_quote(&params, name);
+            wb_str(&params, ",\"in\":\"path\",\"required\":true,\"schema\":{\"type\":\"");
+            wb_str(&params, ptype);
+            wb_str(&params, "\"}}");
+            count++;
+        }
+        p = sl ? sl + 1 : p + len;
+    }
+    if (count > 0) {
+        wb_str(b, ",\"parameters\":[");
+        wb_str(b, params.data);
+        wb_ch(b, ']');
+    }
+    wb_free(&params);
+}
+
+char *strand_web_openapi_json(const void *handle) {
+    StrandWebApp *app = as_app(handle);
+    if (!app) return w_text_dup("{}");
+
+    WBuf b = {0};
+    wb_str(&b, "{\"openapi\":\"3.0.3\",\"info\":{\"title\":");
+    wb_json_quote(&b, app->api_title ? app->api_title : "Strand API");
+    wb_str(&b, ",\"version\":");
+    wb_json_quote(&b, app->api_version ? app->api_version : "1.0.0");
+    wb_str(&b, ",\"description\":");
+    wb_json_quote(&b, app->api_desc ? app->api_desc : "");
+    wb_str(&b, "},\"paths\":{");
+
+    /* Collect unique normalized paths */
+    char **upaths = NULL;
+    int64_t nupaths = 0;
+    char **norm_for_route = (char **)calloc((size_t)(app->nroutes + 1), sizeof(char *));
+    for (int64_t i = 0; i < app->nroutes; i++) {
+        norm_for_route[i] = pattern_to_openapi_path(app->routes[i].pattern);
+        bool seen = false;
+        for (int64_t j = 0; j < nupaths; j++) {
+            if (strcmp(upaths[j], norm_for_route[i]) == 0) { seen = true; break; }
+        }
+        if (!seen) {
+            upaths = (char **)realloc(upaths, (size_t)(nupaths + 1) * sizeof(char *));
+            upaths[nupaths++] = norm_for_route[i];
+        }
+    }
+
+    for (int64_t pi = 0; pi < nupaths; pi++) {
+        if (pi > 0) wb_ch(&b, ',');
+        wb_json_quote(&b, upaths[pi]);
+        wb_str(&b, ":{");
+        int op_count = 0;
+        for (int64_t ri = 0; ri < app->nroutes; ri++) {
+            if (strcmp(norm_for_route[ri], upaths[pi]) != 0) continue;
+            WebRoute *r = &app->routes[ri];
+            char lmeth[32];
+            size_t ml = strlen(r->method);
+            if (ml >= sizeof(lmeth)) ml = sizeof(lmeth) - 1;
+            for (size_t k = 0; k < ml; k++) lmeth[k] = (char)tolower((unsigned char)r->method[k]);
+            lmeth[ml] = '\0';
+            if (strcmp(lmeth, "any") == 0) snprintf(lmeth, sizeof(lmeth), "get");
+
+            if (op_count > 0) wb_ch(&b, ',');
+            op_count++;
+            wb_json_quote(&b, lmeth);
+            wb_str(&b, ":{\"summary\":");
+            wb_json_quote(&b, (r->summary && r->summary[0]) ? r->summary : r->pattern);
+            wb_str(&b, ",\"tags\":[");
+            wb_json_quote(&b, (r->tag && r->tag[0]) ? r->tag : "api");
+            wb_ch(&b, ']');
+            append_path_params_json(&b, r->pattern);
+            if (r->auth_required) {
+                wb_str(&b, ",\"security\":[{\"bearerAuth\":[]}]");
+            }
+            if (r->req_schema_json && r->req_schema_json[0]) {
+                wb_str(&b, ",\"requestBody\":{\"required\":true,\"content\":{\"application/json\":{\"schema\":");
+                wb_str(&b, r->req_schema_json);
+                wb_str(&b, "}}}");
+            }
+            wb_str(&b, ",\"responses\":{\"200\":{\"description\":\"Successful Response\"}");
+            if (r->req_schema_json && r->req_schema_json[0]) {
+                wb_str(&b, ",\"422\":{\"description\":\"Validation Error\"}");
+            }
+            if (r->auth_required) {
+                wb_str(&b, ",\"401\":{\"description\":\"Unauthorized\"},\"403\":{\"description\":\"Forbidden\"}");
+            }
+            wb_str(&b, "}}");
+        }
+        wb_ch(&b, '}');
+    }
+
+    for (int64_t i = 0; i < app->nroutes; i++) free(norm_for_route[i]);
+    free(norm_for_route);
+    free(upaths);
+
+    wb_str(&b, "},\"components\":{\"securitySchemes\":{\"bearerAuth\":{\"type\":\"http\",\"scheme\":\"bearer\",\"bearerFormat\":\"JWT\"}}}}");
+    char *res = w_text_new(b.data ? b.data : "{}", (int64_t)b.len);
+    wb_free(&b);
+    return res;
+}
+
+static bool try_serve_docs(StrandWebCtx *ctx) {
+    StrandWebApp *app = ctx->app;
+    if (!app) return false;
+    if (w_strcasecmp(ctx->method, "GET") != 0 && w_strcasecmp(ctx->method, "HEAD") != 0) return false;
+    if (app->openapi_path && strcmp(ctx->path, app->openapi_path) == 0) {
+        char *spec = strand_web_openapi_json(app);
+        strand_web_send(ctx, 200, "application/json; charset=utf-8", spec ? spec : "{}");
+        strand_data_free(spec);
+        return true;
+    }
+    if (app->docs_path && strcmp(ctx->path, app->docs_path) == 0) {
+        WBuf html = {0};
+        wb_str(&html,
+            "<!doctype html><html><head><meta charset='utf-8'><title>");
+        html_escape_into(&html, app->api_title ? app->api_title : "Strand API");
+        wb_str(&html,
+            " - API Docs</title><style>"
+            "body{font-family:system-ui,-apple-system,sans-serif;max-width:960px;margin:2rem auto;padding:0 1rem;background:#0f172a;color:#e2e8f0}"
+            "h1{margin:0 0 .25rem;color:#38bdf8}.meta{color:#94a3b8;margin-bottom:1.5rem}"
+            ".auth{display:flex;gap:.5rem;margin-bottom:1.5rem}input,textarea{background:#1e293b;color:#f8fafc;border:1px solid #334155;border-radius:6px;padding:.5rem;width:100%}"
+            "button{background:#0284c7;color:#fff;border:0;border-radius:6px;padding:.5rem 1rem;cursor:pointer;font-weight:600}"
+            ".op{background:#1e293b;border:1px solid #334155;border-radius:10px;padding:1rem;margin-bottom:1rem}"
+            ".badge{display:inline-block;padding:.2rem .55rem;border-radius:4px;font-weight:700;font-size:.8rem;margin-right:.6rem;text-transform:uppercase}"
+            ".get{background:#0369a1}.post{background:#15803d}.put{background:#b45309}.patch{background:#7e22ce}.delete{background:#b91c1c}"
+            "pre{background:#020617;padding:.75rem;border-radius:6px;overflow:auto;font-size:.85rem}"
+            "</style></head><body><h1>");
+        html_escape_into(&html, app->api_title ? app->api_title : "Strand API");
+        wb_str(&html, "</h1><div class='meta'>OpenAPI 3.0.3 &bull; Spec: <a style='color:#38bdf8' href='");
+        html_escape_into(&html, app->openapi_path ? app->openapi_path : "/openapi.json");
+        wb_str(&html, "'>");
+        html_escape_into(&html, app->openapi_path ? app->openapi_path : "/openapi.json");
+        wb_str(&html,
+            "</a></div><div class='auth'><input id='tok' placeholder='Bearer JWT token (optional)'/></div>"
+            "<div id='ops'>Loading OpenAPI spec...</div><script>"
+            "fetch('");
+        wb_str(&html, app->openapi_path ? app->openapi_path : "/openapi.json");
+        wb_str(&html,
+            "').then(r=>r.json()).then(spec=>{"
+            "const root=document.getElementById('ops');root.innerHTML='';"
+            "for(const [path,methods] of Object.entries(spec.paths||{})){"
+            "for(const [m,op] of Object.entries(methods)){"
+            "const d=document.createElement('div');d.className='op';"
+            "const hasBody=!!op.requestBody;"
+            "d.innerHTML=`<div><span class='badge ${m}'>${m}</span><b>${path}</b> &mdash; ${op.summary||''}${op.security?' &#128274;':''}</div>`"
+            "+(hasBody?`<textarea rows='3' class='bd' placeholder='JSON body'>{}</textarea>`:'')"
+            "+`<div style='margin-top:.5rem'><input class='url' value='${path}' style='width:70%'/> <button class='go'>Try</button></div><pre class='out'></pre>`;"
+            "d.querySelector('.go').onclick=async()=>{"
+            "const hdrs={};const t=document.getElementById('tok').value.trim();if(t)hdrs['Authorization']='Bearer '+t;"
+            "const opts={method:m.toUpperCase(),headers:hdrs};"
+            "const bd=d.querySelector('.bd');if(bd){hdrs['Content-Type']='application/json';opts.body=bd.value;}"
+            "const res=await fetch(d.querySelector('.url').value,opts);"
+            "d.querySelector('.out').textContent=res.status+' '+res.statusText+'\\n'+(await res.text());"
+            "};root.appendChild(d);}}});</script></body></html>");
+        strand_web_send(ctx, 200, "text/html; charset=utf-8", html.data ? html.data : "");
+        wb_free(&html);
+        return true;
+    }
+    return false;
+}
+
+/* ============================================================================
+ * Background Tasks
+ * ============================================================================ */
+
+#ifdef _WIN32
+static DWORD WINAPI bg_task_thread(LPVOID arg) {
+#else
+static void *bg_task_thread(void *arg) {
+#endif
+    WebTaskRec *t = (WebTaskRec *)arg;
+    if (t && t->app) {
+        app_lock(t->app);
+        free(t->status);
+        t->status = w_strdup("running");
+        app_unlock(t->app);
+
+        if (t->fn) t->fn(t);
+
+        app_lock(t->app);
+        free(t->status);
+        t->status = w_strdup("done");
+        app_unlock(t->app);
+    }
+#ifdef _WIN32
+    return 0;
+#else
+    return NULL;
+#endif
+}
+
+char *strand_web_bg_run(void *handle, const char *name, StrandTaskHandler fn, const char *payload) {
+    StrandWebApp *app = as_app(handle);
+    if (!app || !fn) return w_text_dup("");
+
+    WebTaskRec *t = (WebTaskRec *)calloc(1, sizeof(WebTaskRec));
+    if (!t) return w_text_dup("");
+    t->magic = STRAND_TASK_MAGIC;
+    t->app = app;
+    char *uid = strand_crypto_uuid();
+    t->id = w_strdup(uid ? uid : "task");
+    strand_data_free(uid);
+    t->name = w_strdup(name && name[0] ? name : "task");
+    t->payload = w_strdup(payload ? payload : "");
+    t->status = w_strdup("queued");
+    t->result = w_strdup("");
+    t->fn = fn;
+
+    app_lock(app);
+    app->tasks = (WebTaskRec **)realloc(app->tasks, (size_t)(app->ntasks + 1) * sizeof(WebTaskRec *));
+    app->tasks[app->ntasks++] = t;
+    app_unlock(app);
+
+#ifdef _WIN32
+    t->th = CreateThread(NULL, 0, bg_task_thread, t, 0, NULL);
+    if (!t->th) {
+        bg_task_thread(t);
+        t->joined = true;
+    }
+#else
+    if (pthread_create(&t->th, NULL, bg_task_thread, t) == 0) {
+        t->has_th = true;
+    } else {
+        bg_task_thread(t);
+        t->joined = true;
+    }
+#endif
+    return w_text_dup(t->id);
+}
+
+char *strand_web_ctx_bg(void *c, const char *name, StrandTaskHandler fn, const char *payload) {
+    StrandWebCtx *ctx = as_ctx(c);
+    return (ctx && ctx->app) ? strand_web_bg_run(ctx->app, name, fn, payload) : w_text_dup("");
+}
+
+char *strand_web_task_status(void *handle, const char *task_id) {
+    StrandWebApp *app = as_app(handle);
+    if (!app || !task_id) return w_text_dup("");
+    app_lock(app);
+    char *res = NULL;
+    for (int64_t i = 0; i < app->ntasks; i++) {
+        if (strcmp(app->tasks[i]->id, task_id) == 0) {
+            res = w_text_dup(app->tasks[i]->status);
+            break;
+        }
+    }
+    app_unlock(app);
+    return res ? res : w_text_dup("");
+}
+
+char *strand_web_task_result(void *handle, const char *task_id) {
+    StrandWebApp *app = as_app(handle);
+    if (!app || !task_id) return w_text_dup("");
+    app_lock(app);
+    char *res = NULL;
+    for (int64_t i = 0; i < app->ntasks; i++) {
+        if (strcmp(app->tasks[i]->id, task_id) == 0) {
+            res = w_text_dup(app->tasks[i]->result);
+            break;
+        }
+    }
+    app_unlock(app);
+    return res ? res : w_text_dup("");
+}
+
+void strand_web_wait_tasks(void *handle) {
+    StrandWebApp *app = as_app(handle);
+    if (!app) return;
+    for (int64_t i = 0; ; i++) {
+        app_lock(app);
+        if (i >= app->ntasks) { app_unlock(app); break; }
+        WebTaskRec *t = app->tasks[i];
+        bool already = t->joined;
+        t->joined = true;
+#ifdef _WIN32
+        HANDLE th = t->th;
+        t->th = NULL;
+#else
+        pthread_t th = t->th;
+        bool has_th = t->has_th;
+        t->has_th = false;
+#endif
+        app_unlock(app);
+        if (!already) {
+#ifdef _WIN32
+            if (th) { WaitForSingleObject(th, 15000); CloseHandle(th); }
+#else
+            if (has_th) pthread_join(th, NULL);
+#endif
+        }
+    }
+}
+
+const char *strand_task_id(const void *p) { WebTaskRec *t = as_task(p); return t ? t->id : ""; }
+const char *strand_task_name(const void *p) { WebTaskRec *t = as_task(p); return t ? t->name : ""; }
+const char *strand_task_payload(const void *p) { WebTaskRec *t = as_task(p); return t ? t->payload : ""; }
+void *strand_task_db(const void *p) { WebTaskRec *t = as_task(p); return (t && t->app) ? t->app->attached_db : NULL; }
+const char *strand_task_config(const void *p, const char *key) {
+    WebTaskRec *t = as_task(p);
+    return (t && t->app) ? strand_map_get(t->app->config, key) : "";
+}
+void strand_task_set_result(void *p, const char *val) {
+    WebTaskRec *t = as_task(p);
+    if (!t || !t->app) return;
+    app_lock(t->app);
+    free(t->result);
+    t->result = w_strdup(val ? val : "");
+    app_unlock(t->app);
+}
+
+/* ============================================================================
+ * Native RFC 6455 WebSockets (SHA-1 + Frame Codec + Server & Client + Rooms)
+ * ============================================================================ */
+
+static uint32_t sha1_rol(uint32_t v, int bits) { return (v << bits) | (v >> (32 - bits)); }
+
+static void ws_sha1(const uint8_t *msg, size_t len, uint8_t out[20]) {
+    uint32_t h0 = 0x67452301u, h1 = 0xEFCDAB89u, h2 = 0x98BADCFEu, h3 = 0x10325476u, h4 = 0xC3D2E1F0u;
+    size_t bit_len = len * 8;
+    size_t padded_len = ((len + 9 + 63) / 64) * 64;
+    uint8_t *buf = (uint8_t *)calloc(padded_len, 1);
+    if (!buf) return;
+    if (len > 0) memcpy(buf, msg, len);
+    buf[len] = 0x80;
+    for (int i = 0; i < 8; i++) {
+        buf[padded_len - 1 - i] = (uint8_t)((uint64_t)bit_len >> (i * 8));
+    }
+    for (size_t off = 0; off < padded_len; off += 64) {
+        uint32_t w[80];
+        for (int i = 0; i < 16; i++) {
+            w[i] = ((uint32_t)buf[off + i * 4] << 24) | ((uint32_t)buf[off + i * 4 + 1] << 16) |
+                   ((uint32_t)buf[off + i * 4 + 2] << 8) | ((uint32_t)buf[off + i * 4 + 3]);
+        }
+        for (int i = 16; i < 80; i++) w[i] = sha1_rol(w[i - 3] ^ w[i - 8] ^ w[i - 14] ^ w[i - 16], 1);
+        uint32_t a = h0, b = h1, c = h2, d = h3, e = h4;
+        for (int i = 0; i < 80; i++) {
+            uint32_t f, k;
+            if (i < 20)      { f = (b & c) | ((~b) & d); k = 0x5A827999u; }
+            else if (i < 40) { f = b ^ c ^ d;            k = 0x6ED9EBA1u; }
+            else if (i < 60) { f = (b & c) | (b & d) | (c & d); k = 0x8F1BBCDCu; }
+            else             { f = b ^ c ^ d;            k = 0xCA62C1D6u; }
+            uint32_t tmp = sha1_rol(a, 5) + f + e + k + w[i];
+            e = d; d = c; c = sha1_rol(b, 30); b = a; a = tmp;
+        }
+        h0 += a; h1 += b; h2 += c; h3 += d; h4 += e;
+    }
+    free(buf);
+    uint32_t hs[5] = { h0, h1, h2, h3, h4 };
+    for (int i = 0; i < 5; i++) {
+        out[i * 4]     = (uint8_t)(hs[i] >> 24);
+        out[i * 4 + 1] = (uint8_t)(hs[i] >> 16);
+        out[i * 4 + 2] = (uint8_t)(hs[i] >> 8);
+        out[i * 4 + 3] = (uint8_t)(hs[i]);
+    }
+}
+
+static char *ws_b64_bytes(const uint8_t *in, size_t len) {
+    static const char tbl[] = "ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789+/";
+    size_t olen = ((len + 2) / 3) * 4;
+    char *out = (char *)malloc(olen + 1);
+    if (!out) return NULL;
+    size_t j = 0;
+    for (size_t i = 0; i < len; i += 3) {
+        uint32_t v = ((uint32_t)in[i] << 16) |
+                     (i + 1 < len ? ((uint32_t)in[i + 1] << 8) : 0) |
+                     (i + 2 < len ? (uint32_t)in[i + 2] : 0);
+        out[j++] = tbl[(v >> 18) & 63];
+        out[j++] = tbl[(v >> 12) & 63];
+        out[j++] = (i + 1 < len) ? tbl[(v >> 6) & 63] : '=';
+        out[j++] = (i + 2 < len) ? tbl[v & 63] : '=';
+    }
+    out[j] = '\0';
+    return out;
+}
+
+static char *ws_compute_accept(const char *sec_key) {
+    const char *guid = "258EAFA5-E914-47DA-95CA-C5AB0DC85B11";
+    WBuf b = {0};
+    wb_str(&b, w_cstr(sec_key));
+    wb_str(&b, guid);
+    uint8_t digest[20];
+    ws_sha1((const uint8_t *)(b.data ? b.data : ""), b.len, digest);
+    wb_free(&b);
+    return ws_b64_bytes(digest, 20);
+}
+
+static bool ws_recv_exact(WebSock s, uint8_t *dst, size_t n) {
+    size_t got = 0;
+    while (got < n) {
+        size_t chunk = n - got;
+        if (chunk > 65536) chunk = 65536;
+#ifdef _WIN32
+        int r = recv(s, (char *)(dst + got), (int)chunk, 0);
+#else
+        ssize_t r = recv(s, (char *)(dst + got), chunk, 0);
+#endif
+        if (r <= 0) return false;
+        got += (size_t)r;
+    }
+    return true;
+}
+
+static void ws_lock(StrandWsConn *ws) {
+#ifdef _WIN32
+    EnterCriticalSection(&ws->write_lock);
+#else
+    pthread_mutex_lock(&ws->write_lock);
+#endif
+}
+
+static void ws_unlock(StrandWsConn *ws) {
+#ifdef _WIN32
+    LeaveCriticalSection(&ws->write_lock);
+#else
+    pthread_mutex_unlock(&ws->write_lock);
+#endif
+}
+
+static bool ws_send_frame(StrandWsConn *ws, uint8_t opcode, const uint8_t *payload, size_t len) {
+    if (!ws || !ws->open || ws->sock == WEB_INVALID_SOCK) return false;
+    ws_lock(ws);
+    uint8_t hdr[14];
+    size_t hlen = 0;
+    hdr[hlen++] = (uint8_t)(0x80u | (opcode & 0x0Fu));
+    uint8_t mask_bit = ws->is_client ? 0x80u : 0x00u;
+    if (len < 126) {
+        hdr[hlen++] = (uint8_t)(mask_bit | len);
+    } else if (len <= 0xFFFFu) {
+        hdr[hlen++] = (uint8_t)(mask_bit | 126u);
+        hdr[hlen++] = (uint8_t)((len >> 8) & 0xFFu);
+        hdr[hlen++] = (uint8_t)(len & 0xFFu);
+    } else {
+        hdr[hlen++] = (uint8_t)(mask_bit | 127u);
+        uint64_t l64 = (uint64_t)len;
+        for (int i = 7; i >= 0; i--) hdr[hlen++] = (uint8_t)((l64 >> (i * 8)) & 0xFFu);
+    }
+
+    uint8_t mask[4] = { 0x37, 0xFA, 0x21, 0x3D };
+    if (ws->is_client) {
+        char *rhex = strand_crypto_random_hex(4);
+        if (rhex && strlen(rhex) >= 8) {
+            for (int i = 0; i < 4; i++) {
+                char pair[3] = { rhex[i * 2], rhex[i * 2 + 1], '\0' };
+                mask[i] = (uint8_t)strtoul(pair, NULL, 16);
+            }
+        }
+        strand_data_free(rhex);
+        memcpy(hdr + hlen, mask, 4);
+        hlen += 4;
+    }
+
+    send_all(ws->sock, (const char *)hdr, hlen);
+    if (len > 0 && payload) {
+        if (ws->is_client) {
+            uint8_t *masked = (uint8_t *)malloc(len);
+            if (masked) {
+                for (size_t i = 0; i < len; i++) masked[i] = (uint8_t)(payload[i] ^ mask[i & 3]);
+                send_all(ws->sock, (const char *)masked, len);
+                free(masked);
+            }
+        } else {
+            send_all(ws->sock, (const char *)payload, len);
+        }
+    }
+    ws_unlock(ws);
+    return true;
+}
+
+static StrandWsConn *ws_conn_alloc(StrandWebApp *app, WebSock sock, bool is_client, const char *path) {
+    StrandWsConn *ws = (StrandWsConn *)calloc(1, sizeof(StrandWsConn));
+    if (!ws) return NULL;
+    ws->magic = STRAND_WS_MAGIC;
+    ws->app = app;
+    ws->sock = sock;
+    ws->is_client = is_client;
+    ws->open = 1;
+    ws->path = w_strdup(path ? path : "/");
+    ws->params = strand_map_new();
+    ws->queries = strand_map_new();
+    ws->headers = strand_map_new();
+    ws->room = w_strdup("");
+#ifdef _WIN32
+    InitializeCriticalSection(&ws->write_lock);
+#else
+    pthread_mutex_init(&ws->write_lock, NULL);
+#endif
+    return ws;
+}
+
+static void ws_conn_destroy(StrandWsConn *ws) {
+    if (!ws) return;
+    if (ws->sock != WEB_INVALID_SOCK) {
+        web_close_sock(ws->sock);
+        ws->sock = WEB_INVALID_SOCK;
+    }
+    ws->open = 0;
+    free(ws->path);
+    strand_map_free(ws->params);
+    strand_map_free(ws->queries);
+    strand_map_free(ws->headers);
+    free(ws->room);
+#ifdef _WIN32
+    DeleteCriticalSection(&ws->write_lock);
+#else
+    pthread_mutex_destroy(&ws->write_lock);
+#endif
+    ws->magic = 0;
+    free(ws);
+}
+
+typedef struct {
+    StrandWebApp *app;
+    StrandWsConn *ws;
+    StrandWsHandler handler;
+} WsThreadArg;
+
+#ifdef _WIN32
+static DWORD WINAPI ws_worker_thread(LPVOID arg) {
+#else
+static void *ws_worker_thread(void *arg) {
+#endif
+    WsThreadArg *ta = (WsThreadArg *)arg;
+    if (ta && ta->ws) {
+        if (ta->handler) ta->handler(ta->ws);
+        strand_ws_close(ta->ws);
+        /* Remove from active_ws list */
+        if (ta->app) {
+            app_lock(ta->app);
+            for (int64_t i = 0; i < ta->app->nactive_ws; i++) {
+                if (ta->app->active_ws[i] == ta->ws) {
+                    ta->app->active_ws[i] = ta->app->active_ws[ta->app->nactive_ws - 1];
+                    ta->app->nactive_ws--;
+                    break;
+                }
+            }
+            app_unlock(ta->app);
+        }
+        ws_conn_destroy(ta->ws);
+    }
+    free(ta);
+#ifdef _WIN32
+    return 0;
+#else
+    return NULL;
+#endif
+}
+
+static void ws_close_all_and_join(StrandWebApp *app) {
+    if (!app) return;
+    app_lock(app);
+    for (int64_t i = 0; i < app->nactive_ws; i++) {
+        StrandWsConn *w = app->active_ws[i];
+        if (w && w->sock != WEB_INVALID_SOCK) {
+            w->open = 0;
+#ifdef _WIN32
+            shutdown(w->sock, SD_BOTH);
+#else
+            shutdown(w->sock, SHUT_RDWR);
+#endif
+        }
+    }
+    app_unlock(app);
+
+    for (int64_t i = 0; i < app->nws_threads; i++) {
+#ifdef _WIN32
+        if (app->ws_threads[i]) {
+            WaitForSingleObject(app->ws_threads[i], 5000);
+            CloseHandle(app->ws_threads[i]);
+            app->ws_threads[i] = NULL;
+        }
+#else
+        pthread_join(app->ws_threads[i], NULL);
+#endif
+    }
+    app->nws_threads = 0;
+}
+
+void strand_web_ws_route(void *handle, const char *pattern, StrandWsHandler handler) {
+    StrandWebApp *app = as_app(handle);
+    if (!app || !handler) return;
+    app->ws_routes = (WebWsRoute *)realloc(app->ws_routes, (size_t)(app->nws_routes + 1) * sizeof(WebWsRoute));
+    app->ws_routes[app->nws_routes].pattern = w_strdup(pattern && pattern[0] ? pattern : "/ws");
+    app->ws_routes[app->nws_routes].handler = handler;
+    app->nws_routes++;
+}
+
+static bool try_handle_ws_upgrade(StrandWebApp *app, StrandWebCtx *ctx, WebSock client) {
+    if (!app || !ctx || app->nws_routes == 0) return false;
+    if (w_strcasecmp(ctx->method, "GET") != 0) return false;
+    const char *upg = strand_web_header(ctx, "upgrade");
+    const char *key = strand_web_header(ctx, "sec-websocket-key");
+    if (!upg || w_strcasecmp(upg, "websocket") != 0 || !key || !key[0]) return false;
+
+    StrandWsHandler matched_fn = NULL;
+    for (int64_t i = 0; i < app->nws_routes; i++) {
+        if (match_route_pattern(app->ws_routes[i].pattern, ctx->path, ctx->params)) {
+            matched_fn = app->ws_routes[i].handler;
+            break;
+        }
+    }
+    if (!matched_fn) return false;
+
+    char *accept = ws_compute_accept(key);
+    WBuf resp = {0};
+    wb_str(&resp, "HTTP/1.1 101 Switching Protocols\r\n");
+    wb_str(&resp, "Upgrade: websocket\r\n");
+    wb_str(&resp, "Connection: Upgrade\r\n");
+    wb_str(&resp, "Sec-WebSocket-Accept: ");
+    wb_str(&resp, accept ? accept : "");
+    wb_str(&resp, "\r\n\r\n");
+    send_all(client, resp.data, resp.len);
+    wb_free(&resp);
+    free(accept);
+
+    StrandWsConn *ws = ws_conn_alloc(app, client, false, ctx->path);
+    if (!ws) { web_close_sock(client); return true; }
+
+    /* Copy params, queries, headers into WS connection */
+    void *pk = strand_map_keys(ctx->params);
+    for (int64_t i = 0; i < strand_list_len(pk); i++) {
+        const char *k = strand_list_get(pk, i);
+        strand_map_set(ws->params, k, strand_map_get(ctx->params, k));
+    }
+    strand_list_free(pk);
+
+    void *qk = strand_map_keys(ctx->queries);
+    for (int64_t i = 0; i < strand_list_len(qk); i++) {
+        const char *k = strand_list_get(qk, i);
+        strand_map_set(ws->queries, k, strand_map_get(ctx->queries, k));
+    }
+    strand_list_free(qk);
+
+    void *hk = strand_map_keys(ctx->headers);
+    for (int64_t i = 0; i < strand_list_len(hk); i++) {
+        const char *k = strand_list_get(hk, i);
+        strand_map_set(ws->headers, k, strand_map_get(ctx->headers, k));
+    }
+    strand_list_free(hk);
+
+    app_lock(app);
+    app->active_ws = (StrandWsConn **)realloc(app->active_ws, (size_t)(app->nactive_ws + 1) * sizeof(StrandWsConn *));
+    app->active_ws[app->nactive_ws++] = ws;
+    app_unlock(app);
+
+    WsThreadArg *ta = (WsThreadArg *)malloc(sizeof(WsThreadArg));
+    ta->app = app;
+    ta->ws = ws;
+    ta->handler = matched_fn;
+
+#ifdef _WIN32
+    HANDLE th = CreateThread(NULL, 0, ws_worker_thread, ta, 0, NULL);
+    if (th) {
+        app_lock(app);
+        app->ws_threads = (HANDLE *)realloc(app->ws_threads, (size_t)(app->nws_threads + 1) * sizeof(HANDLE));
+        app->ws_threads[app->nws_threads++] = th;
+        app_unlock(app);
+    } else {
+        ws_worker_thread(ta);
+    }
+#else
+    pthread_t th;
+    if (pthread_create(&th, NULL, ws_worker_thread, ta) == 0) {
+        app_lock(app);
+        app->ws_threads = (pthread_t *)realloc(app->ws_threads, (size_t)(app->nws_threads + 1) * sizeof(pthread_t));
+        app->ws_threads[app->nws_threads++] = th;
+        app_unlock(app);
+    } else {
+        ws_worker_thread(ta);
+    }
+#endif
+    return true;
+}
+
+/* Pure-C11 RFC 6455 WebSocket Client */
+void *strand_ws_connect(const char *url) {
+    w_net_init();
+    url = w_cstr(url);
+    const char *p = url;
+    if (w_strncasecmp(p, "ws://", 5) == 0) p += 5;
+    else if (w_strncasecmp(p, "http://", 7) == 0) p += 7;
+
+    const char *slash = strchr(p, '/');
+    const char *hostport_end = slash ? slash : p + strlen(p);
+    const char *path = slash ? slash : "/";
+
+    const char *colon = NULL;
+    for (const char *c = p; c < hostport_end; c++) {
+        if (*c == ':') { colon = c; break; }
+    }
+    char host[256] = "127.0.0.1";
+    int port = 80;
+    if (colon) {
+        size_t hl = (size_t)(colon - p);
+        if (hl >= sizeof(host)) hl = sizeof(host) - 1;
+        memcpy(host, p, hl); host[hl] = '\0';
+        port = atoi(colon + 1);
+    } else {
+        size_t hl = (size_t)(hostport_end - p);
+        if (hl > 0) {
+            if (hl >= sizeof(host)) hl = sizeof(host) - 1;
+            memcpy(host, p, hl); host[hl] = '\0';
+        }
+    }
+
+    struct addrinfo hints, *res = NULL;
+    memset(&hints, 0, sizeof(hints));
+    hints.ai_family = AF_INET;
+    hints.ai_socktype = SOCK_STREAM;
+    char port_str[16];
+    snprintf(port_str, sizeof(port_str), "%d", port);
+    if (getaddrinfo(host, port_str, &hints, &res) != 0 || !res) {
+        StrandWsConn *bad = ws_conn_alloc(NULL, WEB_INVALID_SOCK, true, path);
+        if (bad) bad->open = 0;
+        return bad;
+    }
+
+    WebSock sock = socket(res->ai_family, res->ai_socktype, res->ai_protocol);
+    if (sock == WEB_INVALID_SOCK || connect(sock, res->ai_addr, (int)res->ai_addrlen) != 0) {
+        if (sock != WEB_INVALID_SOCK) web_close_sock(sock);
+        freeaddrinfo(res);
+        StrandWsConn *bad = ws_conn_alloc(NULL, WEB_INVALID_SOCK, true, path);
+        if (bad) bad->open = 0;
+        return bad;
+    }
+    freeaddrinfo(res);
+
+    /* Generate 16-byte nonce -> Base64 Sec-WebSocket-Key */
+    uint8_t nonce[16];
+    char *rhex = strand_crypto_random_hex(16);
+    for (int i = 0; i < 16; i++) {
+        if (rhex && strlen(rhex) >= 32) {
+            char pair[3] = { rhex[i * 2], rhex[i * 2 + 1], '\0' };
+            nonce[i] = (uint8_t)strtoul(pair, NULL, 16);
+        } else {
+            nonce[i] = (uint8_t)(i * 17 + 3);
+        }
+    }
+    strand_data_free(rhex);
+    char *sec_key = ws_b64_bytes(nonce, 16);
+    char *expected_accept = ws_compute_accept(sec_key);
+
+    WBuf req = {0};
+    wb_str(&req, "GET ");
+    wb_str(&req, path);
+    wb_str(&req, " HTTP/1.1\r\nHost: ");
+    wb_str(&req, host);
+    wb_ch(&req, ':');
+    wb_str(&req, port_str);
+    wb_str(&req, "\r\nUpgrade: websocket\r\nConnection: Upgrade\r\nSec-WebSocket-Key: ");
+    wb_str(&req, sec_key ? sec_key : "");
+    wb_str(&req, "\r\nSec-WebSocket-Version: 13\r\n\r\n");
+    send_all(sock, req.data, req.len);
+    wb_free(&req);
+    free(sec_key);
+
+    /* Read HTTP 101 response headers byte-by-byte so we don't over-read WS frame bytes */
+    WBuf hdr = {0};
+    char ch;
+    bool ok_hdr = false;
+    while (hdr.len < 8192) {
+#ifdef _WIN32
+        int got = recv(sock, &ch, 1, 0);
+#else
+        ssize_t got = recv(sock, &ch, 1, 0);
+#endif
+        if (got <= 0) break;
+        wb_ch(&hdr, ch);
+        if (hdr.len >= 4 && memcmp(hdr.data + hdr.len - 4, "\r\n\r\n", 4) == 0) {
+            ok_hdr = true;
+            break;
+        }
+    }
+
+    bool handshake_ok = false;
+    if (ok_hdr && hdr.data && strstr(hdr.data, " 101 ") != NULL &&
+        expected_accept && strstr(hdr.data, expected_accept) != NULL) {
+        handshake_ok = true;
+    }
+    wb_free(&hdr);
+    free(expected_accept);
+
+    if (!handshake_ok) {
+        web_close_sock(sock);
+        StrandWsConn *bad = ws_conn_alloc(NULL, WEB_INVALID_SOCK, true, path);
+        if (bad) bad->open = 0;
+        return bad;
+    }
+    return ws_conn_alloc(NULL, sock, true, path);
+}
+
+bool strand_ws_send(void *p, const char *msg) {
+    StrandWsConn *ws = as_ws(p);
+    if (!ws || !ws->open) return false;
+    msg = w_cstr(msg);
+    return ws_send_frame(ws, 0x1, (const uint8_t *)msg, strlen(msg));
+}
+
+char *strand_ws_recv(void *p) {
+    StrandWsConn *ws = as_ws(p);
+    if (!ws || !ws->open || ws->sock == WEB_INVALID_SOCK) return w_text_dup("");
+
+    for (;;) {
+        uint8_t h[2];
+        if (!ws_recv_exact(ws->sock, h, 2)) {
+            ws->open = 0;
+            return w_text_dup("");
+        }
+        uint8_t opcode = (uint8_t)(h[0] & 0x0Fu);
+        bool masked = (h[1] & 0x80u) != 0;
+        uint64_t plen = (uint64_t)(h[1] & 0x7Fu);
+        if (plen == 126) {
+            uint8_t ext[2];
+            if (!ws_recv_exact(ws->sock, ext, 2)) { ws->open = 0; return w_text_dup(""); }
+            plen = ((uint64_t)ext[0] << 8) | (uint64_t)ext[1];
+        } else if (plen == 127) {
+            uint8_t ext[8];
+            if (!ws_recv_exact(ws->sock, ext, 8)) { ws->open = 0; return w_text_dup(""); }
+            plen = 0;
+            for (int i = 0; i < 8; i++) plen = (plen << 8) | (uint64_t)ext[i];
+        }
+        if (plen > 16u * 1024u * 1024u) {
+            ws->open = 0;
+            return w_text_dup("");
+        }
+        uint8_t mask[4] = {0};
+        if (masked && !ws_recv_exact(ws->sock, mask, 4)) {
+            ws->open = 0;
+            return w_text_dup("");
+        }
+        uint8_t *buf = (uint8_t *)malloc((size_t)plen + 1);
+        if (!buf) { ws->open = 0; return w_text_dup(""); }
+        if (plen > 0 && !ws_recv_exact(ws->sock, buf, (size_t)plen)) {
+            free(buf);
+            ws->open = 0;
+            return w_text_dup("");
+        }
+        if (masked) {
+            for (uint64_t i = 0; i < plen; i++) buf[i] = (uint8_t)(buf[i] ^ mask[i & 3]);
+        }
+        buf[plen] = '\0';
+
+        if (opcode == 0x9) { /* PING -> PONG */
+            ws_send_frame(ws, 0xA, buf, (size_t)plen);
+            free(buf);
+            continue;
+        }
+        if (opcode == 0xA) { /* PONG */
+            free(buf);
+            continue;
+        }
+        if (opcode == 0x8) { /* CLOSE */
+            free(buf);
+            if (ws->open) {
+                ws_send_frame(ws, 0x8, NULL, 0);
+                ws->open = 0;
+            }
+            return w_text_dup("");
+        }
+        char *res = w_text_new((const char *)buf, (int64_t)plen);
+        free(buf);
+        return res;
+    }
+}
+
+bool strand_ws_is_open(const void *p) { StrandWsConn *ws = as_ws(p); return ws ? (ws->open != 0) : false; }
+const char *strand_ws_path(const void *p) { StrandWsConn *ws = as_ws(p); return ws ? ws->path : ""; }
+const char *strand_ws_param(const void *p, const char *name) { StrandWsConn *ws = as_ws(p); return ws ? strand_map_get(ws->params, name) : ""; }
+const char *strand_ws_query(const void *p, const char *name) { StrandWsConn *ws = as_ws(p); return ws ? strand_map_get(ws->queries, name) : ""; }
+const char *strand_ws_header(const void *p, const char *name) {
+    StrandWsConn *ws = as_ws(p);
+    if (!ws || !name) return "";
+    char *lo = w_strdup(name);
+    for (char *c = lo; *c; c++) *c = (char)tolower((unsigned char)*c);
+    const char *v = strand_map_get(ws->headers, lo);
+    free(lo);
+    return v;
+}
+void *strand_ws_db(const void *p) { StrandWsConn *ws = as_ws(p); return (ws && ws->app) ? ws->app->attached_db : NULL; }
+const char *strand_ws_config(const void *p, const char *key) {
+    StrandWsConn *ws = as_ws(p);
+    return (ws && ws->app) ? strand_map_get(ws->app->config, key) : "";
+}
+
+void strand_ws_join(void *p, const char *room) {
+    StrandWsConn *ws = as_ws(p);
+    if (!ws) return;
+    if (ws->app) app_lock(ws->app);
+    free(ws->room);
+    ws->room = w_strdup(room ? room : "");
+    if (ws->app) app_unlock(ws->app);
+}
+
+int64_t strand_ws_broadcast(void *p, const char *room, const char *msg) {
+    StrandWsConn *ws = as_ws(p);
+    if (!ws || !ws->app) return 0;
+    room = w_cstr(room);
+    int64_t count = 0;
+    app_lock(ws->app);
+    for (int64_t i = 0; i < ws->app->nactive_ws; i++) {
+        StrandWsConn *peer = ws->app->active_ws[i];
+        if (!peer || !peer->open) continue;
+        if (!room[0] || strcmp(peer->room, room) == 0) {
+            if (ws_send_frame(peer, 0x1, (const uint8_t *)w_cstr(msg), strlen(w_cstr(msg)))) {
+                count++;
+            }
+        }
+    }
+    app_unlock(ws->app);
+    return count;
+}
+
+void strand_ws_close(void *p) {
+    StrandWsConn *ws = as_ws(p);
+    if (!ws) return;
+    if (ws->open && ws->sock != WEB_INVALID_SOCK) {
+        ws_send_frame(ws, 0x8, NULL, 0);
+        ws->open = 0;
+#ifdef _WIN32
+        shutdown(ws->sock, SD_BOTH);
+#else
+        shutdown(ws->sock, SHUT_RDWR);
+#endif
+    }
+}
+
+void strand_ws_free(void *p) {
+    StrandWsConn *ws = as_ws(p);
+    if (!ws) return;
+    strand_ws_close(ws);
+    if (ws->is_client) {
+        ws_conn_destroy(ws);
+    }
+}
+
+void strand_web_send_chart_png(void *c, const void *chart) {
+    StrandWebCtx *ctx = as_ctx(c);
+    if (!ctx) return;
+    size_t len = 0;
+    uint8_t *png = strand_viz_chart_png_bytes(chart, &len);
+    if (!png || len == 0) {
+        free(png);
+        strand_web_abort(ctx, 500, "Failed to render PNG chart");
+        return;
+    }
+    ctx->status = 200;
+    free(ctx->content_type);
+    ctx->content_type = w_strdup("image/png");
+    wb_free(&ctx->resp_body);
+    wb_add(&ctx->resp_body, (const char *)png, len);
+    free(png);
+    ctx->sent = true;
 }

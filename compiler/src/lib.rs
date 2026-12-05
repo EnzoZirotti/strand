@@ -716,6 +716,14 @@ pub fn drive(opts: &Options) -> std::result::Result<(), String> {
     let db_core = runtime_dir().join("strand_db_core.c");
     let db_sql = runtime_dir().join("strand_db_sql.c");
     let web = runtime_dir().join("strand_web.c");
+    let api = runtime_dir().join("strand_api.c");
+    let viz_canvas = runtime_dir().join("strand_viz_canvas.c");
+    let viz = runtime_dir().join("strand_viz.c");
+    let ndarray = runtime_dir().join("strand_ndarray.c");
+    let linalg = runtime_dir().join("strand_linalg.c");
+    let sci = runtime_dir().join("strand_sci.c");
+    let ml_trees = runtime_dir().join("strand_ml_trees.c");
+    let ml = runtime_dir().join("strand_ml.c");
     let files = runtime_dir().join("strand_files.c");
     let model = runtime_dir().join("strand_model.c");
     let office = runtime_dir().join("strand_office.c");
@@ -748,6 +756,14 @@ pub fn drive(opts: &Options) -> std::result::Result<(), String> {
                     .arg(&db_core)
                     .arg(&db_sql)
                     .arg(&web)
+                    .arg(&api)
+                    .arg(&viz_canvas)
+                    .arg(&viz)
+                    .arg(&ndarray)
+                    .arg(&linalg)
+                    .arg(&sci)
+                    .arg(&ml_trees)
+                    .arg(&ml)
                     .arg(&files)
                     .arg(&model)
                     .arg(&office)
@@ -781,6 +797,14 @@ pub fn drive(opts: &Options) -> std::result::Result<(), String> {
         .arg(&db_core)
         .arg(&db_sql)
         .arg(&web)
+        .arg(&api)
+        .arg(&viz_canvas)
+        .arg(&viz)
+        .arg(&ndarray)
+        .arg(&linalg)
+        .arg(&sci)
+        .arg(&ml_trees)
+        .arg(&ml)
         .arg(&files)
         .arg(&model)
         .arg(&office)

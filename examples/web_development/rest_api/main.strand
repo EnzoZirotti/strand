@@ -1,0 +1,275 @@
+// Strand FastAPI-Style REST API (Example 2A)
+// Demonstrates declarative schema validation, typed JSON serialization,
+// native SQL database CRUD, OpenAPI 3.0.3 + interactive /docs UI,
+// background tasks, and RFC 6455 WebSockets.
+
+fn product_schema() -> map {
+    rules = map.new()
+    rules['name'] = 'string:required:minlen=2:maxlen=100'
+    rules['category'] = 'string:optional:enum=hardware|software|books|accessories:default=hardware'
+    rules['price'] = 'float:required:min=0.01:max=100000'
+    rules['stock'] = 'int:optional:min=0:max=1000000:default=0'
+    return rules
+}
+
+fn handle_health(c: web) {
+    out = map.new()
+    out['status'] = 'ok'
+    out['service'] = 'strand-products-api'
+    c.json(out)
+    map.free(out)
+}
+
+fn handle_list_products(c: web) {
+    conn = c.db()
+    cat = c.query('category')
+    if cat.len() > 0 {
+        p = list.new()
+        p.push(cat)
+        tbl = conn.query_params('SELECT id, name, category, price, stock FROM products WHERE category = ? ORDER BY id', p)
+        c.json_table(tbl)
+        tbl.free()
+        list.free(p)
+        return
+    }
+    tbl = conn.query('SELECT id, name, category, price, stock FROM products ORDER BY id')
+    c.json_table(tbl)
+    tbl.free()
+}
+
+fn handle_get_product(c: web) {
+    conn = c.db()
+    p = list.new()
+    p.push(c.param('id'))
+    tbl = conn.query_params('SELECT id, name, category, price, stock FROM products WHERE id = ?', p)
+    list.free(p)
+    if tbl.rows() <= 1 {
+        tbl.free()
+        c.json_error(404, 'Product not found')
+        return
+    }
+    c.json_row(tbl, 0)
+    tbl.free()
+}
+
+fn handle_create_product(c: web) {
+    rules = product_schema()
+    body = c.validate(rules)
+    if c.is_aborted() {
+        map.free(rules)
+        map.free(body)
+        return
+    }
+    conn = c.db()
+    p = list.new()
+    p.push(body['name'])
+    p.push(body['category'])
+    p.push(body['price'])
+    p.push(body['stock'])
+    conn.exec_params('INSERT INTO products (name, category, price, stock) VALUES (?, ?, ?, ?)', p)
+    new_id = conn.last_id()
+    list.free(p)
+    map.free(rules)
+    map.free(body)
+
+    qp = list.new()
+    qp.push(to_text(new_id))
+    tbl = conn.query_params('SELECT id, name, category, price, stock FROM products WHERE id = ?', qp)
+    list.free(qp)
+    c.status(201)
+    c.json_row(tbl, 0)
+    tbl.free()
+}
+
+fn handle_update_product(c: web) {
+    rules = product_schema()
+    body = c.validate(rules)
+    if c.is_aborted() {
+        map.free(rules)
+        map.free(body)
+        return
+    }
+    conn = c.db()
+    p = list.new()
+    p.push(body['name'])
+    p.push(body['category'])
+    p.push(body['price'])
+    p.push(body['stock'])
+    p.push(c.param('id'))
+    changed = conn.exec_params('UPDATE products SET name = ?, category = ?, price = ?, stock = ? WHERE id = ?', p)
+    list.free(p)
+    map.free(rules)
+    map.free(body)
+
+    if changed <= 0 {
+        c.json_error(404, 'Product not found')
+        return
+    }
+    qp = list.new()
+    qp.push(c.param('id'))
+    tbl = conn.query_params('SELECT id, name, category, price, stock FROM products WHERE id = ?', qp)
+    list.free(qp)
+    c.json_row(tbl, 0)
+    tbl.free()
+}
+
+fn handle_delete_product(c: web) {
+    conn = c.db()
+    p = list.new()
+    p.push(c.param('id'))
+    changed = conn.exec_params('DELETE FROM products WHERE id = ?', p)
+    list.free(p)
+    if changed <= 0 {
+        c.json_error(404, 'Product not found')
+        return
+    }
+    out = map.new()
+    out['deleted'] = c.param('id')
+    c.json(out)
+    map.free(out)
+}
+
+fn job_inventory_report(t: task) {
+    conn = t.db()
+    total_items = conn.scalar('SELECT COUNT(*) FROM products')
+    total_units = conn.scalar('SELECT COALESCE(SUM(stock), 0) FROM products')
+    summary = '{"report":"inventory","tag":' + json_quote(t.payload()) + ',"products":' + total_items + ',"units":' + total_units + '}'
+    t.set_result(summary)
+}
+
+fn handle_trigger_report(c: web) {
+    tag = c.query_or('tag', 'daily')
+    tid = c.background('inventory_report', job_inventory_report, tag)
+    c.status(202)
+    out = map.new()
+    out['task_id'] = tid
+    out['status'] = 'queued'
+    c.json(out)
+    map.free(out)
+}
+
+fn handle_ws_events(sock: ws) {
+    room = sock.param('channel')
+    sock.join(room)
+    sock.send('connected:' + room)
+    while sock.is_open() {
+        msg = sock.recv()
+        if !sock.is_open() {
+            return
+        }
+        if msg.eq('quit') {
+            sock.send('bye:' + room)
+            sock.close()
+            return
+        }
+        sock.broadcast(room, room + ':' + msg)
+    }
+}
+
+fn main() -> i32 {
+    db_path = env('STRAND_API_DB')
+    if db_path.len() == 0 {
+        db_path = ':memory:'
+    }
+    conn = db.open(db_path)
+    conn.exec('CREATE TABLE IF NOT EXISTS products (id INTEGER PRIMARY KEY AUTOINCREMENT, name TEXT NOT NULL, category TEXT NOT NULL, price REAL NOT NULL, stock INTEGER NOT NULL DEFAULT 0)')
+
+    // Seed starter inventory if empty
+    cnt = conn.scalar('SELECT COUNT(*) FROM products')
+    if cnt.eq('0') {
+        conn.exec("INSERT INTO products (name, category, price, stock) VALUES ('Strand Mechanical Keyboard', 'hardware', 149.5, 25)")
+        conn.exec("INSERT INTO products (name, category, price, stock) VALUES ('Systems Programming in Strand', 'books', 44.0, 80)")
+    }
+
+    server = web.app()
+    server.attach_db(conn)
+    server.api_info('Strand Products API', '1.0.0', 'Native FastAPI-style CRUD REST API with OpenAPI 3.0.3, Background Tasks, and WebSockets')
+    server.enable_docs('/openapi.json', '/docs')
+
+    server.get('/health', handle_health)
+    server.get('/api/products', handle_list_products)
+    server.get('/api/products/<int:id>', handle_get_product)
+    server.post('/api/products', handle_create_product)
+    server.put('/api/products/<int:id>', handle_update_product)
+    server.delete('/api/products/<int:id>', handle_delete_product)
+    server.post('/api/reports/inventory', handle_trigger_report)
+    server.ws('/ws/events/:channel', handle_ws_events)
+
+    // Attach OpenAPI operation docs & request schemas
+    ps = product_schema()
+    server.doc_route('GET', '/health', 'Service health check', 'system', false)
+    server.doc_route('GET', '/api/products', 'List products (optional ?category= filter)', 'products', false)
+    server.doc_route('GET', '/api/products/<int:id>', 'Get a single product by ID', 'products', false)
+    server.doc_route('POST', '/api/products', 'Create a new product', 'products', false, ps)
+    server.doc_route('PUT', '/api/products/<int:id>', 'Update an existing product', 'products', false, ps)
+    server.doc_route('DELETE', '/api/products/<int:id>', 'Delete a product', 'products', false)
+    server.doc_route('POST', '/api/reports/inventory', 'Run async inventory aggregation task', 'reports', false)
+    map.free(ps)
+
+    if env('STRAND_API_TEST').eq('1') {
+        port = server.start(0)
+        base = 'http://127.0.0.1:' + to_text(port)
+
+        // 1) OpenAPI spec + interactive docs
+        spec = http_get(base + '/openapi.json')
+        docs_html = http_get(base + '/docs')
+        print(format('OPENAPI_OK={}', spec.contains('"openapi":"3.0.3"') && spec.contains('/api/products/{id}')))
+        print(format('DOCS_UI_OK={}', docs_html.contains('Strand Products API')))
+
+        // 2) Validation error (422) via dispatch + valid POST/GET/PUT/DELETE live
+        r_bad = server.dispatch('POST', '/api/products', 'Content-Type: application/json\r\n', '{"name":"x","price":-5}')
+        print(format('VALIDATION_422={}', r_bad['status'].eq('422') && r_bad['body'].contains('price')))
+        map.free(r_bad)
+
+        created = http_call('POST', base + '/api/products', '{"name":"USB-C Hub","price":59.99,"stock":15}', 'Content-Type: application/json')
+        print(format('CREATE_OK={}', created.contains('"name":"USB-C Hub"') && created.contains('"category":"hardware"') && created.contains('"price":59.99')))
+
+        listed = http_get(base + '/api/products?category=hardware')
+        print(format('LIST_OK={}', listed.contains('USB-C Hub') && listed.contains('Mechanical Keyboard')))
+
+        updated = http_call('PUT', base + '/api/products/3', '{"name":"USB-C Pro Hub","category":"accessories","price":79.5,"stock":10}', 'Content-Type: application/json')
+        print(format('UPDATE_OK={}', updated.contains('"name":"USB-C Pro Hub"') && updated.contains('"category":"accessories"')))
+
+        // 3) Background task via HTTP + wait
+        rep_resp = http_call('POST', base + '/api/reports/inventory?tag=q4', '', '')
+        rep_map = map.parse_json(rep_resp)
+        tid = rep_map['task_id']
+        server.wait_tasks()
+        t_status = server.task_status(tid)
+        t_result = server.task_result(tid)
+        map.free(rep_map)
+        print(format('BG_TASK_OK={}', t_status.eq('done') && t_result.contains('"products":3') && t_result.contains('"units":115')))
+
+        // 4) Live RFC 6455 WebSocket round-trip
+        ws_url = 'ws://127.0.0.1:' + to_text(port) + '/ws/events/alerts'
+        sock = ws.connect(ws_url)
+        greet = sock.recv()
+        sock.send('restock-done')
+        echoed = sock.recv()
+        sock.send('quit')
+        bye = sock.recv()
+        sock.free()
+        print(format('WS_OK={}', greet.eq('connected:alerts') && echoed.eq('alerts:restock-done') && bye.eq('bye:alerts')))
+
+        // 5) Delete product
+        deleted = http_call('DELETE', base + '/api/products/3', '', '')
+        print(format('DELETE_OK={}', deleted.contains('"deleted":"3"')))
+
+        server.stop()
+        server.free()
+        conn.close()
+        return 0
+    }
+
+    port_str = env('PORT')
+    port = 8081
+    if port_str.len() > 0 {
+        port = to_int(port_str)
+    }
+    print(format('Strand Products REST API running on http://127.0.0.1:{}', port))
+    print(format('Interactive API Docs: http://127.0.0.1:{}/docs', port))
+    server.listen(port)
+    server.free()
+    conn.close()
+    return 0
+}

@@ -772,6 +772,7 @@ void *strand_db_open(const char *path) {
     StrandDb *db = (StrandDb *)calloc(1, sizeof(StrandDb));
     if (!db) return NULL;
     db->magic = STRAND_DB_MAGIC;
+    db_lock_init(db);
     db->path = db_strdup((path && path[0]) ? path : ":memory:");
     db_load_file(db);
     return db;
@@ -780,6 +781,7 @@ void *strand_db_open(const char *path) {
 void strand_db_close(void *handle) {
     StrandDb *db = as_db(handle);
     if (!db) return;
+    db_lock(db);
     if (db->snapshot) {
         db_state_free_contents(db->snapshot);
         free(db->snapshot);
@@ -788,64 +790,91 @@ void strand_db_close(void *handle) {
     db_state_free_contents(db);
     free(db->path);
     db->magic = 0;
+    db_unlock(db);
+    db_lock_destroy(db);
     free(db);
 }
 
 char *strand_db_last_error(const void *handle) {
     StrandDb *db = as_db(handle);
-    return db_text_dup(db ? db->last_error : "invalid database handle");
+    if (!db) return db_text_dup("invalid database handle");
+    db_lock(db);
+    char *out = db_text_dup(db->last_error);
+    db_unlock(db);
+    return out;
 }
 
 int64_t strand_db_changes(const void *handle) {
     StrandDb *db = as_db(handle);
-    return db ? db->changes : 0;
+    if (!db) return 0;
+    db_lock(db);
+    int64_t v = db->changes;
+    db_unlock(db);
+    return v;
 }
 
 int64_t strand_db_last_id(const void *handle) {
     StrandDb *db = as_db(handle);
-    return db ? db->last_id : 0;
+    if (!db) return 0;
+    db_lock(db);
+    int64_t v = db->last_id;
+    db_unlock(db);
+    return v;
 }
 
 bool strand_db_begin(void *handle) {
     StrandDb *db = as_db(handle);
     if (!db) return false;
+    db_lock(db);
     db_clear_error(db);
     if (db->in_tx) {
         db_set_error(db, "transaction already active");
+        db_unlock(db);
         return false;
     }
     db->snapshot = db_state_clone(db);
     if (!db->snapshot) {
         db_set_error(db, "out of memory starting transaction");
+        db_unlock(db);
         return false;
     }
     db->in_tx = true;
+    db_unlock(db);
     return true;
 }
 
 bool strand_db_commit(void *handle) {
     StrandDb *db = as_db(handle);
     if (!db) return false;
+    db_lock(db);
     db_clear_error(db);
     if (!db->in_tx) {
-        return db_save_file(db);
+        bool ok = db_save_file(db);
+        db_unlock(db);
+        return ok;
     }
-    if (!db_save_file(db)) return false;
+    if (!db_save_file(db)) {
+        db_unlock(db);
+        return false;
+    }
     if (db->snapshot) {
         db_state_free_contents(db->snapshot);
         free(db->snapshot);
         db->snapshot = NULL;
     }
     db->in_tx = false;
+    db_unlock(db);
     return true;
 }
 
 bool strand_db_rollback(void *handle) {
     StrandDb *db = as_db(handle);
     if (!db) return false;
+    db_lock(db);
     db_clear_error(db);
     if (!db->in_tx || !db->snapshot) {
         db_set_error(db, "no active transaction to roll back");
+        db_unlock(db);
         return false;
     }
     db_state_free_contents(db);
@@ -858,6 +887,7 @@ bool strand_db_rollback(void *handle) {
     free(db->snapshot);
     db->snapshot = NULL;
     db->in_tx = false;
+    db_unlock(db);
     return true;
 }
 

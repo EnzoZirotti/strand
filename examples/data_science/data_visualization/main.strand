@@ -1,0 +1,124 @@
+// Strand Rich Data Visualization Showcase
+// Generates publication-quality SVG, real binary RGBA PNG, and zero-CDN
+// interactive HTML (tooltips, legend filter, zoom/pan) across 10 chart types.
+
+fn main() -> i32 {
+    metrics = open_csv('quarterly_metrics.csv')
+    ohlc = open_csv('ohlc_prices.csv')
+
+    // 1. Multi-Series Line Chart (SVG + PNG + Interactive HTML)
+    line_ch = viz.chart('line', 'Quarterly Revenue by Region ($K)')
+    line_ch.size(840, 440)
+    line_ch.axis('Quarter', 'Revenue ($K)')
+    line_ch.from_table(metrics, 'quarter', 'north,south,west,east')
+    ok_l_svg = line_ch.save_svg('quarterly_revenue.svg')
+    ok_l_png = line_ch.save_png('quarterly_revenue.png')
+    ok_l_htm = line_ch.save_html('quarterly_revenue.html')
+
+    // 2. Stacked Multi-Series Bar Chart
+    sbar = viz.chart('stacked_bar', 'Total Quarterly Revenue Mix')
+    sbar.from_table(metrics, 'quarter', 'north,south,west,east')
+    sbar.axis('Quarter', 'Total ($K)')
+    ok_sb = sbar.save_svg('stacked_sales.svg') && sbar.save_png('stacked_sales.png')
+
+    // 3. Multi-Series Area Chart (Dark Theme)
+    area = viz.chart('area', 'Cumulative Growth Trajectory')
+    area.theme('dark')
+    area.from_table(metrics, 'quarter', 'north,west')
+    area.axis('Quarter', 'Revenue ($K)')
+    ok_ar = area.save_svg('growth_area.svg') && area.save_png('growth_area.png')
+
+    // 4. Multi-Series Scatter Plot
+    scat = viz.chart('scatter', 'Latency vs Throughput by Engine')
+    scat.axis('Throughput (kRPS)', 'p99 Latency (ms)')
+    scat.add_xy('Strand C11', '12,24,38,52,68', '1.4,1.8,2.3,3.1,4.2')
+    scat.add_xy('Baseline',   '8,16,25,33,40',  '4.5,6.2,9.8,14.5,21.0')
+    ok_sc = scat.save_svg('perf_scatter.svg') && scat.save_png('perf_scatter.png')
+
+    // 5. Box-and-Whisker Plot (with IQR whiskers & outlier detection)
+    box = viz.chart('box', 'API Response Latency Distribution (ms)')
+    box.axis('Service', 'Latency (ms)')
+    box.add_group('Auth',    '11,12,13,14,14,15,16,18,22,41')
+    box.add_group('Catalog', '18,20,21,22,24,25,26,28,31,34')
+    box.add_group('Search',  '28,30,33,35,36,38,40,44,49,68')
+    ok_bx = box.save_svg('latency_box.svg') && box.save_png('latency_box.png')
+
+    // 6. Violin Plot (Gaussian KDE Density + Embedded IQR Box)
+    vio = viz.chart('violin', 'Latency Density Profiles (KDE Violin)')
+    vio.theme('dark')
+    vio.axis('Service', 'Latency (ms)')
+    vio.add_group('Auth',    '11,12,13,14,14,15,16,18,22,25')
+    vio.add_group('Catalog', '18,20,21,22,24,25,26,28,31,34')
+    vio.add_group('Search',  '28,30,33,35,36,38,40,44,49,54')
+    ok_vi = vio.save_svg('latency_violin.svg') && vio.save_png('latency_violin.png')
+
+    // 7. 2D Viridis Heatmap
+    hm = viz.chart('heatmap', 'Feature Correlation Matrix')
+    hm.palette('viridis')
+    hm.col_labels('Revenue,Orders,AOV,Retention')
+    hm.add_row_data('Revenue',   '1.00,0.88,0.64,0.72')
+    hm.add_row_data('Orders',    '0.88,1.00,0.21,0.67')
+    hm.add_row_data('AOV',       '0.64,0.21,1.00,0.45')
+    hm.add_row_data('Retention', '0.72,0.67,0.45,1.00')
+    ok_hm = hm.save_svg('corr_heatmap.svg') && hm.save_png('corr_heatmap.png')
+
+    // 8. Donut Chart
+    donut = viz.chart('donut', 'Q4 Revenue Share by Region')
+    donut.labels('North,South,West,East')
+    donut.add_series('Q4', '198,156,174,168')
+    ok_dn = donut.save_svg('market_donut.svg') && donut.save_png('market_donut.png')
+
+    // 9. OHLC Candlestick Chart
+    candle = viz.chart('candlestick', 'STRD Daily OHLC Price Action')
+    candle.theme('dark')
+    candle.axis('Trading Day', 'Price ($)')
+    candle.from_table_ohlc(ohlc, 'date', 'open', 'high', 'low', 'close')
+    ok_cd = candle.save_svg('stock_candles.svg') && candle.save_png('stock_candles.png') && candle.save_html('stock_candles.html')
+
+    // 10. Histogram
+    hist = viz.chart('hist', 'Order Value Distribution')
+    hist.bins(8)
+    hist.axis('Order Value ($)', 'Count')
+    hist.add_series('Orders', '22,35,41,45,48,52,55,58,61,63,65,67,72,78,84,91,104,118,132,149')
+    ok_hi = hist.save_svg('order_hist.svg') && hist.save_png('order_hist.png')
+
+    // Compose an offline interactive Gallery Dashboard
+    board = dash.new('Strand Native Visualization Gallery')
+    board.subtitle('Pure-C11 SVG + PNG + Interactive HTML charts — zero Python or CDN dependencies')
+    board.kpi('Chart Families', '10', 'Line, Bar, Area, Scatter, Hist, Box, Violin, Heatmap, Donut, OHLC', 'up')
+    board.kpi('Export Formats', '3', 'SVG + Binary RGBA PNG + Interactive HTML', 'up')
+    board.add_chart(line_ch, 1)
+    board.add_chart(donut, 1)
+    board.add_chart(vio, 1)
+    board.add_chart(hm, 1)
+    board.add_chart(candle, 2)
+    board.add_table('Quarterly Regional Revenue ($K)', metrics, '')
+    ok_dash = board.save_html('gallery_dashboard.html')
+
+    print(format('LINE_OK={}', ok_l_svg && ok_l_png && ok_l_htm))
+    print(format('STACKED_BAR_OK={}', ok_sb))
+    print(format('AREA_OK={}', ok_ar))
+    print(format('SCATTER_OK={}', ok_sc))
+    print(format('BOX_OK={}', ok_bx))
+    print(format('VIOLIN_OK={}', ok_vi))
+    print(format('HEATMAP_OK={}', ok_hm))
+    print(format('DONUT_OK={}', ok_dn))
+    print(format('CANDLE_OK={}', ok_cd))
+    print(format('HIST_OK={}', ok_hi))
+    print(format('GALLERY_DASH_OK={}', ok_dash))
+
+    board.free()
+    line_ch.free()
+    sbar.free()
+    area.free()
+    scat.free()
+    box.free()
+    vio.free()
+    hm.free()
+    donut.free()
+    candle.free()
+    hist.free()
+    metrics.free()
+    ohlc.free()
+    return 0
+}

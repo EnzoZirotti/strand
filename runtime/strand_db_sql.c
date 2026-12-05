@@ -2311,8 +2311,10 @@ static StrandDb *as_db_sql(void *p) {
 int64_t strand_db_exec_params(void *handle, const char *sql, const void *params_list) {
     StrandDb *db = as_db_sql(handle);
     if (!db) return -1;
-    if (!db_run_sql(db, sql, params_list, NULL)) return -1;
-    return db->changes;
+    db_lock(db);
+    int64_t rc = db_run_sql(db, sql, params_list, NULL) ? db->changes : -1;
+    db_unlock(db);
+    return rc;
 }
 
 int64_t strand_db_exec(void *handle, const char *sql) {
@@ -2322,13 +2324,18 @@ int64_t strand_db_exec(void *handle, const char *sql) {
 void *strand_db_query_params(void *handle, const char *sql, const void *params_list) {
     StrandDb *db = as_db_sql(handle);
     if (!db) return db_error_table("invalid database handle");
+    db_lock(db);
     DbRes res = {0};
     if (!db_run_sql(db, sql, params_list, &res)) {
+        char errbuf[512];
+        snprintf(errbuf, sizeof(errbuf), "%s", db->last_error);
         db_res_free(&res);
-        return db_error_table(db->last_error);
+        db_unlock(db);
+        return db_error_table(errbuf);
     }
     void *tbl = res.has_result ? db_res_to_strand_table(&res) : db_ok_table();
     db_res_free(&res);
+    db_unlock(db);
     return tbl;
 }
 
@@ -2340,6 +2347,7 @@ void *strand_db_query_one_params(void *handle, const char *sql, const void *para
     void *m = strand_map_new();
     StrandDb *db = as_db_sql(handle);
     if (!db) return m;
+    db_lock(db);
     DbRes res = {0};
     if (db_run_sql(db, sql, params_list, &res) && res.has_result && res.nrows > 0) {
         for (int64_t c = 0; c < res.ncols; c++) {
@@ -2349,6 +2357,7 @@ void *strand_db_query_one_params(void *handle, const char *sql, const void *para
         }
     }
     db_res_free(&res);
+    db_unlock(db);
     return m;
 }
 
@@ -2359,6 +2368,7 @@ void *strand_db_query_one(void *handle, const char *sql) {
 char *strand_db_scalar_params(void *handle, const char *sql, const void *params_list) {
     StrandDb *db = as_db_sql(handle);
     if (!db) return db_text_dup("");
+    db_lock(db);
     DbRes res = {0};
     char *out = NULL;
     if (db_run_sql(db, sql, params_list, &res) && res.has_result && res.nrows > 0 && res.ncols > 0) {
@@ -2369,6 +2379,7 @@ char *strand_db_scalar_params(void *handle, const char *sql, const void *params_
         out = db_text_dup("");
     }
     db_res_free(&res);
+    db_unlock(db);
     return out;
 }
 

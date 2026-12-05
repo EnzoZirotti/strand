@@ -1,0 +1,94 @@
+// Strand Native Numerical Benchmark Suite (compiled C11 -O3)
+// Run directly or via bench_python.py for side-by-side Strand vs Python/NumPy/SciPy timings.
+
+fn rosenbrock(v: ndarray) -> float {
+    x = v[0]
+    y = v[1]
+    a = 1.0 - x
+    b = y - x * x
+    return a * a + 100.0 * b * b
+}
+
+fn integ_fn(x: float) -> float {
+    return exp(-x * x) * cos(5.0 * x)
+}
+
+fn main() -> i32 {
+    np.seed(42)
+
+    // 1. Dense Matrix Multiply: 256 x 256 (5 iterations)
+    a = np.randn('256,256')
+    b = np.randn('256,256')
+    t0 = clock_ns()
+    acc1 = 0.0
+    i = 0
+    while i < 5 {
+        c = a.matmul(b)
+        acc1 = acc1 + c[0, 0]
+        c.free()
+        i = i + 1
+    }
+    ms_matmul = (clock_ns() - t0) as float / 1000000.0
+    a.free(); b.free()
+
+    // 2. Linear Solve A x = b: 200 x 200 (10 iterations)
+    m = np.randn('200,200') + (np.eye(200) * 15.0)
+    rhs = np.randn('200')
+    t0 = clock_ns()
+    acc2 = 0.0
+    i = 0
+    while i < 10 {
+        x = linalg.solve(m, rhs)
+        acc2 = acc2 + x[0]
+        x.free()
+        i = i + 1
+    }
+    ms_solve = (clock_ns() - t0) as float / 1000000.0
+    m.free(); rhs.free()
+
+    // 3. 1D FFT: 65,536 points (20 iterations)
+    sig = np.linspace(0.0, 100.0, 65536).sin()
+    t0 = clock_ns()
+    acc3 = 0.0
+    i = 0
+    while i < 20 {
+        mag = sci.rfft_mag(sig)
+        acc3 = acc3 + mag[10]
+        mag.free()
+        i = i + 1
+    }
+    ms_fft = (clock_ns() - t0) as float / 1000000.0
+    sig.free()
+
+    // 4. Adaptive Gauss-Kronrod Quadrature (5,000 integrals)
+    t0 = clock_ns()
+    acc4 = 0.0
+    i = 0
+    while i < 5000 {
+        acc4 = acc4 + sci.quad(integ_fn, 0.0, 3.0)
+        i = i + 1
+    }
+    ms_quad = (clock_ns() - t0) as float / 1000000.0
+
+    // 5. BFGS 2D Rosenbrock Optimization (500 full solves)
+    x0 = np.array('-1.2, 1.0')
+    t0 = clock_ns()
+    acc5 = 0.0
+    i = 0
+    while i < 500 {
+        opt = sci.minimize_bfgs(rosenbrock, x0, 1e-8, 300)
+        acc5 = acc5 + opt[0]
+        opt.free()
+        i = i + 1
+    }
+    ms_bfgs = (clock_ns() - t0) as float / 1000000.0
+    x0.free()
+
+    print(format('MATMUL_256_X5_MS={}', ms_matmul))
+    print(format('SOLVE_200_X10_MS={}', ms_solve))
+    print(format('FFT_65536_X20_MS={}', ms_fft))
+    print(format('QUAD_5000_MS={}', ms_quad))
+    print(format('BFGS_500_MS={}', ms_bfgs))
+    print(format('CHECKSUM={}', acc1 + acc2 + acc3 + acc4 + acc5))
+    return 0
+}

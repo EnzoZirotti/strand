@@ -118,6 +118,135 @@ Templates are available via `c.render('page.html', view)` as well as standalone 
 
 ---
 
-## Runnable Example
+## 5. FastAPI-Style Schema Validation & Typed JSON (`api`)
 
-See [`examples/web_development/hello_flask/`](../examples/web_development/hello_flask/README.md) for a full Flask-style application with templates, static CSS, forms, JSON API routes, cookies, signed sessions, middleware, and custom 403/404 pages.
+Define validation rules in a `map` using the compact rule string syntax:
+`type[:required|:optional][:min=N][:max=N][:minlen=N][:maxlen=N][:enum=a|b|c][:default=VAL]`
+
+Supported types: `string`/`str`, `int`/`integer`, `float`/`number`, `bool`/`boolean`, `email`, `uuid`, `url`, `array`/`list`, `object`/`map`.
+
+```strand
+rules = map.new()
+rules['name'] = 'string:required:minlen=2:maxlen=100'
+rules['category'] = 'string:optional:enum=hardware|software|books:default=hardware'
+rules['price'] = 'float:required:min=0.01:max=100000'
+rules['stock'] = 'int:optional:min=0:default=0'
+
+body = c.validate(rules)
+if c.is_aborted() {
+    map.free(rules)
+    map.free(body)
+    return
+}
+```
+
+- `c.validate(rules)` parses `c.json_body()`, populates any `default=...` values, and automatically responds `422 Unprocessable Entity` with `{"detail":[...]}` on invalid payloads (`c.is_aborted() == true`).
+- `api.validate(data_map, rules_map) -> list`: standalone validation returning a `list` of error strings.
+- `api.to_json(data_map, rules_map) -> text`: schema-typed JSON serialization (numbers/booleans/arrays/objects emitted unquoted).
+- `api.schema_json(rules_map) -> text`: converts validation rules to an OpenAPI 3.0 JSON Schema object.
+- `api.table_json(tbl)` / `api.row_json(tbl, idx)` and `c.json_table(tbl)` / `c.json_row(tbl, idx)`: serialize SQL query `table` results directly into typed JSON arrays or objects.
+- `c.json_error(status, detail)`: responds with `{"detail":"..."}` and `application/json`.
+
+---
+
+## 6. Native SQL Database Integration
+
+Attach a thread-safe Strand SQL database handle (`db.open(...)`) directly to your `app`:
+
+```strand
+conn = db.open('app.sdb')
+server = web.app()
+server.attach_db(conn)
+```
+
+Inside any HTTP handler (`c: web`), background task (`t: task`), or WebSocket handler (`sock: ws`), call `.db()` to run thread-safe parameterized queries:
+
+```strand
+tbl = c.db().query_params('SELECT id, name, price FROM products WHERE id = ?', params)
+c.json_row(tbl, 0)
+```
+
+---
+
+## 7. Authentication, Password Hashing, JWT & RBAC (`auth`)
+
+| Function / Method | Return | Description |
+|---|---|---|
+| `auth.hash_password(pw)` / `auth.hash_password_iters(pw, iters)` | `text` | PBKDF2-HMAC-SHA256 hash with 16-byte CSPRNG salt (`pbkdf2_sha256$<iters>$<salt>$<hash>`). |
+| `auth.verify_password(pw, encoded)` | `bool` | Constant-time PBKDF2 verification. |
+| `auth.jwt_sign(claims_map, secret, ttl_sec)` | `text` | Signs an RFC 7519 HS256 JWT (automatically embeds `iat` and `exp`). |
+| `auth.jwt_verify(token, secret)` | `map` | Verifies HS256 signature (blocks `alg=none`), `exp`, and `nbf`; sets `_valid = "1"` on success. |
+| `auth.jwt_valid(token, secret)` | `bool` | Returns `true` if token signature and expiry are valid. |
+| `auth.jwt_decode(token)` | `map` | Decodes JWT payload claims without verifying signature. |
+| `auth.bearer_token(header)` / `c.bearer()` | `text` | Extracts Bearer token from `Authorization` header. |
+| `auth.has_role(roles, req)` / `auth.has_any_role(roles, allowed)` | `bool` | Matches comma-separated or JSON-array role lists (supports `*` wildcard). |
+| `c.require_jwt(secret)` | `map` | Validates Bearer JWT, populates `c.local_get('sub'/'user'/'role'/'roles')`, or aborts with `401` JSON. |
+| `c.require_role(allowed_roles)` | `bool` | Enforces RBAC role membership on verified claims, or aborts with `403` JSON. |
+
+---
+
+## 8. OpenAPI 3.0.3 & Interactive Docs UI
+
+```strand
+server.api_info('Strand Products API', '1.0.0', 'Native CRUD REST API')
+server.enable_docs('/openapi.json', '/docs')
+server.doc_route('POST', '/api/products', 'Create product', 'products', true, product_rules)
+```
+
+- `GET /openapi.json` (or `server.openapi_json()`) returns a complete OpenAPI 3.0.3 document including path parameters (`:id` / `<int:id>` -> `{id}`), request schemas derived from `rules_map`, and `components.securitySchemes.bearerAuth`.
+- `GET /docs` serves a self-contained, zero-CDN offline interactive API Explorer where you can enter a Bearer JWT and invoke endpoints live.
+
+---
+
+## 9. Background Tasks (`task`)
+
+Offload async work from HTTP handlers without delaying responses:
+
+```strand
+fn job_report(t: task) {
+    count = t.db().scalar('SELECT COUNT(*) FROM products')
+    t.set_result('count=' + count + ',tag=' + t.payload())
+}
+
+fn handle_export(c: web) {
+    tid = c.background('export', job_report, 'nightly')
+    c.status(202)
+    c.text(tid)
+}
+```
+
+- `c.background(name, fn_ref, payload)` / `server.background(name, fn_ref, payload)` -> `task_id` (`text`).
+- `server.task_status(task_id)` -> `'queued'`, `'running'`, or `'done'`.
+- `server.task_result(task_id)` -> value set via `t.set_result(val)`.
+- `server.wait_tasks()` -> blocks until all queued/running tasks complete (also drained cleanly on `server.free()`).
+- Inside `fn my_job(t: task)`: `t.id()`, `t.name()`, `t.payload()`, `t.db()`, `t.config(key)`, `t.set_result(val)`.
+
+---
+
+## 10. Native RFC 6455 WebSockets (`ws`)
+
+```strand
+fn handle_chat(sock: ws) {
+    room = sock.param('room')
+    sock.join(room)
+    sock.send('welcome:' + room)
+    while sock.is_open() {
+        msg = sock.recv()
+        if !sock.is_open() { return }
+        sock.broadcast(room, room + ':' + msg)
+    }
+}
+
+server.ws('/ws/chat/:room', handle_chat)
+```
+
+- Server routes run concurrently in per-connection threads with automatic `PING`->`PONG`, `CLOSE` handling, masking/unmasking, and room broadcasts (`sock.join(room)`, `sock.broadcast(room, msg)`).
+- Native client: `sock = ws.connect('ws://127.0.0.1:8081/ws/chat/general')` exposes the exact same `send`, `recv`, `is_open`, `close`, and `free` API.
+
+---
+
+## Runnable Examples
+
+- **Flask-Style Web App**: [`examples/web_development/hello_flask/`](../examples/web_development/hello_flask/README.md) — templates, static CSS, forms, JSON, cookies, signed sessions, middleware, and 403/404 handlers.
+- **FastAPI-Style REST API**: [`examples/web_development/rest_api/`](../examples/web_development/rest_api/README.md) — schema validation, SQL CRUD, OpenAPI 3.0.3 + `/docs`, background tasks, and WebSockets.
+- **JWT + RBAC Auth Service**: [`examples/web_development/authentication/`](../examples/web_development/authentication/README.md) — PBKDF2 password hashing, HS256 JWTs, Bearer auth, and role-based access control.
