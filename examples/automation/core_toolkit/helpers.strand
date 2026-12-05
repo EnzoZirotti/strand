@@ -1,0 +1,42 @@
+// Reusable helper module imported by main.strand.
+// Demonstrates Strand multi-file modules, string concatenation,
+// dynamic lists/maps, seeded random sampling, and native crypto.
+
+fn make_signed_token(subject: text, role: text, secret: text) -> text {
+    header = crypto.base64url_encode('{"alg":"HS256","typ":"JWT"}')
+    payload_map = map.new()
+    payload_map['sub'] = subject
+    payload_map['role'] = role
+    payload = crypto.base64url_encode(payload_map.json())
+    map.free(payload_map)
+    signing_input = header + '.' + payload
+    sig = crypto.hmac_sha256_b64url(secret, signing_input)
+    return signing_input + '.' + sig
+}
+
+fn verify_signed_token(token: text, secret: text) -> bool {
+    p1 = token.find('.')
+    if p1 < 0 {
+        return false
+    }
+    rest = token.slice(p1 + 1, token.len() - p1 - 1)
+    p2 = rest.find('.')
+    if p2 < 0 {
+        return false
+    }
+    signing_input = token.slice(0, p1 + 1 + p2)
+    given_sig = rest.slice(p2 + 1, rest.len() - p2 - 1)
+    expected_sig = crypto.hmac_sha256_b64url(secret, signing_input)
+    return crypto.eq(given_sig, expected_sig)
+}
+
+fn build_sample_batch(seed: i64, n: i64) -> list {
+    random.seed(seed)
+    xs = list.new()
+    for i in 0..n {
+        val = random.range(10, 100)
+        xs.push(val)
+    }
+    xs.sort_num()
+    return xs
+}

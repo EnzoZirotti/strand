@@ -203,6 +203,90 @@ const RESERVED: &[&str] = &[
     "ini_text",
     "value_free",
     "value_count",
+    "value_len",
+    "value_slice",
+    "value_find",
+    "value_json",
+    "value_set",
+    "value_set_num",
+    "value_num",
+    "value_clear",
+    "value_sort",
+    "value_sort_num",
+    "value_join",
+    "value_get",
+    "value_has",
+    "value_del",
+    "text_concat",
+    "text_eq",
+    "to_text",
+    "to_int",
+    "to_float",
+    "json_escape",
+    "json_quote",
+    "list_new",
+    "list_parse_json",
+    "list_push",
+    "list_push_num",
+    "list_pop",
+    "list_get",
+    "list_num",
+    "list_set",
+    "list_set_num",
+    "list_del",
+    "list_len",
+    "list_find",
+    "list_has",
+    "list_join",
+    "list_sort",
+    "list_sort_num",
+    "list_reverse",
+    "list_slice",
+    "list_clear",
+    "list_json",
+    "list_free",
+    "map_new",
+    "map_parse_json",
+    "map_set",
+    "map_set_num",
+    "map_get",
+    "map_get_or",
+    "map_num",
+    "map_has",
+    "map_del",
+    "dict_len",
+    "map_keys",
+    "map_values",
+    "map_clear",
+    "map_json",
+    "map_free",
+    "rand_seed",
+    "rand_float",
+    "rand_range",
+    "rand_uniform",
+    "rand_normal",
+    "rand_shuffle",
+    "rand_choice",
+    "crypto_sha256",
+    "crypto_hmac_sha256",
+    "crypto_hmac_sha256_b64url",
+    "crypto_pbkdf2",
+    "crypto_eq",
+    "crypto_b64_enc",
+    "crypto_b64_dec",
+    "crypto_b64url_enc",
+    "crypto_b64url_dec",
+    "crypto_url_enc",
+    "crypto_url_dec",
+    "crypto_random_hex",
+    "crypto_uuid",
+    "log_level",
+    "log_file",
+    "log_json",
+    "log_debug",
+    "log_info",
+    "log_warn",
+    "log_error",
     "open_bytes",
     "write_bytes",
     "append_text",
@@ -318,7 +402,7 @@ pub fn check(program: ast::Program) -> Result<ir::Program> {
     let mut sigs = HashMap::new();
     for item in &program.items {
         match item {
-            ast::Item::Struct { .. } | ast::Item::Enum { .. } => {}
+            ast::Item::Struct { .. } | ast::Item::Enum { .. } | ast::Item::Import { .. } => {}
             ast::Item::Extern {
                 name,
                 params,
@@ -356,7 +440,7 @@ pub fn check(program: ast::Program) -> Result<ir::Program> {
                     ret: sig.ret.clone(),
                 });
             }
-            ast::Item::Struct { .. } | ast::Item::Enum { .. } => {}
+            ast::Item::Struct { .. } | ast::Item::Enum { .. } | ast::Item::Import { .. } => {}
             ast::Item::Function {
                 gpu,
                 name,
@@ -558,8 +642,8 @@ fn fn_sig(
             "'gid' is the gpu thread index and cannot be a parameter",
         ));
     }
-    if gpu && params.iter().any(|(_, ty)| *ty == Ty::Table) {
-        return Err(CompileError::new(span, "a gpu function cannot use a csv"));
+    if gpu && params.iter().any(|(_, ty)| ty.is_handle()) {
+        return Err(CompileError::new(span, "a gpu function cannot use a table, list, or map"));
     }
     if gpu && !params.iter().any(|(_, ty)| *ty == Ty::I64) {
         return Err(CompileError::new(
@@ -726,6 +810,8 @@ fn resolve_type(ty: &ast::AstTy) -> Result<Ty> {
             "bool" => Ok(Ty::Bool),
             "void" => Ok(Ty::Void),
             "csv" | "table" => Ok(Ty::Table),
+            "list" => Ok(Ty::List),
+            "map" => Ok(Ty::Map),
             "text" => Ok(Ty::Ptr(Box::new(Ty::I8))),
             other => {
                 let known = STRUCTS.with(|slots| slots.borrow().iter().any(|(found, _)| found == other));
@@ -903,6 +989,64 @@ impl<'a> Checker<'a> {
                         ty: Ty::Void,
                         span,
                     })
+                } else if let ast::ExprKind::Index {
+                    base,
+                    index,
+                    index2: None,
+                } = &lhs.kind
+                {
+                    let base_checked = self.check_expr(base, None)?;
+                    if base_checked.ty == Ty::List {
+                        if !matches!(op, AssignOp::Eq) {
+                            return Err(CompileError::new(span, "a list element is assigned with ="));
+                        }
+                        if self.gpu {
+                            return Err(CompileError::new(span, "a gpu function cannot use a list"));
+                        }
+                        let idx = self.check_expr(index, Some(&Ty::I64))?;
+                        let (call_name, val) = self.typed_val_call("list_set", rhs, span)?;
+                        ir::StmtKind::Expr(ir::Expr {
+                            kind: ir::ExprKind::Call {
+                                name: call_name.to_string(),
+                                args: vec![base_checked, idx, val],
+                                kind: CallKind::Builtin,
+                            },
+                            ty: Ty::Void,
+                            span,
+                        })
+                    } else if base_checked.ty == Ty::Map {
+                        if !matches!(op, AssignOp::Eq) {
+                            return Err(CompileError::new(span, "a map entry is assigned with ="));
+                        }
+                        if self.gpu {
+                            return Err(CompileError::new(span, "a gpu function cannot use a map"));
+                        }
+                        let key = self.arg_str(index)?;
+                        let (call_name, val) = self.typed_val_call("map_set", rhs, span)?;
+                        ir::StmtKind::Expr(ir::Expr {
+                            kind: ir::ExprKind::Call {
+                                name: call_name.to_string(),
+                                args: vec![base_checked, key, val],
+                                kind: CallKind::Builtin,
+                            },
+                            ty: Ty::Void,
+                            span,
+                        })
+                    } else {
+                        let lhs = self.as_lvalue(lhs)?;
+                        let rhs = self.check_expr(rhs, Some(lhs.ty()))?;
+                        if !matches!(op, AssignOp::Eq) && !lhs.ty().is_numeric() {
+                            return Err(CompileError::new(
+                                span,
+                                format!("cannot update a {}", lhs.ty().display()),
+                            ));
+                        }
+                        ir::StmtKind::Set {
+                            lhs,
+                            op: *op,
+                            rhs,
+                        }
+                    }
                 } else if matches!(op, AssignOp::Eq) && matches!(&lhs.kind, ast::ExprKind::Var(_)) {
                     let ast::ExprKind::Var(name) = &lhs.kind else {
                         unreachable!()
@@ -1294,6 +1438,34 @@ impl<'a> Checker<'a> {
                         ty: Ty::Table,
                         span,
                     }
+                } else if base.ty == Ty::List {
+                    if self.gpu {
+                        return Err(CompileError::new(span, "a gpu function cannot use a list"));
+                    }
+                    let index = self.expect_int(index)?;
+                    ir::Expr {
+                        kind: ir::ExprKind::Call {
+                            name: "list_get".into(),
+                            args: vec![base, index],
+                            kind: CallKind::Builtin,
+                        },
+                        ty: str_ty(),
+                        span,
+                    }
+                } else if base.ty == Ty::Map {
+                    if self.gpu {
+                        return Err(CompileError::new(span, "a gpu function cannot use a map"));
+                    }
+                    let index = self.arg_str(index)?;
+                    ir::Expr {
+                        kind: ir::ExprKind::Call {
+                            name: "map_get".into(),
+                            args: vec![base, index],
+                            kind: CallKind::Builtin,
+                        },
+                        ty: str_ty(),
+                        span,
+                    }
                 } else {
                 let elem = match &base.ty {
                     Ty::Ptr(inner) if **inner != Ty::Void => (**inner).clone(),
@@ -1531,6 +1703,20 @@ impl<'a> Checker<'a> {
             None
         };
         let (left, right) = self.check_pair(left, right, arith_expect)?;
+        if op == BinOp::Add && left.ty == str_ty() && right.ty == str_ty() {
+            if self.gpu {
+                return Err(CompileError::new(span, "a gpu function cannot concatenate text"));
+            }
+            return Ok(ir::Expr {
+                kind: ir::ExprKind::Call {
+                    name: "text_concat".into(),
+                    args: vec![left, right],
+                    kind: CallKind::Builtin,
+                },
+                ty: str_ty(),
+                span,
+            });
+        }
         let ty = match op {
             BinOp::Add | BinOp::Sub => self.arith_or_ptr(op, &left, &right, span)?,
             BinOp::Mul | BinOp::Div => {
@@ -1548,9 +1734,9 @@ impl<'a> Checker<'a> {
                 Ty::Bool
             }
             BinOp::Eq | BinOp::Ne => {
-                if left.ty == Ty::Table || right.ty == Ty::Table {
-                    let other_ok = if left.ty == Ty::Table {
-                        right.ty == Ty::Table || right.ty.is_ptr()
+                if left.ty.is_handle() || right.ty.is_handle() {
+                    let other_ok = if left.ty.is_handle() {
+                        right.ty == left.ty || right.ty.is_ptr()
                     } else {
                         left.ty.is_ptr()
                     };
@@ -3379,8 +3565,8 @@ impl<'a> Checker<'a> {
                 let mut checked = vec![self.arg_str(&args[0])?];
                 for arg in args.iter().skip(1) {
                     let value = self.check_expr(arg, None)?;
-                    if value.ty != text && !value.ty.is_numeric() && value.ty != Ty::Bool {
-                        return Err(CompileError::new(arg.span, "format fills {} with text or a number"));
+                    if value.ty != text && !value.ty.is_numeric() && value.ty != Ty::Bool && value.ty != Ty::List && value.ty != Ty::Map {
+                        return Err(CompileError::new(arg.span, "format fills {} with text, a number, bool, list, or map"));
                     }
                     checked.push(value);
                 }
@@ -3633,12 +3819,507 @@ impl<'a> Checker<'a> {
         Ok(expr)
     }
 
+    fn arg_list(&mut self, arg: &ast::Expr, span: Span, name: &str) -> Result<ir::Expr> {
+        let expr = self.check_expr(arg, None)?;
+        if expr.ty != Ty::List {
+            return Err(CompileError::new(span, format!("{name} expects a list")));
+        }
+        Ok(expr)
+    }
+
+    fn arg_map(&mut self, arg: &ast::Expr, span: Span, name: &str) -> Result<ir::Expr> {
+        let expr = self.check_expr(arg, None)?;
+        if expr.ty != Ty::Map {
+            return Err(CompileError::new(span, format!("{name} expects a map")));
+        }
+        Ok(expr)
+    }
+
+    fn arg_bool(&mut self, arg: &ast::Expr, span: Span, name: &str) -> Result<ir::Expr> {
+        let expr = self.check_expr(arg, Some(&Ty::Bool))?;
+        if expr.ty != Ty::Bool {
+            return Err(CompileError::new(span, format!("{name} expects a bool")));
+        }
+        Ok(expr)
+    }
+
+    fn typed_val_call(&mut self, base: &str, arg: &ast::Expr, span: Span) -> Result<(String, ir::Expr)> {
+        let val = self.check_expr(arg, None)?;
+        if val.ty == str_ty() {
+            Ok((base.to_string(), val))
+        } else if val.ty.is_int() {
+            let val = if val.ty == Ty::I64 {
+                val
+            } else {
+                ir::Expr { kind: ir::ExprKind::Cast { expr: Box::new(val) }, ty: Ty::I64, span }
+            };
+            Ok((format!("{base}_i64"), val))
+        } else if val.ty.is_float() {
+            let val = if val.ty == Ty::F64 {
+                val
+            } else {
+                ir::Expr { kind: ir::ExprKind::Cast { expr: Box::new(val) }, ty: Ty::F64, span }
+            };
+            Ok((format!("{base}_f64"), val))
+        } else if val.ty == Ty::Bool {
+            Ok((format!("{base}_bool"), val))
+        } else {
+            Err(CompileError::new(span, "value must be text, a number, or a bool"))
+        }
+    }
+
+    fn builtin_call(name: &str, args: Vec<ir::Expr>, ty: Ty, span: Span) -> ir::Expr {
+        ir::Expr {
+            kind: ir::ExprKind::Call {
+                name: name.to_string(),
+                args,
+                kind: CallKind::Builtin,
+            },
+            ty,
+            span,
+        }
+    }
+
+    fn check_core_builtin(&mut self, name: &str, args: &[ast::Expr], span: Span) -> Result<Option<ir::Expr>> {
+        let text = str_ty();
+        match name {
+            "value_free" => {
+                self.one_name(args, 1, span, "free")?;
+                let first = self.check_expr(&args[0], None)?;
+                let target = match first.ty {
+                    Ty::Table => "csv_free",
+                    Ty::List => "list_free",
+                    Ty::Map => "map_free",
+                    Ty::Ptr(_) => "data_free",
+                    _ => return Err(CompileError::new(span, "free expects a table, list, map, or text")),
+                };
+                return Ok(Some(Self::builtin_call(target, vec![first], Ty::Void, span)));
+            }
+            "value_len" => {
+                self.one_name(args, 1, span, "len")?;
+                let first = self.check_expr(&args[0], None)?;
+                return match first.ty {
+                    Ty::List => Ok(Some(Self::builtin_call("list_len", vec![first], Ty::I64, span))),
+                    Ty::Map => Ok(Some(Self::builtin_call("dict_len", vec![first], Ty::I64, span))),
+                    _ => self.check_builtin("text_len", args, span).map(Some),
+                };
+            }
+            "value_slice" => {
+                if let Some(a0) = args.first() {
+                    if self.check_expr(a0, None)?.ty == Ty::List {
+                        return self.check_core_builtin("list_slice", args, span);
+                    }
+                }
+                return self.check_builtin("text_slice", args, span).map(Some);
+            }
+            "value_find" => {
+                if let Some(a0) = args.first() {
+                    if self.check_expr(a0, None)?.ty == Ty::List {
+                        return self.check_core_builtin("list_find", args, span);
+                    }
+                }
+                return self.check_builtin("text_find", args, span).map(Some);
+            }
+            "value_json" => {
+                self.one_name(args, 1, span, "json")?;
+                let first = self.check_expr(&args[0], None)?;
+                return match first.ty {
+                    Ty::List => Ok(Some(Self::builtin_call("list_json", vec![first], text, span))),
+                    Ty::Map => Ok(Some(Self::builtin_call("map_json", vec![first], text, span))),
+                    _ => self.check_builtin("json_text", args, span).map(Some),
+                };
+            }
+            "value_set" => {
+                if let Some(a0) = args.first() {
+                    match self.check_expr(a0, None)?.ty {
+                        Ty::List => return self.check_core_builtin("list_set", args, span),
+                        Ty::Map => return self.check_core_builtin("map_set", args, span),
+                        _ => {}
+                    }
+                }
+                return self.check_builtin("csv_set", args, span).map(Some);
+            }
+            "value_set_num" => {
+                if let Some(a0) = args.first() {
+                    match self.check_expr(a0, None)?.ty {
+                        Ty::List => return self.check_core_builtin("list_set_num", args, span),
+                        Ty::Map => return self.check_core_builtin("map_set_num", args, span),
+                        _ => {}
+                    }
+                }
+                return self.check_builtin("csv_set_num", args, span).map(Some);
+            }
+            "value_num" => {
+                if let Some(a0) = args.first() {
+                    match self.check_expr(a0, None)?.ty {
+                        Ty::List => return self.check_core_builtin("list_num", args, span),
+                        Ty::Map => return self.check_core_builtin("map_num", args, span),
+                        _ => {}
+                    }
+                }
+                return self.check_builtin("csv_num", args, span).map(Some);
+            }
+            "value_clear" => {
+                self.one_name(args, 1, span, "clear")?;
+                let first = self.check_expr(&args[0], None)?;
+                return match first.ty {
+                    Ty::List => Ok(Some(Self::builtin_call("list_clear", vec![first], Ty::Void, span))),
+                    Ty::Map => Ok(Some(Self::builtin_call("map_clear", vec![first], Ty::Void, span))),
+                    _ => self.check_builtin("csv_clear", args, span).map(Some),
+                };
+            }
+            "value_sort" => {
+                if let Some(a0) = args.first() {
+                    if self.check_expr(a0, None)?.ty == Ty::List {
+                        return self.check_core_builtin("list_sort", args, span);
+                    }
+                }
+                return self.check_builtin("csv_sort", args, span).map(Some);
+            }
+            "value_sort_num" => {
+                if let Some(a0) = args.first() {
+                    if self.check_expr(a0, None)?.ty == Ty::List {
+                        return self.check_core_builtin("list_sort_num", args, span);
+                    }
+                }
+                return self.check_builtin("csv_sort_num", args, span).map(Some);
+            }
+            "value_join" => {
+                if let Some(a0) = args.first() {
+                    if self.check_expr(a0, None)?.ty == Ty::List {
+                        return self.check_core_builtin("list_join", args, span);
+                    }
+                }
+                return self.check_builtin("csv_join", args, span).map(Some);
+            }
+            "value_get" => {
+                if let Some(a0) = args.first() {
+                    match self.check_expr(a0, None)?.ty {
+                        Ty::List => return self.check_core_builtin("list_get", args, span),
+                        Ty::Map => return self.check_core_builtin("map_get", args, span),
+                        _ => {}
+                    }
+                }
+                return Err(CompileError::new(span, "get expects a list or map"));
+            }
+            "value_has" => {
+                if let Some(a0) = args.first() {
+                    match self.check_expr(a0, None)?.ty {
+                        Ty::List => return self.check_core_builtin("list_has", args, span),
+                        Ty::Map => return self.check_core_builtin("map_has", args, span),
+                        _ => {}
+                    }
+                }
+                return Err(CompileError::new(span, "has expects a list or map"));
+            }
+            "value_del" => {
+                if let Some(a0) = args.first() {
+                    match self.check_expr(a0, None)?.ty {
+                        Ty::List => return self.check_core_builtin("list_del", args, span),
+                        Ty::Map => return self.check_core_builtin("map_del", args, span),
+                        _ => {}
+                    }
+                }
+                return Err(CompileError::new(span, "del expects a list or map"));
+            }
+            "text_concat" => {
+                self.one_name(args, 2, span, name)?;
+                return Ok(Some(Self::builtin_call(
+                    "text_concat",
+                    vec![self.arg_str(&args[0])?, self.arg_str(&args[1])?],
+                    text,
+                    span,
+                )));
+            }
+            "text_eq" => {
+                self.one_name(args, 2, span, name)?;
+                return Ok(Some(Self::builtin_call(
+                    "text_eq",
+                    vec![self.arg_str(&args[0])?, self.arg_str(&args[1])?],
+                    Ty::Bool,
+                    span,
+                )));
+            }
+            "to_text" => {
+                self.one_name(args, 1, span, name)?;
+                let val = self.check_expr(&args[0], None)?;
+                if val.ty == text {
+                    return Ok(Some(Self::builtin_call("to_text_str", vec![val], text, span)));
+                } else if val.ty.is_int() {
+                    let val = if val.ty == Ty::I64 { val } else { ir::Expr { kind: ir::ExprKind::Cast { expr: Box::new(val) }, ty: Ty::I64, span } };
+                    return Ok(Some(Self::builtin_call("to_text_i64", vec![val], text, span)));
+                } else if val.ty.is_float() {
+                    let val = if val.ty == Ty::F64 { val } else { ir::Expr { kind: ir::ExprKind::Cast { expr: Box::new(val) }, ty: Ty::F64, span } };
+                    return Ok(Some(Self::builtin_call("to_text_f64", vec![val], text, span)));
+                } else if val.ty == Ty::Bool {
+                    return Ok(Some(Self::builtin_call("to_text_bool", vec![val], text, span)));
+                } else if val.ty == Ty::List {
+                    return Ok(Some(Self::builtin_call("list_json", vec![val], text, span)));
+                } else if val.ty == Ty::Map {
+                    return Ok(Some(Self::builtin_call("map_json", vec![val], text, span)));
+                } else if val.ty == Ty::Table {
+                    return Ok(Some(Self::builtin_call("csv_text", vec![val], text, span)));
+                }
+                return Err(CompileError::new(span, "to_text expects text, a number, bool, list, map, or table"));
+            }
+            "to_int" => {
+                self.one_name(args, 1, span, name)?;
+                return Ok(Some(Self::builtin_call("to_int", vec![self.arg_str(&args[0])?], Ty::I64, span)));
+            }
+            "to_float" => {
+                self.one_name(args, 1, span, name)?;
+                return Ok(Some(Self::builtin_call("to_float", vec![self.arg_str(&args[0])?], Ty::F64, span)));
+            }
+            "json_escape" | "json_quote" => {
+                self.one_name(args, 1, span, name)?;
+                return Ok(Some(Self::builtin_call(name, vec![self.arg_str(&args[0])?], text, span)));
+            }
+            "list_new" => {
+                self.one_name(args, 0, span, name)?;
+                return Ok(Some(Self::builtin_call("list_new", Vec::new(), Ty::List, span)));
+            }
+            "list_parse_json" => {
+                self.one_name(args, 1, span, name)?;
+                return Ok(Some(Self::builtin_call("list_parse_json", vec![self.arg_str(&args[0])?], Ty::List, span)));
+            }
+            "list_push" => {
+                self.one_name(args, 2, span, name)?;
+                let xs = self.arg_list(&args[0], span, name)?;
+                let (call, val) = self.typed_val_call("list_push", &args[1], span)?;
+                return Ok(Some(Self::builtin_call(&call, vec![xs, val], Ty::Void, span)));
+            }
+            "list_push_num" => {
+                self.one_name(args, 2, span, name)?;
+                let xs = self.arg_list(&args[0], span, name)?;
+                let n = self.arg_f64(&args[1])?;
+                return Ok(Some(Self::builtin_call("list_push_f64", vec![xs, n], Ty::Void, span)));
+            }
+            "list_pop" => {
+                self.one_name(args, 1, span, name)?;
+                let xs = self.arg_list(&args[0], span, name)?;
+                return Ok(Some(Self::builtin_call("list_pop", vec![xs], text, span)));
+            }
+            "list_get" => {
+                self.one_name(args, 2, span, name)?;
+                let xs = self.arg_list(&args[0], span, name)?;
+                let i = self.arg_i64(&args[1])?;
+                return Ok(Some(Self::builtin_call("list_get", vec![xs, i], text, span)));
+            }
+            "list_num" => {
+                self.one_name(args, 2, span, name)?;
+                let xs = self.arg_list(&args[0], span, name)?;
+                let i = self.arg_i64(&args[1])?;
+                return Ok(Some(Self::builtin_call("list_num", vec![xs, i], Ty::F64, span)));
+            }
+            "list_set" => {
+                self.one_name(args, 3, span, name)?;
+                let xs = self.arg_list(&args[0], span, name)?;
+                let i = self.arg_i64(&args[1])?;
+                let (call, val) = self.typed_val_call("list_set", &args[2], span)?;
+                return Ok(Some(Self::builtin_call(&call, vec![xs, i, val], Ty::Void, span)));
+            }
+            "list_set_num" => {
+                self.one_name(args, 3, span, name)?;
+                let xs = self.arg_list(&args[0], span, name)?;
+                let i = self.arg_i64(&args[1])?;
+                let n = self.arg_f64(&args[2])?;
+                return Ok(Some(Self::builtin_call("list_set_f64", vec![xs, i, n], Ty::Void, span)));
+            }
+            "list_del" => {
+                self.one_name(args, 2, span, name)?;
+                let xs = self.arg_list(&args[0], span, name)?;
+                let i = self.arg_i64(&args[1])?;
+                return Ok(Some(Self::builtin_call("list_del", vec![xs, i], Ty::Bool, span)));
+            }
+            "list_len" => {
+                self.one_name(args, 1, span, name)?;
+                let xs = self.arg_list(&args[0], span, name)?;
+                return Ok(Some(Self::builtin_call("list_len", vec![xs], Ty::I64, span)));
+            }
+            "list_find" => {
+                self.one_name(args, 2, span, name)?;
+                let xs = self.arg_list(&args[0], span, name)?;
+                let v = self.arg_str(&args[1])?;
+                return Ok(Some(Self::builtin_call("list_find", vec![xs, v], Ty::I64, span)));
+            }
+            "list_has" => {
+                self.one_name(args, 2, span, name)?;
+                let xs = self.arg_list(&args[0], span, name)?;
+                let v = self.arg_str(&args[1])?;
+                return Ok(Some(Self::builtin_call("list_has", vec![xs, v], Ty::Bool, span)));
+            }
+            "list_join" => {
+                self.one_name(args, 2, span, name)?;
+                let xs = self.arg_list(&args[0], span, name)?;
+                let sep = self.arg_str(&args[1])?;
+                return Ok(Some(Self::builtin_call("list_join", vec![xs, sep], text, span)));
+            }
+            "list_sort" | "list_sort_num" | "list_reverse" | "list_clear" | "list_free" => {
+                self.one_name(args, 1, span, name)?;
+                let xs = self.arg_list(&args[0], span, name)?;
+                return Ok(Some(Self::builtin_call(name, vec![xs], Ty::Void, span)));
+            }
+            "list_slice" => {
+                self.one_name(args, 3, span, name)?;
+                let xs = self.arg_list(&args[0], span, name)?;
+                let a = self.arg_i64(&args[1])?;
+                let b = self.arg_i64(&args[2])?;
+                return Ok(Some(Self::builtin_call("list_slice", vec![xs, a, b], Ty::List, span)));
+            }
+            "list_json" => {
+                self.one_name(args, 1, span, name)?;
+                let xs = self.arg_list(&args[0], span, name)?;
+                return Ok(Some(Self::builtin_call("list_json", vec![xs], text, span)));
+            }
+            "map_new" => {
+                self.one_name(args, 0, span, name)?;
+                return Ok(Some(Self::builtin_call("map_new", Vec::new(), Ty::Map, span)));
+            }
+            "map_parse_json" => {
+                self.one_name(args, 1, span, name)?;
+                return Ok(Some(Self::builtin_call("map_parse_json", vec![self.arg_str(&args[0])?], Ty::Map, span)));
+            }
+            "map_set" => {
+                self.one_name(args, 3, span, name)?;
+                let m = self.arg_map(&args[0], span, name)?;
+                let k = self.arg_str(&args[1])?;
+                let (call, val) = self.typed_val_call("map_set", &args[2], span)?;
+                return Ok(Some(Self::builtin_call(&call, vec![m, k, val], Ty::Void, span)));
+            }
+            "map_set_num" => {
+                self.one_name(args, 3, span, name)?;
+                let m = self.arg_map(&args[0], span, name)?;
+                let k = self.arg_str(&args[1])?;
+                let n = self.arg_f64(&args[2])?;
+                return Ok(Some(Self::builtin_call("map_set_f64", vec![m, k, n], Ty::Void, span)));
+            }
+            "map_get" => {
+                self.one_name(args, 2, span, name)?;
+                let m = self.arg_map(&args[0], span, name)?;
+                let k = self.arg_str(&args[1])?;
+                return Ok(Some(Self::builtin_call("map_get", vec![m, k], text, span)));
+            }
+            "map_get_or" => {
+                self.one_name(args, 3, span, name)?;
+                let m = self.arg_map(&args[0], span, name)?;
+                let k = self.arg_str(&args[1])?;
+                let fb = self.arg_str(&args[2])?;
+                return Ok(Some(Self::builtin_call("map_get_or", vec![m, k, fb], text, span)));
+            }
+            "map_num" => {
+                self.one_name(args, 2, span, name)?;
+                let m = self.arg_map(&args[0], span, name)?;
+                let k = self.arg_str(&args[1])?;
+                return Ok(Some(Self::builtin_call("map_num", vec![m, k], Ty::F64, span)));
+            }
+            "map_has" | "map_del" => {
+                self.one_name(args, 2, span, name)?;
+                let m = self.arg_map(&args[0], span, name)?;
+                let k = self.arg_str(&args[1])?;
+                return Ok(Some(Self::builtin_call(name, vec![m, k], Ty::Bool, span)));
+            }
+            "dict_len" => {
+                self.one_name(args, 1, span, "map.len")?;
+                let m = self.arg_map(&args[0], span, "map.len")?;
+                return Ok(Some(Self::builtin_call("dict_len", vec![m], Ty::I64, span)));
+            }
+            "map_keys" | "map_values" => {
+                self.one_name(args, 1, span, name)?;
+                let m = self.arg_map(&args[0], span, name)?;
+                return Ok(Some(Self::builtin_call(name, vec![m], Ty::List, span)));
+            }
+            "map_clear" | "map_free" => {
+                self.one_name(args, 1, span, name)?;
+                let m = self.arg_map(&args[0], span, name)?;
+                return Ok(Some(Self::builtin_call(name, vec![m], Ty::Void, span)));
+            }
+            "map_json" => {
+                self.one_name(args, 1, span, name)?;
+                let m = self.arg_map(&args[0], span, name)?;
+                return Ok(Some(Self::builtin_call("map_json", vec![m], text, span)));
+            }
+            "rand_seed" => {
+                self.one_name(args, 1, span, name)?;
+                return Ok(Some(Self::builtin_call("rand_seed", vec![self.arg_i64(&args[0])?], Ty::Void, span)));
+            }
+            "rand_float" => {
+                self.one_name(args, 0, span, name)?;
+                return Ok(Some(Self::builtin_call("rand_float", Vec::new(), Ty::F64, span)));
+            }
+            "rand_range" => {
+                self.one_name(args, 2, span, name)?;
+                return Ok(Some(Self::builtin_call("rand_range", vec![self.arg_i64(&args[0])?, self.arg_i64(&args[1])?], Ty::I64, span)));
+            }
+            "rand_uniform" | "rand_normal" => {
+                self.one_name(args, 2, span, name)?;
+                return Ok(Some(Self::builtin_call(name, vec![self.arg_f64(&args[0])?, self.arg_f64(&args[1])?], Ty::F64, span)));
+            }
+            "rand_shuffle" => {
+                self.one_name(args, 1, span, name)?;
+                let xs = self.arg_list(&args[0], span, name)?;
+                return Ok(Some(Self::builtin_call("rand_shuffle", vec![xs], Ty::Void, span)));
+            }
+            "rand_choice" => {
+                self.one_name(args, 1, span, name)?;
+                let xs = self.arg_list(&args[0], span, name)?;
+                return Ok(Some(Self::builtin_call("rand_choice", vec![xs], text, span)));
+            }
+            "crypto_sha256"
+            | "crypto_b64_enc"
+            | "crypto_b64_dec"
+            | "crypto_b64url_enc"
+            | "crypto_b64url_dec"
+            | "crypto_url_enc"
+            | "crypto_url_dec" => {
+                self.one_name(args, 1, span, name)?;
+                return Ok(Some(Self::builtin_call(name, vec![self.arg_str(&args[0])?], text, span)));
+            }
+            "crypto_hmac_sha256" | "crypto_hmac_sha256_b64url" => {
+                self.one_name(args, 2, span, name)?;
+                return Ok(Some(Self::builtin_call(name, vec![self.arg_str(&args[0])?, self.arg_str(&args[1])?], text, span)));
+            }
+            "crypto_pbkdf2" => {
+                self.one_name(args, 3, span, name)?;
+                return Ok(Some(Self::builtin_call(
+                    "crypto_pbkdf2",
+                    vec![self.arg_str(&args[0])?, self.arg_str(&args[1])?, self.arg_i64(&args[2])?],
+                    text,
+                    span,
+                )));
+            }
+            "crypto_eq" => {
+                self.one_name(args, 2, span, name)?;
+                return Ok(Some(Self::builtin_call("crypto_eq", vec![self.arg_str(&args[0])?, self.arg_str(&args[1])?], Ty::Bool, span)));
+            }
+            "crypto_random_hex" => {
+                self.one_name(args, 1, span, name)?;
+                return Ok(Some(Self::builtin_call("crypto_random_hex", vec![self.arg_i64(&args[0])?], text, span)));
+            }
+            "crypto_uuid" => {
+                self.one_name(args, 0, span, name)?;
+                return Ok(Some(Self::builtin_call("crypto_uuid", Vec::new(), text, span)));
+            }
+            "log_level" | "log_file" | "log_debug" | "log_info" | "log_warn" | "log_error" => {
+                self.one_name(args, 1, span, name)?;
+                return Ok(Some(Self::builtin_call(name, vec![self.arg_str(&args[0])?], Ty::Void, span)));
+            }
+            "log_json" => {
+                self.one_name(args, 1, span, name)?;
+                return Ok(Some(Self::builtin_call("log_json", vec![self.arg_bool(&args[0], span, name)?], Ty::Void, span)));
+            }
+            _ => Ok(None),
+        }
+    }
+
     fn check_builtin(&mut self, name: &str, args: &[ast::Expr], span: Span) -> Result<ir::Expr> {
         if self.gpu {
             return Err(CompileError::new(
                 span,
                 format!("a gpu function cannot call '{name}'"),
             ));
+        }
+        if let Some(expr) = self.check_core_builtin(name, args, span)? {
+            return Ok(expr);
         }
         if let Some(expr) = self.check_preset(name, args, span)? {
             return Ok(expr);
@@ -3705,7 +4386,7 @@ impl<'a> Checker<'a> {
                     return Err(CompileError::new(span, "print expects 1 argument"));
                 }
                 let arg = self.check_expr(&args[0], None)?;
-                if !(arg.ty.is_numeric() || arg.ty == Ty::Bool || arg.ty.is_ptr() || arg.ty == Ty::Table) {
+                if !(arg.ty.is_numeric() || arg.ty == Ty::Bool || arg.ty.is_ptr() || arg.ty.is_handle()) {
                     return Err(CompileError::new(
                         span,
                         format!("cannot print a {}", arg.ty.display()),
@@ -4118,7 +4799,10 @@ fn open_is_table(kind: &str) -> bool {
 }
 
 fn is_module(name: &str) -> bool {
-    matches!(name, "file" | "thread" | "data" | "csv" | "table" | "math")
+    matches!(
+        name,
+        "file" | "thread" | "data" | "csv" | "table" | "math" | "list" | "map" | "random" | "crypto" | "logger"
+    )
 }
 
 fn atomic_place_ty(ty: &Ty) -> Option<Ty> {

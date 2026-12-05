@@ -1340,3 +1340,243 @@ fn data_science_examples() {
     assert!(html.contains("<svg ") && html.contains("41046") && html.contains("Elena"), "{html}");
     let _ = fs::remove_dir_all(&sales_temp);
 }
+
+#[test]
+fn core_foundations() {
+    if cc().is_none() {
+        eprintln!("skipping run tests: clang is not installed");
+        return;
+    }
+    let pid = std::process::id();
+    let temp = std::env::temp_dir().join(format!("strand-core-foundations-{pid}"));
+    let _ = fs::remove_dir_all(&temp);
+    fs::create_dir_all(temp.join("sub")).unwrap();
+
+    // 1. Multi-file diamond import + full standard library test program
+    fs::write(
+        temp.join("sub").join("shared.strand"),
+        "fn base_factor() -> i64 {\n    return 7\n}\n",
+    )
+    .unwrap();
+    fs::write(
+        temp.join("mod_a.strand"),
+        "import 'sub/shared'\nfn from_a(x: i64) -> i64 {\n    return x * base_factor()\n}\n",
+    )
+    .unwrap();
+    fs::write(
+        temp.join("mod_b.strand"),
+        "import 'sub/shared'\nfn from_b(x: i64) -> i64 {\n    return x + base_factor()\n}\n",
+    )
+    .unwrap();
+
+    let main_src = r#"import 'mod_a'
+import 'mod_b'
+
+fn main() -> i32 {
+    // Imports (diamond deduplication)
+    print(format('IMPORT={}', from_a(6) + from_b(3)))
+
+    // Text concat, conversions, json escape/quote
+    s = 'hello' + ' ' + 'strand' + ' ' + to_text(42) + ' ' + to_text(true)
+    print('CONCAT=' + s)
+    print(format('CONV={},{}', to_int('-123') + 23, to_float('2.5') * 4.0))
+    print('JQUOTE=' + json_quote('a"b'))
+
+    // List operations
+    xs = list.new()
+    xs.push('charlie')
+    xs.push('alpha')
+    xs.push('bravo')
+    xs.sort()
+    xs[1] = 'beta'
+    xs.push(99)
+    popped = xs.pop()
+    sub = xs.slice(0, 2)
+    print(format('LIST={}|{}|{}|{}|{}|{}',
+        xs.join(','),
+        xs[-1],
+        popped,
+        xs.find('beta'),
+        xs.has('alpha'),
+        sub.join(':')))
+    xs_round = list.parse_json(xs.json())
+    print(format('LIST_JSON={}|{}', xs_round.len(), xs_round.join(',')))
+    nums = list.new()
+    nums.push(100)
+    nums.push(2)
+    nums.push(30)
+    nums.sort_num()
+    nums.reverse()
+    print('NUMS=' + nums.join(','))
+    deleted_item = xs.del(1)
+    print(format('LIST_DEL={}|{}', deleted_item, xs.len()))
+
+    // Map operations
+    m = map.new()
+    m['host'] = 'localhost'
+    m['port'] = 8080
+    m['ratio'] = 1.5
+    m['tls'] = true
+    print(format('MAP={}|{}|{}|{}|{}|{}',
+        m['host'],
+        to_int(m['port']),
+        m.num('ratio'),
+        m.has('tls'),
+        m.get_or('missing', 'fallback'),
+        m.len()))
+    m_round = map.parse_json(m.json())
+    print(format('MAP_JSON={}|{}|{}',
+        m_round.keys().join(','),
+        m_round.values().join(','),
+        m_round['host']))
+    removed_key = m.del('ratio')
+    print(format('MAP_DEL={}|{}', removed_key, m.len()))
+
+    // Seeded random determinism
+    random.seed(12345)
+    r1 = random.range(0, 100000)
+    u1 = random.uniform(10.0, 20.0)
+    n1 = random.normal(0.0, 1.0)
+    deck = list.new()
+    deck.push('A')
+    deck.push('B')
+    deck.push('C')
+    deck.push('D')
+    random.shuffle(deck)
+    shuf1 = deck.join('')
+    ch1 = random.choice(deck)
+
+    random.seed(12345)
+    r2 = random.range(0, 100000)
+    u2 = random.uniform(10.0, 20.0)
+    n2 = random.normal(0.0, 1.0)
+    deck2 = list.new()
+    deck2.push('A')
+    deck2.push('B')
+    deck2.push('C')
+    deck2.push('D')
+    random.shuffle(deck2)
+    shuf2 = deck2.join('')
+    ch2 = random.choice(deck2)
+    print(format('RAND_DET={}|{}|{}|{}|{}|{}',
+        r1 == r2,
+        u1 == u2,
+        n1 == n2,
+        shuf1.eq(shuf2),
+        ch1.eq(ch2),
+        u1 >= 10.0 && u1 < 20.0))
+
+    // Crypto exact NIST/RFC vectors
+    print('SHA_EMPTY=' + crypto.sha256(''))
+    print('SHA_ABC=' + crypto.sha256('abc'))
+    print('HMAC_RFC=' + crypto.hmac_sha256('Jefe', 'what do ya want for nothing?'))
+    print('PBKDF2_RFC=' + crypto.pbkdf2('password', 'salt', 1))
+    b64 = crypto.base64_encode('Strand>>2026?')
+    b64u = crypto.base64url_encode('Strand>>2026?')
+    url = crypto.url_encode('a=1&b=hello world/ok')
+    rhex = crypto.random_hex(16)
+    uid = crypto.uuid()
+    print(format('CRYPTO_RT={}|{}|{}|{}|{}|{}|{}|{}',
+        crypto.base64_decode(b64).eq('Strand>>2026?'),
+        crypto.base64url_decode(b64u).eq('Strand>>2026?'),
+        b64u.find('=') < 0,
+        crypto.url_decode(url).eq('a=1&b=hello world/ok'),
+        crypto.eq('secret', 'secret'),
+        crypto.eq('secret', 'Secret'),
+        rhex.len(),
+        uid.len()))
+    print('UUID_V4=' + uid.slice(14, 1))
+
+    // Structured logger
+    logger.level('warn')
+    logger.json(true)
+    logger.file('events.log')
+    logger.info('filtered out')
+    logger.warn('disk high')
+    logger.error('disk full')
+    logger.file('')
+
+    list.free(xs)
+    list.free(sub)
+    list.free(xs_round)
+    list.free(nums)
+    list.free(deck)
+    list.free(deck2)
+    map.free(m)
+    map.free(m_round)
+    return 0
+}
+"#;
+    let main_path = temp.join("main.strand");
+    fs::write(&main_path, main_src).unwrap();
+    let exe = temp.join("core_test.exe");
+    compile(&main_path, &exe);
+    let out = run(&exe, &temp);
+
+    assert!(out.contains("IMPORT=52\n"), "{out}");
+    assert!(out.contains("CONCAT=hello strand 42 true\n"), "{out}");
+    assert!(out.contains("CONV=-100,10\n"), "{out}");
+    assert!(out.contains("JQUOTE=\"a\\\"b\"\n"), "{out}");
+    assert!(out.contains("LIST=alpha,beta,charlie|charlie|99|1|true|alpha:beta\n"), "{out}");
+    assert!(out.contains("LIST_JSON=3|alpha,beta,charlie\n"), "{out}");
+    assert!(out.contains("NUMS=100,30,2\n"), "{out}");
+    assert!(out.contains("LIST_DEL=true|2\n"), "{out}");
+    assert!(out.contains("MAP=localhost|8080|1.5|true|fallback|4\n"), "{out}");
+    assert!(out.contains("MAP_JSON=host,port,ratio,tls|localhost,8080,1.5,true|localhost\n"), "{out}");
+    assert!(out.contains("MAP_DEL=true|3\n"), "{out}");
+    assert!(out.contains("RAND_DET=true|true|true|true|true|true\n"), "{out}");
+    assert!(
+        out.contains("SHA_EMPTY=e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855\n"),
+        "{out}"
+    );
+    assert!(
+        out.contains("SHA_ABC=ba7816bf8f01cfea414140de5dae2223b00361a396177a9cb410ff61f20015ad\n"),
+        "{out}"
+    );
+    assert!(
+        out.contains("HMAC_RFC=5bdcc146bf60754e6a042426089575c75a003f089d2739839dec58b964ec3843\n"),
+        "{out}"
+    );
+    assert!(
+        out.contains("PBKDF2_RFC=120fb6cffcf8b32c43e7225256c4f837a86548c92ccc35480805987cb70be17b\n"),
+        "{out}"
+    );
+    assert!(out.contains("CRYPTO_RT=true|true|true|true|true|false|32|36\n"), "{out}");
+    assert!(out.contains("UUID_V4=4\n"), "{out}");
+
+    let log_text = fs::read_to_string(temp.join("events.log")).unwrap();
+    assert!(!log_text.contains("filtered out"), "{log_text}");
+    assert!(log_text.contains("\"level\":\"WARN\",\"msg\":\"disk high\""), "{log_text}");
+    assert!(log_text.contains("\"level\":\"ERROR\",\"msg\":\"disk full\""), "{log_text}");
+
+    // 2. Circular import & imported-main error checks
+    fs::write(temp.join("cyc_a.strand"), "import 'cyc_b'\nfn fa() -> i64 { return 1 }\n").unwrap();
+    fs::write(temp.join("cyc_b.strand"), "import 'cyc_a'\nfn fb() -> i64 { return 2 }\n").unwrap();
+    let cyc_err = strandc::compile_str_in("import 'cyc_a'\nfn main() -> i32 { return 0 }\n", Some(&temp))
+        .err()
+        .expect("circular import must fail");
+    assert!(cyc_err.message.contains("circular import"), "{}", cyc_err.message);
+
+    fs::write(temp.join("has_main.strand"), "fn main() -> i32 { return 0 }\n").unwrap();
+    let main_err = strandc::compile_str_in("import 'has_main'\nfn main() -> i32 { return 0 }\n", Some(&temp))
+        .err()
+        .expect("imported main must fail");
+    assert!(main_err.message.contains("cannot define main"), "{}", main_err.message);
+
+    // 3. Example project: examples/automation/core_toolkit
+    let tk_temp = std::env::temp_dir().join(format!("strand-core-toolkit-{pid}"));
+    let _ = fs::remove_dir_all(&tk_temp);
+    fs::create_dir_all(&tk_temp).unwrap();
+    let tk_src = root().join("examples").join("automation").join("core_toolkit").join("main.strand");
+    let tk_exe = tk_temp.join("core_toolkit.exe");
+    compile(&tk_src, &tk_exe);
+    let tk_out = run(&tk_exe, &tk_temp);
+    assert!(tk_out.contains("Strand Core v2\n"), "{tk_out}");
+    assert!(tk_out.contains("services: ingest -> validate -> serve -> publish\n"), "{tk_out}");
+    assert!(tk_out.contains("token valid=true tampered=false\n"), "{tk_out}");
+    assert!(tk_out.contains("pbkdf2 len=64 url_roundtrip=true uuid_len=36\n"), "{tk_out}");
+    assert!(tk_temp.join("toolkit_events.log").is_file());
+
+    let _ = fs::remove_dir_all(&temp);
+    let _ = fs::remove_dir_all(&tk_temp);
+}

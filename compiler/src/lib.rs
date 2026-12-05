@@ -8,6 +8,7 @@ mod parser;
 
 pub mod ast;
 
+use std::collections::HashSet;
 use std::path::{Path, PathBuf};
 use std::process::Command;
 #[cfg(windows)]
@@ -16,9 +17,91 @@ use std::os::windows::process::CommandExt;
 pub use error::{CompileError, Result};
 
 pub fn compile_str(src: &str) -> Result<ir::Program> {
+    compile_str_in(src, None)
+}
+
+pub fn compile_str_in(src: &str, base_dir: Option<&Path>) -> Result<ir::Program> {
     let tokens = lexer::lex(src)?;
-    let ast = parser::parse(&tokens)?;
+    let mut ast = parser::parse(&tokens)?;
+    let root_dir = base_dir.unwrap_or_else(|| Path::new("."));
+    let mut loaded = HashSet::new();
+    let mut loading = Vec::new();
+    let mut merged = Vec::new();
+    expand_imports(&ast.items, root_dir, false, &mut loaded, &mut loading, &mut merged)?;
+    ast.items = merged;
     check::check(ast)
+}
+
+fn expand_imports(
+    items: &[ast::Item],
+    base_dir: &Path,
+    in_module: bool,
+    loaded: &mut HashSet<PathBuf>,
+    loading: &mut Vec<PathBuf>,
+    out: &mut Vec<ast::Item>,
+) -> Result<()> {
+    let mut local = Vec::new();
+    for item in items {
+        match item {
+            ast::Item::Import { path, span } => {
+                let mut rel = PathBuf::from(path);
+                if rel.extension().is_none() {
+                    rel.set_extension("strand");
+                }
+                let joined = if rel.is_absolute() {
+                    rel
+                } else {
+                    base_dir.join(rel)
+                };
+                let canon = std::fs::canonicalize(&joined).map_err(|err| {
+                    CompileError::new(
+                        *span,
+                        format!("cannot read import '{}' ({}): {}", path, joined.display(), err),
+                    )
+                })?;
+                if loading.contains(&canon) {
+                    return Err(CompileError::new(
+                        *span,
+                        format!("circular import '{}'", path),
+                    ));
+                }
+                if !loaded.insert(canon.clone()) {
+                    continue;
+                }
+                let src = std::fs::read_to_string(&canon).map_err(|err| {
+                    CompileError::new(
+                        *span,
+                        format!("cannot read import '{}': {}", path, err),
+                    )
+                })?;
+                let tokens = lexer::lex(&src).map_err(|err| {
+                    CompileError::new(
+                        *span,
+                        format!("in import '{}' ({}:{}): {}", path, err.line, err.col, err.message),
+                    )
+                })?;
+                let mod_ast = parser::parse(&tokens).map_err(|err| {
+                    CompileError::new(
+                        *span,
+                        format!("in import '{}' ({}:{}): {}", path, err.line, err.col, err.message),
+                    )
+                })?;
+                loading.push(canon.clone());
+                let mod_dir = canon.parent().unwrap_or(base_dir);
+                expand_imports(&mod_ast.items, mod_dir, true, loaded, loading, out)?;
+                loading.pop();
+            }
+            ast::Item::Function { name, span, .. } if in_module && name == "main" => {
+                return Err(CompileError::new(
+                    *span,
+                    "imported file cannot define main or top-level statements",
+                ));
+            }
+            other => local.push(other.clone()),
+        }
+    }
+    out.extend(local);
+    Ok(())
 }
 
 pub struct ProgramInfo {
@@ -27,7 +110,11 @@ pub struct ProgramInfo {
 }
 
 pub fn inspect(src: &str) -> Result<ProgramInfo> {
-    let program = compile_str(src)?;
+    inspect_in(src, None)
+}
+
+pub fn inspect_in(src: &str, base_dir: Option<&Path>) -> Result<ProgramInfo> {
+    let program = compile_str_in(src, base_dir)?;
     Ok(ProgramInfo {
         has_main: program.functions.iter().any(|function| function.name == "main"),
         has_gpu: program.functions.iter().any(|function| function.gpu),
@@ -152,6 +239,31 @@ fn call_returns_void(name: &str) -> bool {
             | "csv_time_col"
             | "data_matmul"
             | "csv_minmax"
+            | "list_push"
+            | "list_push_num"
+            | "list_set"
+            | "list_set_num"
+            | "list_sort"
+            | "list_sort_num"
+            | "list_reverse"
+            | "list_clear"
+            | "list_free"
+            | "map_set"
+            | "map_set_num"
+            | "map_clear"
+            | "map_free"
+            | "value_set"
+            | "value_set_num"
+            | "value_clear"
+            | "rand_seed"
+            | "rand_shuffle"
+            | "log_level"
+            | "log_file"
+            | "log_json"
+            | "log_debug"
+            | "log_info"
+            | "log_warn"
+            | "log_error"
             | "csv_percent_rank"
             | "csv_dense_rank"
             | "csv_row_number"
@@ -490,12 +602,17 @@ pub struct Options {
     pub check_only: bool,
     pub force_cpu: bool,
     pub break_line: u32,
+    pub import_dir: Option<PathBuf>,
 }
 
 pub fn drive(opts: &Options) -> std::result::Result<(), String> {
     let src = std::fs::read_to_string(&opts.input)
         .map_err(|err| format!("cannot read {}: {err}", opts.input.display()))?;
-    let mut program = compile_str(&src).map_err(|err| {
+    let base_dir = opts
+        .import_dir
+        .as_deref()
+        .or_else(|| opts.input.parent().filter(|p| !p.as_os_str().is_empty()));
+    let mut program = compile_str_in(&src, base_dir).map_err(|err| {
         format!(
             "{}:{}:{}: error: {}",
             opts.input.display(),
@@ -559,6 +676,7 @@ pub fn drive(opts: &Options) -> std::result::Result<(), String> {
     }
     let cc = find_c_compiler().ok_or("no C compiler that can link was found; install gcc or clang")?;
     let runtime = runtime_dir().join("strand_rt.c");
+    let core = runtime_dir().join("strand_core.c");
     let files = runtime_dir().join("strand_files.c");
     let model = runtime_dir().join("strand_model.c");
     let office = runtime_dir().join("strand_office.c");
@@ -587,6 +705,7 @@ pub fn drive(opts: &Options) -> std::result::Result<(), String> {
                     .arg(&output)
                     .arg(&c_path)
                     .arg(&runtime)
+                    .arg(&core)
                     .arg(&files)
                     .arg(&model)
                     .arg(&office)
@@ -616,6 +735,7 @@ pub fn drive(opts: &Options) -> std::result::Result<(), String> {
         .arg(&output)
         .arg(&c_path)
         .arg(&runtime)
+        .arg(&core)
         .arg(&files)
         .arg(&model)
         .arg(&office)
@@ -838,6 +958,7 @@ fn kernel_run(cwd: &Path, source: &str, timeout: u64) -> (i32, String, String, u
         check_only: false,
         force_cpu: false,
         break_line: 0,
+        import_dir: Some(cwd.to_path_buf()),
     };
     if let Err(message) = drive(&opts) {
         let _ = std::fs::remove_dir_all(&dir);
@@ -973,6 +1094,7 @@ where
         check_only,
         force_cpu,
         break_line,
+        import_dir: None,
     })
 }
 

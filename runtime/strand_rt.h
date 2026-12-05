@@ -359,4 +359,84 @@ void strand_debug_clear(void);
 void strand_debug_bind(const char *name, const char *text);
 void strand_debug_pause(int64_t line);
 
+char *strand_text_concat(const char *a, const char *b);
+char *strand_fmt_bool(bool value);
+int64_t strand_to_int(const char *text);
+double strand_to_float(const char *text);
+char *strand_json_escape(const char *text);
+char *strand_json_quote(const char *text);
+
+void *strand_list_new(void);
+void *strand_list_parse_json(const char *text);
+void strand_list_push(void *list, const char *val);
+void strand_list_push_i64(void *list, int64_t v);
+void strand_list_push_f64(void *list, double v);
+void strand_list_push_bool(void *list, bool v);
+char *strand_list_pop(void *list);
+const char *strand_list_get(const void *list, int64_t idx);
+double strand_list_num(const void *list, int64_t idx);
+void strand_list_set(void *list, int64_t idx, const char *val);
+void strand_list_set_i64(void *list, int64_t idx, int64_t v);
+void strand_list_set_f64(void *list, int64_t idx, double v);
+void strand_list_set_bool(void *list, int64_t idx, bool v);
+bool strand_list_del(void *list, int64_t idx);
+int64_t strand_list_len(const void *list);
+int64_t strand_list_find(const void *list, const char *val);
+bool strand_list_has(const void *list, const char *val);
+char *strand_list_join(const void *list, const char *sep);
+void strand_list_sort(void *list);
+void strand_list_sort_num(void *list);
+void strand_list_reverse(void *list);
+void *strand_list_slice(const void *list, int64_t start, int64_t count);
+void strand_list_clear(void *list);
+char *strand_list_json(const void *list);
+void strand_list_print(const void *list);
+void strand_list_free(void *list);
+
+void *strand_map_new(void);
+void *strand_map_parse_json(const char *text);
+void strand_map_set(void *map, const char *key, const char *val);
+void strand_map_set_i64(void *map, const char *key, int64_t v);
+void strand_map_set_f64(void *map, const char *key, double v);
+void strand_map_set_bool(void *map, const char *key, bool v);
+const char *strand_map_get(const void *map, const char *key);
+const char *strand_map_get_or(const void *map, const char *key, const char *fallback);
+double strand_map_num(const void *map, const char *key);
+bool strand_map_has(const void *map, const char *key);
+bool strand_map_del(void *map, const char *key);
+int64_t strand_dict_len(const void *map);
+void *strand_map_keys(const void *map);
+void *strand_map_values(const void *map);
+void strand_map_clear(void *map);
+char *strand_map_json(const void *map);
+void strand_map_print(const void *map);
+void strand_map_free(void *map);
+
+void strand_rand_seed(int64_t seed);
+double strand_rand_float(void);
+int64_t strand_rand_range(int64_t lo, int64_t hi);
+double strand_rand_uniform(double lo, double hi);
+double strand_rand_normal(double mean, double sd);
+void strand_rand_shuffle(void *list);
+const char *strand_rand_choice(const void *list);
+
+char *strand_crypto_sha256(const char *text);
+char *strand_crypto_hmac_sha256(const char *key, const char *msg);
+char *strand_crypto_hmac_sha256_b64url(const char *key, const char *msg);
+char *strand_crypto_pbkdf2(const char *password, const char *salt, int64_t iterations);
+bool strand_crypto_eq(const char *a, const char *b);
+char *strand_crypto_b64_enc(const char *text);
+char *strand_crypto_b64_dec(const char *text);
+char *strand_crypto_b64url_enc(const char *text);
+char *strand_crypto_b64url_dec(const char *text);
+char *strand_crypto_url_enc(const char *text);
+char *strand_crypto_url_dec(const char *text);
+char *strand_crypto_random_hex(int64_t nbytes);
+char *strand_crypto_uuid(void);
+
+void strand_log_level(const char *level);
+void strand_log_file(const char *path);
+void strand_log_json(bool enabled);
+void strand_log_write(int64_t level, const char *msg);
+
 #endif

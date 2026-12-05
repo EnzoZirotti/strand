@@ -124,12 +124,21 @@ impl<'a> Parser<'a> {
     fn starts_item(&self) -> bool {
         matches!(
             self.kind(),
-            TokenKind::Fn | TokenKind::Extern | TokenKind::Gpu | TokenKind::Struct | TokenKind::Enum
+            TokenKind::Fn
+                | TokenKind::Extern
+                | TokenKind::Gpu
+                | TokenKind::Struct
+                | TokenKind::Enum
+                | TokenKind::Import
         )
     }
 
     fn parse_item(&mut self) -> Result<Item> {
         let span = self.span();
+        if self.eat(TokenKind::Import) {
+            let tok = self.expect(TokenKind::String, "a file path string")?;
+            return Ok(Item::Import { path: tok.text, span });
+        }
         if self.eat(TokenKind::Struct) {
             return self.parse_struct(span);
         }
@@ -1322,6 +1331,7 @@ fn describe(kind: TokenKind) -> String {
         TokenKind::Struct => "'struct'",
         TokenKind::Enum => "'enum'",
         TokenKind::Match => "'match'",
+        TokenKind::Import => "'import'",
         TokenKind::True => "'true'",
         TokenKind::False => "'false'",
         TokenKind::Null => "'null'",
@@ -1405,12 +1415,90 @@ fn module_member(module: &str, method: &str) -> Option<ModuleCall> {
         "csv" | "table" => match method {
             "parse" => Some(ModuleCall::Call("table_parse")),
             _ => match table_method(method) {
-            Some(name) => Some(ModuleCall::Call(name)),
-            None => Some(ModuleCall::Missing(
-                "csv and table have parse, rows, cols, set, sort, sum, free, and the other table calls",
-            )),
+                Some(name) => Some(ModuleCall::Call(name)),
+                None => Some(ModuleCall::Missing(
+                    "csv and table have parse, rows, cols, set, sort, sum, free, and the other table calls",
+                )),
+            },
         },
-        },
+        "list" => Some(match method {
+            "new" => ModuleCall::Call("list_new"),
+            "parse_json" => ModuleCall::Call("list_parse_json"),
+            "push" => ModuleCall::Call("list_push"),
+            "push_num" => ModuleCall::Call("list_push_num"),
+            "pop" => ModuleCall::Call("list_pop"),
+            "get" => ModuleCall::Call("list_get"),
+            "num" => ModuleCall::Call("list_num"),
+            "set" => ModuleCall::Call("list_set"),
+            "set_num" => ModuleCall::Call("list_set_num"),
+            "del" => ModuleCall::Call("list_del"),
+            "len" => ModuleCall::Call("list_len"),
+            "find" => ModuleCall::Call("list_find"),
+            "has" => ModuleCall::Call("list_has"),
+            "join" => ModuleCall::Call("list_join"),
+            "sort" => ModuleCall::Call("list_sort"),
+            "sort_num" => ModuleCall::Call("list_sort_num"),
+            "reverse" => ModuleCall::Call("list_reverse"),
+            "slice" => ModuleCall::Call("list_slice"),
+            "clear" => ModuleCall::Call("list_clear"),
+            "json" => ModuleCall::Call("list_json"),
+            "free" => ModuleCall::Call("list_free"),
+            _ => ModuleCall::Missing("list has new, parse_json, push, pop, get, set, del, len, find, has, join, sort, reverse, slice, clear, json, and free"),
+        }),
+        "map" => Some(match method {
+            "new" => ModuleCall::Call("map_new"),
+            "parse_json" => ModuleCall::Call("map_parse_json"),
+            "set" => ModuleCall::Call("map_set"),
+            "set_num" => ModuleCall::Call("map_set_num"),
+            "get" => ModuleCall::Call("map_get"),
+            "get_or" => ModuleCall::Call("map_get_or"),
+            "num" => ModuleCall::Call("map_num"),
+            "has" => ModuleCall::Call("map_has"),
+            "del" => ModuleCall::Call("map_del"),
+            "len" => ModuleCall::Call("dict_len"),
+            "keys" => ModuleCall::Call("map_keys"),
+            "values" => ModuleCall::Call("map_values"),
+            "clear" => ModuleCall::Call("map_clear"),
+            "json" => ModuleCall::Call("map_json"),
+            "free" => ModuleCall::Call("map_free"),
+            _ => ModuleCall::Missing("map has new, parse_json, set, get, get_or, num, has, del, len, keys, values, clear, json, and free"),
+        }),
+        "random" => Some(match method {
+            "seed" => ModuleCall::Call("rand_seed"),
+            "float" => ModuleCall::Call("rand_float"),
+            "range" => ModuleCall::Call("rand_range"),
+            "uniform" => ModuleCall::Call("rand_uniform"),
+            "normal" => ModuleCall::Call("rand_normal"),
+            "shuffle" => ModuleCall::Call("rand_shuffle"),
+            "choice" => ModuleCall::Call("rand_choice"),
+            _ => ModuleCall::Missing("random has seed, float, range, uniform, normal, shuffle, and choice"),
+        }),
+        "crypto" => Some(match method {
+            "sha256" => ModuleCall::Call("crypto_sha256"),
+            "hmac_sha256" => ModuleCall::Call("crypto_hmac_sha256"),
+            "hmac_sha256_b64url" => ModuleCall::Call("crypto_hmac_sha256_b64url"),
+            "pbkdf2" => ModuleCall::Call("crypto_pbkdf2"),
+            "eq" => ModuleCall::Call("crypto_eq"),
+            "base64_encode" | "b64_encode" => ModuleCall::Call("crypto_b64_enc"),
+            "base64_decode" | "b64_decode" => ModuleCall::Call("crypto_b64_dec"),
+            "base64url_encode" | "b64url_encode" => ModuleCall::Call("crypto_b64url_enc"),
+            "base64url_decode" | "b64url_decode" => ModuleCall::Call("crypto_b64url_dec"),
+            "url_encode" => ModuleCall::Call("crypto_url_enc"),
+            "url_decode" => ModuleCall::Call("crypto_url_dec"),
+            "random_hex" => ModuleCall::Call("crypto_random_hex"),
+            "uuid" => ModuleCall::Call("crypto_uuid"),
+            _ => ModuleCall::Missing("crypto has sha256, hmac_sha256, hmac_sha256_b64url, pbkdf2, eq, base64_encode, base64_decode, base64url_encode, base64url_decode, url_encode, url_decode, random_hex, and uuid"),
+        }),
+        "logger" => Some(match method {
+            "level" => ModuleCall::Call("log_level"),
+            "file" => ModuleCall::Call("log_file"),
+            "json" => ModuleCall::Call("log_json"),
+            "debug" => ModuleCall::Call("log_debug"),
+            "info" => ModuleCall::Call("log_info"),
+            "warn" => ModuleCall::Call("log_warn"),
+            "error" => ModuleCall::Call("log_error"),
+            _ => ModuleCall::Missing("logger has level, file, json, debug, info, warn, and error"),
+        }),
         _ => None,
     }
 }
@@ -1567,13 +1655,21 @@ fn data_method(method: &str) -> Option<&'static str> {
         return Some(match method {
             "count" => "value_count",
             "free" => "value_free",
+            "json" => "value_json",
+            "set" => "value_set",
+            "set_num" => "value_set_num",
+            "num" => "value_num",
+            "clear" => "value_clear",
+            "sort" => "value_sort",
+            "sort_num" => "value_sort_num",
+            "join" => "value_join",
             _ => name,
         });
     }
     Some(match method {
-        "len" => "text_len",
-        "slice" => "text_slice",
-        "find" => "text_find",
+        "len" => "value_len",
+        "slice" => "value_slice",
+        "find" => "value_find",
         "count" => "value_count",
         "contains" => "text_contains",
         "starts" => "text_starts",
@@ -1587,6 +1683,17 @@ fn data_method(method: &str) -> Option<&'static str> {
         "replace_re" => "text_replace_re",
         "lines" => "text_lines",
         "split" => "text_split",
+        "eq" => "text_eq",
+        "get" => "value_get",
+        "get_or" => "map_get_or",
+        "has" => "value_has",
+        "del" => "value_del",
+        "push" => "list_push",
+        "push_num" => "list_push_num",
+        "pop" => "list_pop",
+        "reverse" => "list_reverse",
+        "keys" => "map_keys",
+        "values" => "map_values",
         "free" => "value_free",
         _ => return None,
     })
@@ -1614,6 +1721,7 @@ fn is_name(kind: TokenKind) -> bool {
             | TokenKind::Atomic
             | TokenKind::Extern
             | TokenKind::Spawn
+            | TokenKind::Import
             | TokenKind::True
             | TokenKind::False
             | TokenKind::Null

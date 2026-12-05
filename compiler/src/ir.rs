@@ -11,6 +11,8 @@ pub enum Ty {
     Bool,
     Void,
     Table,
+    List,
+    Map,
     Ptr(Box<Ty>),
     Struct(String),
     Enum(String),
@@ -33,6 +35,10 @@ impl Ty {
         matches!(self, Ty::Ptr(_))
     }
 
+    pub fn is_handle(&self) -> bool {
+        matches!(self, Ty::Table | Ty::List | Ty::Map)
+    }
+
     pub fn display(&self) -> String {
         match self {
             Ty::I8 => "byte".into(),
@@ -43,6 +49,8 @@ impl Ty {
             Ty::Bool => "bool".into(),
             Ty::Void => "void".into(),
             Ty::Table => "table".into(),
+            Ty::List => "list".into(),
+            Ty::Map => "map".into(),
             Ty::Struct(name) | Ty::Enum(name) => name.clone(),
             Ty::Ptr(inner) if **inner == Ty::I8 => "text".into(),
             Ty::Ptr(inner) => format!("*{}", inner.display()),

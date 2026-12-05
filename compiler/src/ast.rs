@@ -38,6 +38,10 @@ pub enum Item {
         variants: Vec<Variant>,
         span: Span,
     },
+    Import {
+        path: String,
+        span: Span,
+    },
 }
 
 #[derive(Clone, Debug)]

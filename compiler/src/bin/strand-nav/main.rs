@@ -523,7 +523,8 @@ fn build_project(name: &str, body: &str) -> Reply {
         path
     };
     let started = Instant::now();
-    let info = match strandc::inspect(&source) {
+    let import_base = input.parent().unwrap_or(&dir);
+    let info = match strandc::inspect_in(&source, Some(import_base)) {
         Ok(info) => info,
         Err(err) => {
             return json_ok(problem_json(err.line, err.col, &err.message, "", ""));
@@ -547,6 +548,7 @@ fn build_project(name: &str, body: &str) -> Reply {
         check_only: false,
         force_cpu: false,
         break_line: json_u64_field(body, "break") as u32,
+        import_dir: Some(import_base.to_path_buf()),
     };
     if let Err(message) = strandc::drive(&opts) {
         let message = message.replace(&compile_label, &saved_label);
@@ -1002,6 +1004,7 @@ fn run_source(dir: &Path, file: &str, source: &str) -> Reply {
         check_only: false,
         force_cpu: true,
         break_line: 0,
+        import_dir: Some(dir.to_path_buf()),
     };
     if let Err(message) = strandc::drive(&opts) {
         return json_ok(format!(

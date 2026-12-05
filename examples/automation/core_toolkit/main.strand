@@ -1,0 +1,83 @@
+// Strand Core Standard Library Toolkit
+// Exercises multi-file import, text concat & conversions, dynamic list & map
+// with JSON round-trip, deterministic random, native crypto, and structured logging.
+
+import 'helpers'
+
+fn main() -> i32 {
+    logger.level('info')
+    logger.json(true)
+    logger.file('toolkit_events.log')
+    logger.debug('debug entries stay filtered at info level')
+    logger.info('starting Strand core toolkit demo')
+
+    // 1. Text concatenation & type conversions
+    greeting = 'Strand' + ' ' + 'Core' + ' v' + to_text(2)
+    print(greeting)
+    qty = to_int('42')
+    rate = to_float('3.5')
+    print(format('parsed qty={} rate={} product={}', qty, rate, to_float(to_text(qty)) * rate))
+
+    // 2. Dynamic list operations & JSON round-trip
+    services = list.new()
+    services.push('ingest')
+    services.push('transform')
+    services.push('serve')
+    services[1] = 'validate'
+    services.push('publish')
+    print('services: ' + services.join(' -> '))
+    print(format('count={} first={} last={}', services.len(), services[0], services[-1]))
+
+    encoded_list = services.json()
+    restored_list = list.parse_json(encoded_list)
+    print(format('list roundtrip match={} json={}', restored_list.len() == services.len(), encoded_list))
+
+    // 3. Dynamic map operations & JSON round-trip
+    cfg = map.new()
+    cfg['env'] = 'production'
+    cfg['workers'] = 8
+    cfg['timeout'] = 2.5
+    cfg['tls'] = true
+    print(format('env={} workers={} has_tls={} fallback={}',
+        cfg['env'],
+        to_int(cfg['workers']),
+        cfg.has('tls'),
+        cfg.get_or('region', 'us-west-2')))
+
+    cfg_json = cfg.json()
+    parsed_cfg = map.parse_json(cfg_json)
+    print(format('map keys={} parsed_workers={}', parsed_cfg.keys().join(','), parsed_cfg.num('workers')))
+
+    // 4. Deterministic random sampling via imported helper
+    batch = build_sample_batch(2026, 6)
+    print('sorted batch: ' + batch.join(', '))
+    picked = random.choice(batch)
+    print('sample choice: ' + picked)
+
+    // 5. Native cryptography & HMAC-signed token via imported helpers
+    secret = 'strand-demo-signing-key'
+    token = make_signed_token('user-1042', 'analyst', secret)
+    valid = verify_signed_token(token, secret)
+    tampered = verify_signed_token(token + 'x', secret)
+    digest = crypto.sha256('strand-native-runtime')
+    key_hash = crypto.pbkdf2('correct-horse-battery', 'unique-salt-01', 1000)
+    encoded_q = crypto.url_encode('status=ok&note=hello world!')
+    decoded_q = crypto.url_decode(encoded_q)
+    req_id = crypto.uuid()
+
+    print(format('token valid={} tampered={}', valid, tampered))
+    print('sha256: ' + digest)
+    print(format('pbkdf2 len={} url_roundtrip={} uuid_len={}',
+        key_hash.len(),
+        decoded_q.eq('status=ok&note=hello world!'),
+        req_id.len()))
+
+    logger.info('completed Strand core toolkit demo')
+
+    list.free(services)
+    list.free(restored_list)
+    list.free(batch)
+    map.free(cfg)
+    map.free(parsed_cfg)
+    return 0
+}
