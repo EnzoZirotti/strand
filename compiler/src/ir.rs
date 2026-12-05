@@ -13,6 +13,9 @@ pub enum Ty {
     Table,
     List,
     Map,
+    Db,
+    WebApp,
+    WebCtx,
     Ptr(Box<Ty>),
     Struct(String),
     Enum(String),
@@ -36,7 +39,7 @@ impl Ty {
     }
 
     pub fn is_handle(&self) -> bool {
-        matches!(self, Ty::Table | Ty::List | Ty::Map)
+        matches!(self, Ty::Table | Ty::List | Ty::Map | Ty::Db | Ty::WebApp | Ty::WebCtx)
     }
 
     pub fn display(&self) -> String {
@@ -51,6 +54,9 @@ impl Ty {
             Ty::Table => "table".into(),
             Ty::List => "list".into(),
             Ty::Map => "map".into(),
+            Ty::Db => "db".into(),
+            Ty::WebApp => "app".into(),
+            Ty::WebCtx => "web".into(),
             Ty::Struct(name) | Ty::Enum(name) => name.clone(),
             Ty::Ptr(inner) if **inner == Ty::I8 => "text".into(),
             Ty::Ptr(inner) => format!("*{}", inner.display()),
@@ -278,4 +284,5 @@ pub enum ExprKind {
         name: String,
         args: Vec<Expr>,
     },
+    FnRef(String),
 }

@@ -1,0 +1,19 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <title>Hello {{ name }}</title>
+  <link rel="stylesheet" href="/static/style.css">
+</head>
+<body>
+  {% include 'header.html' %}
+  <main class="container">
+    <h1>{{ greeting }}</h1>
+    <p>Path parameter: <code>{{ name }}</code></p>
+    {% if visitor_cookie %}
+      <p>Cookie <code>last_visitor</code>: <strong>{{ visitor_cookie }}</strong></p>
+    {% endif %}
+    <p><a href="/">Back to Home</a></p>
+  </main>
+</body>
+</html>

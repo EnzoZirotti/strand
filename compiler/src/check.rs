@@ -287,6 +287,92 @@ const RESERVED: &[&str] = &[
     "log_info",
     "log_warn",
     "log_error",
+    "value_query",
+    "value_close",
+    "value_header",
+    "db_open",
+    "db_close",
+    "db_last_error",
+    "db_changes",
+    "db_last_id",
+    "db_exec",
+    "db_exec_params",
+    "db_query",
+    "db_query_params",
+    "db_query_one",
+    "db_query_one_params",
+    "db_scalar",
+    "db_scalar_params",
+    "db_begin",
+    "db_commit",
+    "db_rollback",
+    "db_tables",
+    "db_schema",
+    "db_load_table",
+    "db_load_csv",
+    "db_dump_sql",
+    "value_config",
+    "web_app",
+    "web_route",
+    "web_get",
+    "web_post",
+    "web_put",
+    "web_patch",
+    "web_delete",
+    "web_use",
+    "web_after",
+    "web_on_error",
+    "web_static",
+    "web_templates",
+    "web_secret",
+    "web_set_config",
+    "web_get_config",
+    "web_listen",
+    "web_listen_host",
+    "web_start",
+    "web_port",
+    "web_stop",
+    "web_dispatch",
+    "web_free",
+    "web_method",
+    "web_path",
+    "web_raw_query",
+    "web_body",
+    "web_remote",
+    "web_param",
+    "web_query",
+    "web_query_or",
+    "web_header",
+    "web_form",
+    "web_json_body",
+    "web_json_list",
+    "web_cookie",
+    "web_session_get",
+    "web_session_set",
+    "web_session_del",
+    "web_session_clear",
+    "web_local_set",
+    "web_local_get",
+    "web_ctx_config",
+    "web_status",
+    "web_get_status",
+    "web_set_header",
+    "web_set_cookie",
+    "web_set_cookie_opts",
+    "web_clear_cookie",
+    "web_send",
+    "web_resp_text",
+    "web_resp_html",
+    "web_resp_json",
+    "web_resp_json_map",
+    "web_resp_json_list",
+    "web_redirect",
+    "web_send_file",
+    "web_render",
+    "web_abort",
+    "web_html_escape",
+    "web_render_string",
+    "web_render_file",
     "open_bytes",
     "write_bytes",
     "append_text",
@@ -812,6 +898,9 @@ fn resolve_type(ty: &ast::AstTy) -> Result<Ty> {
             "csv" | "table" => Ok(Ty::Table),
             "list" => Ok(Ty::List),
             "map" => Ok(Ty::Map),
+            "db" => Ok(Ty::Db),
+            "app" => Ok(Ty::WebApp),
+            "web" => Ok(Ty::WebCtx),
             "text" => Ok(Ty::Ptr(Box::new(Ty::I8))),
             other => {
                 let known = STRUCTS.with(|slots| slots.borrow().iter().any(|(found, _)| found == other));
@@ -3835,6 +3924,53 @@ impl<'a> Checker<'a> {
         Ok(expr)
     }
 
+    fn arg_db(&mut self, arg: &ast::Expr, span: Span, name: &str) -> Result<ir::Expr> {
+        let expr = self.check_expr(arg, None)?;
+        if expr.ty != Ty::Db {
+            return Err(CompileError::new(span, format!("{name} expects a db connection")));
+        }
+        Ok(expr)
+    }
+
+    fn arg_web_app(&mut self, arg: &ast::Expr, span: Span, name: &str) -> Result<ir::Expr> {
+        let expr = self.check_expr(arg, None)?;
+        if expr.ty != Ty::WebApp {
+            return Err(CompileError::new(span, format!("{name} expects a web app")));
+        }
+        Ok(expr)
+    }
+
+    fn arg_web_ctx(&mut self, arg: &ast::Expr, span: Span, name: &str) -> Result<ir::Expr> {
+        let expr = self.check_expr(arg, None)?;
+        if expr.ty != Ty::WebCtx {
+            return Err(CompileError::new(span, format!("{name} expects a web request context")));
+        }
+        Ok(expr)
+    }
+
+    fn arg_web_handler(&mut self, arg: &ast::Expr, span: Span, name: &str) -> Result<ir::Expr> {
+        let ast::ExprKind::Var(fname) = &arg.kind else {
+            return Err(CompileError::new(span, format!("{name} expects a handler function name")));
+        };
+        let Some(sig) = self.sigs.get(fname) else {
+            return Err(CompileError::new(arg.span, format!("unknown handler function '{fname}'")));
+        };
+        if sig.gpu {
+            return Err(CompileError::new(arg.span, format!("handler '{fname}' cannot be a gpu function")));
+        }
+        if sig.params.len() != 1 || sig.params[0].1 != Ty::WebCtx || sig.ret != Ty::Void {
+            return Err(CompileError::new(
+                arg.span,
+                format!("web handler '{fname}' must have signature fn {fname}(c: web)"),
+            ));
+        }
+        Ok(ir::Expr {
+            kind: ir::ExprKind::FnRef(fname.clone()),
+            ty: Ty::Ptr(Box::new(Ty::Void)),
+            span: arg.span,
+        })
+    }
+
     fn arg_bool(&mut self, arg: &ast::Expr, span: Span, name: &str) -> Result<ir::Expr> {
         let expr = self.check_expr(arg, Some(&Ty::Bool))?;
         if expr.ty != Ty::Bool {
@@ -3890,10 +4026,56 @@ impl<'a> Checker<'a> {
                     Ty::Table => "csv_free",
                     Ty::List => "list_free",
                     Ty::Map => "map_free",
+                    Ty::Db => "db_close",
+                    Ty::WebApp => "web_free",
                     Ty::Ptr(_) => "data_free",
-                    _ => return Err(CompileError::new(span, "free expects a table, list, map, or text")),
+                    _ => return Err(CompileError::new(span, "free expects a table, list, map, db, app, or text")),
                 };
                 return Ok(Some(Self::builtin_call(target, vec![first], Ty::Void, span)));
+            }
+            "value_close" => {
+                self.one_name(args, 1, span, "close")?;
+                let first = self.check_expr(&args[0], None)?;
+                return match first.ty {
+                    Ty::Db => Ok(Some(Self::builtin_call("db_close", vec![first], Ty::Void, span))),
+                    _ => self.check_builtin("close", args, span).map(Some),
+                };
+            }
+            "value_query" => {
+                self.one_name(args, 2, span, "query")?;
+                let first = self.check_expr(&args[0], None)?;
+                return match first.ty {
+                    Ty::Db => {
+                        let sql = self.arg_str(&args[1])?;
+                        Ok(Some(Self::builtin_call("db_query", vec![first, sql], Ty::Table, span)))
+                    }
+                    Ty::WebCtx => {
+                        let key = self.arg_str(&args[1])?;
+                        Ok(Some(Self::builtin_call("web_query", vec![first, key], text, span)))
+                    }
+                    _ => self.check_builtin("csv_query", args, span).map(Some),
+                };
+            }
+            "value_config" => {
+                self.one_name(args, 2, span, "config")?;
+                let first = self.check_expr(&args[0], None)?;
+                let key = self.arg_str(&args[1])?;
+                return match first.ty {
+                    Ty::WebApp => Ok(Some(Self::builtin_call("web_get_config", vec![first, key], text, span))),
+                    Ty::WebCtx => Ok(Some(Self::builtin_call("web_ctx_config", vec![first, key], text, span))),
+                    _ => Err(CompileError::new(span, "config expects a web app or web request context")),
+                };
+            }
+            "value_header" => {
+                self.one_name(args, 2, span, "header")?;
+                let first = self.check_expr(&args[0], None)?;
+                return match first.ty {
+                    Ty::WebCtx => {
+                        let key = self.arg_str(&args[1])?;
+                        Ok(Some(Self::builtin_call("web_header", vec![first, key], text, span)))
+                    }
+                    _ => self.check_builtin("csv_header", args, span).map(Some),
+                };
             }
             "value_len" => {
                 self.one_name(args, 1, span, "len")?;
@@ -3921,6 +4103,18 @@ impl<'a> Checker<'a> {
                 return self.check_builtin("text_find", args, span).map(Some);
             }
             "value_json" => {
+                if args.len() == 2 {
+                    let first = self.check_expr(&args[0], None)?;
+                    if first.ty == Ty::WebCtx {
+                        let body = self.check_expr(&args[1], None)?;
+                        return match body.ty {
+                            Ty::Map => Ok(Some(Self::builtin_call("web_resp_json_map", vec![first, body], Ty::Void, span))),
+                            Ty::List => Ok(Some(Self::builtin_call("web_resp_json_list", vec![first, body], Ty::Void, span))),
+                            _ if body.ty == text => Ok(Some(Self::builtin_call("web_resp_json", vec![first, body], Ty::Void, span))),
+                            _ => Err(CompileError::new(span, "c.json expects text, a map, or a list")),
+                        };
+                    }
+                }
                 self.one_name(args, 1, span, "json")?;
                 let first = self.check_expr(&args[0], None)?;
                 return match first.ty {
@@ -3934,6 +4128,8 @@ impl<'a> Checker<'a> {
                     match self.check_expr(a0, None)?.ty {
                         Ty::List => return self.check_core_builtin("list_set", args, span),
                         Ty::Map => return self.check_core_builtin("map_set", args, span),
+                        Ty::WebApp => return self.check_core_builtin("web_set_config", args, span),
+                        Ty::WebCtx => return self.check_core_builtin("web_local_set", args, span),
                         _ => {}
                     }
                 }
@@ -3997,10 +4193,12 @@ impl<'a> Checker<'a> {
                     match self.check_expr(a0, None)?.ty {
                         Ty::List => return self.check_core_builtin("list_get", args, span),
                         Ty::Map => return self.check_core_builtin("map_get", args, span),
+                        Ty::WebApp => return self.check_core_builtin("web_get", args, span),
+                        Ty::WebCtx => return self.check_core_builtin("web_local_get", args, span),
                         _ => {}
                     }
                 }
-                return Err(CompileError::new(span, "get expects a list or map"));
+                return Err(CompileError::new(span, "get expects a list, map, app, or web context"));
             }
             "value_has" => {
                 if let Some(a0) = args.first() {
@@ -4306,6 +4504,286 @@ impl<'a> Checker<'a> {
             "log_json" => {
                 self.one_name(args, 1, span, name)?;
                 return Ok(Some(Self::builtin_call("log_json", vec![self.arg_bool(&args[0], span, name)?], Ty::Void, span)));
+            }
+            "db_open" => {
+                self.one_name(args, 1, span, "db.open")?;
+                return Ok(Some(Self::builtin_call("db_open", vec![self.arg_str(&args[0])?], Ty::Db, span)));
+            }
+            "db_close" => {
+                self.one_name(args, 1, span, "db.close")?;
+                let c = self.arg_db(&args[0], span, "db.close")?;
+                return Ok(Some(Self::builtin_call("db_close", vec![c], Ty::Void, span)));
+            }
+            "db_last_error" | "db_dump_sql" => {
+                self.one_name(args, 1, span, name)?;
+                let c = self.arg_db(&args[0], span, name)?;
+                return Ok(Some(Self::builtin_call(name, vec![c], text, span)));
+            }
+            "db_changes" | "db_last_id" => {
+                self.one_name(args, 1, span, name)?;
+                let c = self.arg_db(&args[0], span, name)?;
+                return Ok(Some(Self::builtin_call(name, vec![c], Ty::I64, span)));
+            }
+            "db_begin" | "db_commit" | "db_rollback" => {
+                self.one_name(args, 1, span, name)?;
+                let c = self.arg_db(&args[0], span, name)?;
+                return Ok(Some(Self::builtin_call(name, vec![c], Ty::Bool, span)));
+            }
+            "db_tables" => {
+                self.one_name(args, 1, span, "db.tables")?;
+                let c = self.arg_db(&args[0], span, "db.tables")?;
+                return Ok(Some(Self::builtin_call("db_tables", vec![c], Ty::Table, span)));
+            }
+            "db_schema" => {
+                self.one_name(args, 2, span, "db.schema")?;
+                let c = self.arg_db(&args[0], span, "db.schema")?;
+                let tname = self.arg_str(&args[1])?;
+                return Ok(Some(Self::builtin_call("db_schema", vec![c, tname], Ty::Table, span)));
+            }
+            "db_exec" => {
+                self.one_name(args, 2, span, "db.exec")?;
+                let c = self.arg_db(&args[0], span, "db.exec")?;
+                let sql = self.arg_str(&args[1])?;
+                return Ok(Some(Self::builtin_call("db_exec", vec![c, sql], Ty::I64, span)));
+            }
+            "db_exec_params" => {
+                self.one_name(args, 3, span, "db.exec_params")?;
+                let c = self.arg_db(&args[0], span, "db.exec_params")?;
+                let sql = self.arg_str(&args[1])?;
+                let ps = self.arg_list(&args[2], span, "db.exec_params")?;
+                return Ok(Some(Self::builtin_call("db_exec_params", vec![c, sql, ps], Ty::I64, span)));
+            }
+            "db_query" => {
+                self.one_name(args, 2, span, "db.query")?;
+                let c = self.arg_db(&args[0], span, "db.query")?;
+                let sql = self.arg_str(&args[1])?;
+                return Ok(Some(Self::builtin_call("db_query", vec![c, sql], Ty::Table, span)));
+            }
+            "db_query_params" => {
+                self.one_name(args, 3, span, "db.query_params")?;
+                let c = self.arg_db(&args[0], span, "db.query_params")?;
+                let sql = self.arg_str(&args[1])?;
+                let ps = self.arg_list(&args[2], span, "db.query_params")?;
+                return Ok(Some(Self::builtin_call("db_query_params", vec![c, sql, ps], Ty::Table, span)));
+            }
+            "db_query_one" => {
+                self.one_name(args, 2, span, "db.query_one")?;
+                let c = self.arg_db(&args[0], span, "db.query_one")?;
+                let sql = self.arg_str(&args[1])?;
+                return Ok(Some(Self::builtin_call("db_query_one", vec![c, sql], Ty::Map, span)));
+            }
+            "db_query_one_params" => {
+                self.one_name(args, 3, span, "db.query_one_params")?;
+                let c = self.arg_db(&args[0], span, "db.query_one_params")?;
+                let sql = self.arg_str(&args[1])?;
+                let ps = self.arg_list(&args[2], span, "db.query_one_params")?;
+                return Ok(Some(Self::builtin_call("db_query_one_params", vec![c, sql, ps], Ty::Map, span)));
+            }
+            "db_scalar" => {
+                self.one_name(args, 2, span, "db.scalar")?;
+                let c = self.arg_db(&args[0], span, "db.scalar")?;
+                let sql = self.arg_str(&args[1])?;
+                return Ok(Some(Self::builtin_call("db_scalar", vec![c, sql], text, span)));
+            }
+            "db_scalar_params" => {
+                self.one_name(args, 3, span, "db.scalar_params")?;
+                let c = self.arg_db(&args[0], span, "db.scalar_params")?;
+                let sql = self.arg_str(&args[1])?;
+                let ps = self.arg_list(&args[2], span, "db.scalar_params")?;
+                return Ok(Some(Self::builtin_call("db_scalar_params", vec![c, sql, ps], text, span)));
+            }
+            "db_load_table" => {
+                self.one_name(args, 3, span, "db.load_table")?;
+                let c = self.arg_db(&args[0], span, "db.load_table")?;
+                let tname = self.arg_str(&args[1])?;
+                let tbl = self.arg_table(&args[2], span, "db.load_table")?;
+                return Ok(Some(Self::builtin_call("db_load_table", vec![c, tname, tbl], Ty::I64, span)));
+            }
+            "db_load_csv" => {
+                self.one_name(args, 3, span, "db.load_csv")?;
+                let c = self.arg_db(&args[0], span, "db.load_csv")?;
+                let tname = self.arg_str(&args[1])?;
+                let path = self.arg_str(&args[2])?;
+                return Ok(Some(Self::builtin_call("db_load_csv", vec![c, tname, path], Ty::I64, span)));
+            }
+            "web_app" => {
+                self.one_name(args, 0, span, "web.app")?;
+                return Ok(Some(Self::builtin_call("web_app", Vec::new(), Ty::WebApp, span)));
+            }
+            "web_html_escape" => {
+                self.one_name(args, 1, span, "web.html_escape")?;
+                return Ok(Some(Self::builtin_call("web_html_escape", vec![self.arg_str(&args[0])?], text, span)));
+            }
+            "web_render_string" | "web_render_file" => {
+                self.one_name(args, 2, span, name)?;
+                let a = self.arg_str(&args[0])?;
+                let m = self.arg_map(&args[1], span, name)?;
+                return Ok(Some(Self::builtin_call(name, vec![a, m], text, span)));
+            }
+            "web_get" | "web_post" | "web_put" | "web_patch" | "web_delete" => {
+                self.one_name(args, 3, span, name)?;
+                let app = self.arg_web_app(&args[0], span, name)?;
+                let pat = self.arg_str(&args[1])?;
+                let handler = self.arg_web_handler(&args[2], span, name)?;
+                let method = match name {
+                    "web_get" => "GET",
+                    "web_post" => "POST",
+                    "web_put" => "PUT",
+                    "web_patch" => "PATCH",
+                    _ => "DELETE",
+                };
+                let mexpr = ir::Expr { kind: ir::ExprKind::Str(method.to_string()), ty: text, span };
+                return Ok(Some(Self::builtin_call("web_route", vec![app, mexpr, pat, handler], Ty::Void, span)));
+            }
+            "web_route" => {
+                self.one_name(args, 4, span, "route")?;
+                let app = self.arg_web_app(&args[0], span, "route")?;
+                let method = self.arg_str(&args[1])?;
+                let pat = self.arg_str(&args[2])?;
+                let handler = self.arg_web_handler(&args[3], span, "route")?;
+                return Ok(Some(Self::builtin_call("web_route", vec![app, method, pat, handler], Ty::Void, span)));
+            }
+            "web_use" | "web_after" => {
+                self.one_name(args, 2, span, name)?;
+                let app = self.arg_web_app(&args[0], span, name)?;
+                let handler = self.arg_web_handler(&args[1], span, name)?;
+                return Ok(Some(Self::builtin_call(name, vec![app, handler], Ty::Void, span)));
+            }
+            "web_on_error" => {
+                self.one_name(args, 3, span, "on_error")?;
+                let app = self.arg_web_app(&args[0], span, "on_error")?;
+                let code = self.arg_i64(&args[1])?;
+                let handler = self.arg_web_handler(&args[2], span, "on_error")?;
+                return Ok(Some(Self::builtin_call("web_on_error", vec![app, code, handler], Ty::Void, span)));
+            }
+            "web_static" => {
+                self.one_name(args, 3, span, "static_dir")?;
+                let app = self.arg_web_app(&args[0], span, "static_dir")?;
+                return Ok(Some(Self::builtin_call("web_static", vec![app, self.arg_str(&args[1])?, self.arg_str(&args[2])?], Ty::Void, span)));
+            }
+            "web_templates" | "web_secret" => {
+                self.one_name(args, 2, span, name)?;
+                let app = self.arg_web_app(&args[0], span, name)?;
+                return Ok(Some(Self::builtin_call(name, vec![app, self.arg_str(&args[1])?], Ty::Void, span)));
+            }
+            "web_set_config" => {
+                self.one_name(args, 3, span, "set")?;
+                let app = self.arg_web_app(&args[0], span, "set")?;
+                return Ok(Some(Self::builtin_call("web_set_config", vec![app, self.arg_str(&args[1])?, self.arg_str(&args[2])?], Ty::Void, span)));
+            }
+            "web_get_config" => {
+                self.one_name(args, 2, span, "config")?;
+                let app = self.arg_web_app(&args[0], span, "config")?;
+                return Ok(Some(Self::builtin_call("web_get_config", vec![app, self.arg_str(&args[1])?], text, span)));
+            }
+            "web_listen" | "web_start" => {
+                self.one_name(args, 2, span, name)?;
+                let app = self.arg_web_app(&args[0], span, name)?;
+                return Ok(Some(Self::builtin_call(name, vec![app, self.arg_i64(&args[1])?], Ty::I64, span)));
+            }
+            "web_listen_host" => {
+                self.one_name(args, 3, span, "listen_host")?;
+                let app = self.arg_web_app(&args[0], span, "listen_host")?;
+                return Ok(Some(Self::builtin_call("web_listen_host", vec![app, self.arg_str(&args[1])?, self.arg_i64(&args[2])?], Ty::I64, span)));
+            }
+            "web_port" => {
+                self.one_name(args, 1, span, "port")?;
+                let app = self.arg_web_app(&args[0], span, "port")?;
+                return Ok(Some(Self::builtin_call("web_port", vec![app], Ty::I64, span)));
+            }
+            "web_stop" | "web_free" => {
+                self.one_name(args, 1, span, name)?;
+                let app = self.arg_web_app(&args[0], span, name)?;
+                return Ok(Some(Self::builtin_call(name, vec![app], Ty::Void, span)));
+            }
+            "web_dispatch" => {
+                self.one_name(args, 5, span, "dispatch")?;
+                let app = self.arg_web_app(&args[0], span, "dispatch")?;
+                return Ok(Some(Self::builtin_call(
+                    "web_dispatch",
+                    vec![app, self.arg_str(&args[1])?, self.arg_str(&args[2])?, self.arg_str(&args[3])?, self.arg_str(&args[4])?],
+                    Ty::Map,
+                    span,
+                )));
+            }
+            "web_method" | "web_path" | "web_raw_query" | "web_body" | "web_remote" => {
+                self.one_name(args, 1, span, name)?;
+                let c = self.arg_web_ctx(&args[0], span, name)?;
+                return Ok(Some(Self::builtin_call(name, vec![c], text, span)));
+            }
+            "web_param" | "web_query" | "web_header" | "web_form" | "web_cookie"
+            | "web_session_get" | "web_local_get" | "web_ctx_config" => {
+                self.one_name(args, 2, span, name)?;
+                let c = self.arg_web_ctx(&args[0], span, name)?;
+                return Ok(Some(Self::builtin_call(name, vec![c, self.arg_str(&args[1])?], text, span)));
+            }
+            "web_query_or" => {
+                self.one_name(args, 3, span, "query_or")?;
+                let c = self.arg_web_ctx(&args[0], span, "query_or")?;
+                return Ok(Some(Self::builtin_call("web_query_or", vec![c, self.arg_str(&args[1])?, self.arg_str(&args[2])?], text, span)));
+            }
+            "web_json_body" => {
+                self.one_name(args, 1, span, "json_body")?;
+                let c = self.arg_web_ctx(&args[0], span, "json_body")?;
+                return Ok(Some(Self::builtin_call("web_json_body", vec![c], Ty::Map, span)));
+            }
+            "web_json_list" => {
+                self.one_name(args, 1, span, "json_list")?;
+                let c = self.arg_web_ctx(&args[0], span, "json_list")?;
+                return Ok(Some(Self::builtin_call("web_json_list", vec![c], Ty::List, span)));
+            }
+            "web_session_set" | "web_local_set" | "web_set_header" | "web_set_cookie" => {
+                self.one_name(args, 3, span, name)?;
+                let c = self.arg_web_ctx(&args[0], span, name)?;
+                return Ok(Some(Self::builtin_call(name, vec![c, self.arg_str(&args[1])?, self.arg_str(&args[2])?], Ty::Void, span)));
+            }
+            "web_set_cookie_opts" => {
+                self.one_name(args, 6, span, "set_cookie_opts")?;
+                let c = self.arg_web_ctx(&args[0], span, "set_cookie_opts")?;
+                return Ok(Some(Self::builtin_call(
+                    "web_set_cookie_opts",
+                    vec![c, self.arg_str(&args[1])?, self.arg_str(&args[2])?, self.arg_i64(&args[3])?, self.arg_bool(&args[4], span, "set_cookie_opts")?, self.arg_str(&args[5])?],
+                    Ty::Void,
+                    span,
+                )));
+            }
+            "web_session_del" | "web_clear_cookie" | "web_resp_text" | "web_resp_html"
+            | "web_redirect" | "web_send_file" => {
+                self.one_name(args, 2, span, name)?;
+                let c = self.arg_web_ctx(&args[0], span, name)?;
+                return Ok(Some(Self::builtin_call(name, vec![c, self.arg_str(&args[1])?], Ty::Void, span)));
+            }
+            "web_session_clear" => {
+                self.one_name(args, 1, span, "session_clear")?;
+                let c = self.arg_web_ctx(&args[0], span, "session_clear")?;
+                return Ok(Some(Self::builtin_call("web_session_clear", vec![c], Ty::Void, span)));
+            }
+            "web_status" => {
+                self.one_name(args, 2, span, "status")?;
+                let c = self.arg_web_ctx(&args[0], span, "status")?;
+                return Ok(Some(Self::builtin_call("web_status", vec![c, self.arg_i64(&args[1])?], Ty::Void, span)));
+            }
+            "web_get_status" => {
+                self.one_name(args, 1, span, "get_status")?;
+                let c = self.arg_web_ctx(&args[0], span, "get_status")?;
+                return Ok(Some(Self::builtin_call("web_get_status", vec![c], Ty::I64, span)));
+            }
+            "web_send" => {
+                self.one_name(args, 4, span, "send")?;
+                let c = self.arg_web_ctx(&args[0], span, "send")?;
+                return Ok(Some(Self::builtin_call("web_send", vec![c, self.arg_i64(&args[1])?, self.arg_str(&args[2])?, self.arg_str(&args[3])?], Ty::Void, span)));
+            }
+            "web_render" => {
+                self.one_name(args, 3, span, "render")?;
+                let c = self.arg_web_ctx(&args[0], span, "render")?;
+                let tmpl = self.arg_str(&args[1])?;
+                let data = self.arg_map(&args[2], span, "render")?;
+                return Ok(Some(Self::builtin_call("web_render", vec![c, tmpl, data], Ty::Void, span)));
+            }
+            "web_abort" => {
+                self.one_name(args, 3, span, "abort")?;
+                let c = self.arg_web_ctx(&args[0], span, "abort")?;
+                return Ok(Some(Self::builtin_call("web_abort", vec![c, self.arg_i64(&args[1])?, self.arg_str(&args[2])?], Ty::Void, span)));
             }
             _ => Ok(None),
         }
@@ -4801,7 +5279,7 @@ fn open_is_table(kind: &str) -> bool {
 fn is_module(name: &str) -> bool {
     matches!(
         name,
-        "file" | "thread" | "data" | "csv" | "table" | "math" | "list" | "map" | "random" | "crypto" | "logger"
+        "file" | "thread" | "data" | "csv" | "table" | "math" | "list" | "map" | "random" | "crypto" | "logger" | "db" | "web"
     )
 }
 
@@ -5449,7 +5927,8 @@ impl<'a> ParWalk<'a> {
             | ir::ExprKind::Float(_)
             | ir::ExprKind::Bool(_)
             | ir::ExprKind::Str(_)
-            | ir::ExprKind::Null => Ok(()),
+            | ir::ExprKind::Null
+            | ir::ExprKind::FnRef(_) => Ok(()),
             ir::ExprKind::Field { base, .. } => self.expr(base, mode),
             ir::ExprKind::Make { args, .. } => {
                 for arg in args {
@@ -5703,6 +6182,7 @@ fn device_expr(expr: &ir::Expr, index: &str, ptrs: &mut HashMap<String, Affine>)
         }
         ir::ExprKind::Call { .. }
         | ir::ExprKind::Spawn { .. }
+        | ir::ExprKind::FnRef(_)
         | ir::ExprKind::Addr(_)
         | ir::ExprKind::TypeName { .. }
         | ir::ExprKind::VariantName { .. }

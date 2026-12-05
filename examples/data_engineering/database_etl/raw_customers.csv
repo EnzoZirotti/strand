@@ -1,0 +1,11 @@
+customer_id,name,email,region,tier
+1,Ada Lovelace,ada@analytical.io,Europe,Enterprise
+2,Grace Hopper,grace@navy.mil,North America,Enterprise
+3,Alan Turing,alan@bletchley.uk,Europe,Pro
+4,Katherine Johnson,katherine@nasa.gov,North America,Enterprise
+5,Kenji Sato,kenji@kanto.jp,APAC,Pro
+6,Priya Nair,priya@bengaluru.in,APAC,Enterprise
+7,Elena Morales,elena@andes.cl,LATAM,Starter
+8,Marcus Vance,marcus@nordic.se,Europe,Starter
+9,Mei Lin,mei@pacific.sg,APAC,Pro
+10,Carlos Rivera,carlos@sol.mx,LATAM,Starter

@@ -6863,177 +6863,40 @@ static void *query_error(const char *msg) {
     }
 }
 
-static const char *QUERY_PY =
-    "import csv, io, json, os, sqlite3, subprocess, sys, tempfile\n"
-    "from shutil import which\n"
-    "from urllib.request import Request, urlopen\n"
-    "from urllib.error import URLError, HTTPError\n"
-    "kind = sys.argv[1].lower()\n"
-    "target = sys.argv[2] if len(sys.argv) > 2 else \"\"\n"
-    "sql = sys.stdin.read()\n"
-    "flags = 0x08000000 if os.name == \"nt\" else 0\n"
-    "def emit_rows(headers, rows):\n"
-    "    w = csv.writer(sys.stdout, lineterminator=\"\\n\")\n"
-    "    if headers:\n"
-    "        w.writerow(headers)\n"
-    "    for row in rows:\n"
-    "        w.writerow([\"\" if v is None else v for v in row])\n"
-    "def emit_error(msg):\n"
-    "    text = (msg or \"query failed\").strip() or \"query failed\"\n"
-    "    emit_rows([\"error\"], [[text]])\n"
-    "def parts(n):\n"
-    "    got = target.split(\";\")\n"
-    "    while len(got) < n:\n"
-    "        got.append(\"\")\n"
-    "    return got\n"
-    "def run(args, data=None):\n"
-    "    try:\n"
-    "        result = subprocess.run(args, input=data, capture_output=True, text=True, creationflags=flags)\n"
-    "    except FileNotFoundError:\n"
-    "        emit_error(args[0] + \" was not found\")\n"
-    "        return None\n"
-    "    if result.returncode != 0 and not (result.stdout or \"\").strip():\n"
-    "        emit_error(result.stderr or \"query failed\")\n"
-    "        return None\n"
-    "    return result.stdout or \"\"\n"
-    "def emit_text(text):\n"
-    "    sys.stdout.write(text)\n"
-    "    if text and not text.endswith(\"\\n\"):\n"
-    "        sys.stdout.write(\"\\n\")\n"
-    "def emit_tsv(text):\n"
-    "    rows = []\n"
-    "    for line in text.splitlines():\n"
-    "        row = line.split(\"\\t\")\n"
-    "        if row and all(cell and set(cell) <= set(\"-\") for cell in row):\n"
-    "            continue\n"
-    "        rows.append(row)\n"
-    "    buf = io.StringIO()\n"
-    "    csv.writer(buf, lineterminator=\"\\n\").writerows(rows)\n"
-    "    sys.stdout.write(buf.getvalue())\n"
-    "def run_file(args):\n"
-    "    fd, path = tempfile.mkstemp(suffix=\".sql\")\n"
-    "    os.write(fd, sql.encode())\n"
-    "    os.close(fd)\n"
-    "    try:\n"
-    "        return run(list(args) + [path], None)\n"
-    "    finally:\n"
-    "        os.remove(path)\n"
-    "try:\n"
-    "    if kind in (\"sqlite\", \"sqlite3\"):\n"
-    "        con = sqlite3.connect(target)\n"
-    "        cur = con.cursor()\n"
-    "        cur.execute(sql)\n"
-    "        if cur.description:\n"
-    "            headers = [d[0] for d in cur.description]\n"
-    "            rows = cur.fetchall()\n"
-    "            con.commit()\n"
-    "            emit_rows(headers, rows)\n"
-    "        else:\n"
-    "            con.commit()\n"
-    "            emit_rows([\"ok\"], [[\"1\"]])\n"
-    "    elif kind == \"duckdb\":\n"
-    "        text = None if not which(\"duckdb\") else run([\"duckdb\", \"-csv\", \"-bail\", target], sql)\n"
-    "        emit_error(\"duckdb was not found\") if text is None and not which(\"duckdb\") else emit_text(text or \"\")\n"
-    "    elif kind in (\"postgres\", \"postgresql\", \"pg\", \"redshift\"):\n"
-    "        if not which(\"psql\"):\n"
-    "            emit_error(\"psql was not found\")\n"
-    "        else:\n"
-    "            text = run_file([\"psql\", target, \"--csv\", \"-v\", \"ON_ERROR_STOP=1\", \"-q\", \"-f\"])\n"
-    "            if text is not None:\n"
-    "                emit_text(text)\n"
-    "    elif kind in (\"mysql\", \"mariadb\"):\n"
-    "        if not which(\"mysql\"):\n"
-    "            emit_error(\"mysql was not found\")\n"
-    "        else:\n"
-    "            host, user, password, database = parts(4)\n"
-    "            text = run([\"mysql\", \"--host=\" + host, \"--user=\" + user, \"--password=\" + password, \"--database=\" + database, \"--batch\", \"--raw\"], sql)\n"
-    "            if text is not None:\n"
-    "                emit_tsv(text)\n"
-    "    elif kind in (\"sqlserver\", \"mssql\", \"mssqlserver\"):\n"
-    "        if not which(\"sqlcmd\"):\n"
-    "            emit_error(\"sqlcmd was not found\")\n"
-    "        else:\n"
-    "            server, database, user, password = parts(4)\n"
-    "            args = [\"sqlcmd\", \"-S\", server, \"-d\", database, \"-s\", \"\\t\", \"-W\", \"-w\", \"65535\"]\n"
-    "            args.extend([\"-U\", user, \"-P\", password] if user else [\"-E\"])\n"
-    "            text = run_file(args + [\"-i\"])\n"
-    "            if text is not None:\n"
-    "                emit_tsv(text)\n"
-    "    elif kind == \"snowflake\":\n"
-    "        if not which(\"snowsql\"):\n"
-    "            emit_error(\"snowsql was not found\")\n"
-    "        else:\n"
-    "            account, user, password, database, warehouse, schema = parts(6)\n"
-    "            args = [\"snowsql\", \"-a\", account, \"-u\", user, \"-d\", database, \"-w\", warehouse, \"-o\", \"output_format=csv\", \"-o\", \"header=true\", \"-o\", \"timing=false\", \"-o\", \"friendly=false\", \"-o\", \"exit_on_error=true\"]\n"
-    "            if password:\n"
-    "                args.extend([\"-p\", password])\n"
-    "            if schema:\n"
-    "                args.extend([\"-s\", schema])\n"
-    "            args.append(\"-f\")\n"
-    "            text = run_file(args)\n"
-    "            if text is not None:\n"
-    "                emit_text(text)\n"
-    "    elif kind in (\"bigquery\", \"bq\"):\n"
-    "        if not which(\"bq\"):\n"
-    "            emit_error(\"bq was not found\")\n"
-    "        else:\n"
-    "            args = [\"bq\"]\n"
-    "            if target:\n"
-    "                args.append(\"--project_id=\" + target)\n"
-    "            args.extend([\"query\", \"--format=csv\", \"--use_legacy_sql=false\", \"--quiet\", sql])\n"
-    "            text = run(args, None)\n"
-    "            if text is not None:\n"
-    "                emit_text(text)\n"
-    "    elif kind == \"databricks\":\n"
-    "        host, token, warehouse = parts(3)\n"
-    "        if not host or not token or not warehouse:\n"
-    "            emit_error(\"databricks target is host;token;warehouse_id\")\n"
-    "        else:\n"
-    "            if not host.startswith(\"http\"):\n"
-    "                host = \"https://\" + host\n"
-    "            url = host.rstrip(\"/\") + \"/api/2.0/sql/statements\"\n"
-    "            payload = json.dumps({\"warehouse_id\": warehouse, \"statement\": sql, \"wait_timeout\": \"50s\", \"disposition\": \"INLINE\", \"format\": \"JSON_ARRAY\"}).encode()\n"
-    "            req = Request(url, data=payload, method=\"POST\")\n"
-    "            req.add_header(\"Authorization\", \"Bearer \" + token)\n"
-    "            req.add_header(\"Content-Type\", \"application/json\")\n"
-    "            with urlopen(req, timeout=60) as resp:\n"
-    "                data = json.loads(resp.read().decode())\n"
-    "            state = data.get(\"status\", {}).get(\"state\", \"\")\n"
-    "            if state not in (\"SUCCEEDED\", \"\"):\n"
-    "                emit_error(data.get(\"status\", {}).get(\"error\", {}).get(\"message\", state or \"query failed\"))\n"
-    "            else:\n"
-    "                cols = [c.get(\"name\", \"\") for c in data.get(\"manifest\", {}).get(\"schema\", {}).get(\"columns\", [])]\n"
-    "                emit_rows(cols, data.get(\"result\", {}).get(\"data_array\", []))\n"
-    "    elif kind == \"clickhouse\":\n"
-    "        url = target if target.startswith(\"http\") else \"http://\" + target + \":8123/\"\n"
-    "        query = sql if \"FORMAT\" in sql.upper() else sql.rstrip().rstrip(\";\") + \"\\nFORMAT CSVWithNames\"\n"
-    "        req = Request(url, data=query.encode(), method=\"POST\")\n"
-    "        with urlopen(req, timeout=60) as resp:\n"
-    "            emit_text(resp.read().decode())\n"
-    "    elif kind == \"oracle\":\n"
-    "        if not which(\"sqlplus\"):\n"
-    "            emit_error(\"sqlplus was not found\")\n"
-    "        else:\n"
-    "            sql = \"SET MARKUP CSV ON\\nSET FEEDBACK OFF\\nSET PAGESIZE 0\\n\" + sql + \"\\n\"\n"
-    "            text = run_file([\"sqlplus\", \"-S\", target, \"@\"])\n"
-    "            if text is not None:\n"
-    "                emit_text(text)\n"
-    "    else:\n"
-    "        emit_error(\"this database has no driver\")\n"
-    "except HTTPError as exc:\n"
-    "    emit_error(exc.read().decode(errors=\"replace\"))\n"
-    "except URLError as exc:\n"
-    "    emit_error(str(exc.reason))\n"
-    "except Exception as exc:\n"
-    "    emit_error(str(exc))\n";
+static void split_semi(const char *src, char parts[][256], int max_parts) {
+    int i;
+    const char *p = src ? src : "";
+    for (i = 0; i < max_parts; i++) {
+        const char *sep = strchr(p, ';');
+        size_t n = sep ? (size_t)(sep - p) : strlen(p);
+        if (n >= 256) n = 255;
+        memcpy(parts[i], p, n);
+        parts[i][n] = 0;
+        p = sep ? sep + 1 : p + strlen(p);
+    }
+}
+
+static void *parse_cli_table(char *out, char sep) {
+    void *table;
+    if (!out || !out[0]) {
+        strand_data_free(out);
+        return query_error("the query returned nothing");
+    }
+    table = strand_table_parse(out, (int64_t)strlen(out), sep);
+    strand_data_free(out);
+    if (!table) {
+        return query_error("the result was not a table");
+    }
+    return table;
+}
 
 void *strand_query(const char *kind, const char *target, const char *sql) {
-    char python[1024];
-    char script[1024];
+    char tool[1024];
+    char sqlfile[1024];
     char canon[64];
+    char parts[6][256];
     Buf b = {0};
     char *out;
-    void *table;
     if (!kind || !kind[0] || !target) {
         return query_error("a query needs a database and a statement");
     }
@@ -7041,31 +6904,144 @@ void *strand_query(const char *kind, const char *target, const char *sql) {
         sql = "";
     }
     kind_canon(kind, canon, sizeof(canon));
-    if (!find_tool("python", python, sizeof(python))) {
-        return query_error("python was not found");
+
+    /* Native pure-C SQL engine (zero Python, zero external tools) */
+    if (!strcmp(canon, "sqlite") || !strcmp(canon, "sqlite3") ||
+        !strcmp(canon, "strand") || !strcmp(canon, "native") || !strcmp(canon, "db")) {
+        return strand_db_run_oneshot(target, sql);
     }
-    if (!make_temp(".py", script, sizeof(script)) || !write_temp(script, QUERY_PY)) {
-        remove_path(script);
-        return query_error("could not create a temporary script");
+    /* Native pure-C HTTP drivers (WinHTTP / sockets, zero Python) */
+    if (!strcmp(canon, "clickhouse")) {
+        return strand_db_clickhouse(target, sql);
     }
-    if (!append_arg(&b, python) || !append_arg(&b, script) || !append_arg(&b, canon) || !append_arg(&b, target)) {
+    if (!strcmp(canon, "databricks")) {
+        return strand_db_databricks(target, sql);
+    }
+
+    /* External database CLIs invoked directly in C without Python */
+    if (!strcmp(canon, "duckdb")) {
+        if (!find_tool("duckdb", tool, sizeof(tool))) return query_error("duckdb was not found");
+        append_arg(&b, tool); append_arg(&b, "-csv"); append_arg(&b, "-bail"); append_arg(&b, target);
+        out = call_run(b.data, tool, 0, sql);
         buf_free(&b);
-        remove_path(script);
-        return query_error("could not build the command");
+        return parse_cli_table(out, ',');
     }
-    out = call_run(b.data, python, 0, sql);
-    buf_free(&b);
-    remove_path(script);
-    if (!out || !out[0]) {
-        strand_data_free(out);
-        return query_error("the query returned nothing");
+    if (!strcmp(canon, "postgres") || !strcmp(canon, "postgresql") ||
+        !strcmp(canon, "pg") || !strcmp(canon, "redshift")) {
+        if (!find_tool("psql", tool, sizeof(tool))) return query_error("psql was not found");
+        if (!make_temp(".sql", sqlfile, sizeof(sqlfile)) || !write_temp(sqlfile, sql)) {
+            remove_path(sqlfile);
+            return query_error("could not create a temporary sql file");
+        }
+        append_arg(&b, tool); append_arg(&b, target); append_arg(&b, "--csv");
+        append_arg(&b, "-v"); append_arg(&b, "ON_ERROR_STOP=1"); append_arg(&b, "-q");
+        append_arg(&b, "-f"); append_arg(&b, sqlfile);
+        out = call_run(b.data, tool, 0, NULL);
+        buf_free(&b);
+        remove_path(sqlfile);
+        return parse_cli_table(out, ',');
     }
-    table = strand_table_parse(out, (int64_t)strlen(out), ',');
-    strand_data_free(out);
-    if (!table) {
-        return query_error("the result was not a table");
+    if (!strcmp(canon, "mysql") || !strcmp(canon, "mariadb")) {
+        char arg[300];
+        if (!find_tool("mysql", tool, sizeof(tool))) return query_error("mysql was not found");
+        split_semi(target, parts, 4);
+        append_arg(&b, tool);
+        snprintf(arg, sizeof(arg), "--host=%s", parts[0]); append_arg(&b, arg);
+        snprintf(arg, sizeof(arg), "--user=%s", parts[1]); append_arg(&b, arg);
+        snprintf(arg, sizeof(arg), "--password=%s", parts[2]); append_arg(&b, arg);
+        snprintf(arg, sizeof(arg), "--database=%s", parts[3]); append_arg(&b, arg);
+        append_arg(&b, "--batch"); append_arg(&b, "--raw");
+        out = call_run(b.data, tool, 0, sql);
+        buf_free(&b);
+        return parse_cli_table(out, '\t');
     }
-    return table;
+    if (!strcmp(canon, "sqlserver") || !strcmp(canon, "mssql") || !strcmp(canon, "mssqlserver")) {
+        if (!find_tool("sqlcmd", tool, sizeof(tool))) return query_error("sqlcmd was not found");
+        if (!make_temp(".sql", sqlfile, sizeof(sqlfile)) || !write_temp(sqlfile, sql)) {
+            remove_path(sqlfile);
+            return query_error("could not create a temporary sql file");
+        }
+        split_semi(target, parts, 4);
+        append_arg(&b, tool);
+        append_arg(&b, "-S"); append_arg(&b, parts[0]);
+        append_arg(&b, "-d"); append_arg(&b, parts[1]);
+        append_arg(&b, "-s"); append_arg(&b, "\t");
+        append_arg(&b, "-W"); append_arg(&b, "-w"); append_arg(&b, "65535");
+        if (parts[2][0]) {
+            append_arg(&b, "-U"); append_arg(&b, parts[2]);
+            append_arg(&b, "-P"); append_arg(&b, parts[3]);
+        } else {
+            append_arg(&b, "-E");
+        }
+        append_arg(&b, "-i"); append_arg(&b, sqlfile);
+        out = call_run(b.data, tool, 0, NULL);
+        buf_free(&b);
+        remove_path(sqlfile);
+        return parse_cli_table(out, '\t');
+    }
+    if (!strcmp(canon, "snowflake")) {
+        if (!find_tool("snowsql", tool, sizeof(tool))) return query_error("snowsql was not found");
+        if (!make_temp(".sql", sqlfile, sizeof(sqlfile)) || !write_temp(sqlfile, sql)) {
+            remove_path(sqlfile);
+            return query_error("could not create a temporary sql file");
+        }
+        split_semi(target, parts, 6);
+        append_arg(&b, tool);
+        append_arg(&b, "-a"); append_arg(&b, parts[0]);
+        append_arg(&b, "-u"); append_arg(&b, parts[1]);
+        append_arg(&b, "-d"); append_arg(&b, parts[3]);
+        append_arg(&b, "-w"); append_arg(&b, parts[4]);
+        append_arg(&b, "-o"); append_arg(&b, "output_format=csv");
+        append_arg(&b, "-o"); append_arg(&b, "header=true");
+        append_arg(&b, "-o"); append_arg(&b, "timing=false");
+        append_arg(&b, "-o"); append_arg(&b, "friendly=false");
+        append_arg(&b, "-o"); append_arg(&b, "exit_on_error=true");
+        if (parts[2][0]) { append_arg(&b, "-p"); append_arg(&b, parts[2]); }
+        if (parts[5][0]) { append_arg(&b, "-s"); append_arg(&b, parts[5]); }
+        append_arg(&b, "-f"); append_arg(&b, sqlfile);
+        out = call_run(b.data, tool, 0, NULL);
+        buf_free(&b);
+        remove_path(sqlfile);
+        return parse_cli_table(out, ',');
+    }
+    if (!strcmp(canon, "bigquery") || !strcmp(canon, "bq")) {
+        char proj[300];
+        if (!find_tool("bq", tool, sizeof(tool))) return query_error("bq was not found");
+        append_arg(&b, tool);
+        if (target[0]) {
+            snprintf(proj, sizeof(proj), "--project_id=%.250s", target);
+            append_arg(&b, proj);
+        }
+        append_arg(&b, "query"); append_arg(&b, "--format=csv");
+        append_arg(&b, "--use_legacy_sql=false"); append_arg(&b, "--quiet");
+        append_arg(&b, sql);
+        out = call_run(b.data, tool, 0, NULL);
+        buf_free(&b);
+        return parse_cli_table(out, ',');
+    }
+    if (!strcmp(canon, "oracle")) {
+        Buf ora = {0};
+        if (!find_tool("sqlplus", tool, sizeof(tool))) return query_error("sqlplus was not found");
+        buf_str(&ora, "SET MARKUP CSV ON\nSET FEEDBACK OFF\nSET PAGESIZE 0\n");
+        buf_str(&ora, sql);
+        buf_ch(&ora, '\n');
+        if (!make_temp(".sql", sqlfile, sizeof(sqlfile)) || !write_temp(sqlfile, ora.data ? ora.data : "")) {
+            buf_free(&ora);
+            remove_path(sqlfile);
+            return query_error("could not create a temporary sql file");
+        }
+        buf_free(&ora);
+        {
+            char atarg[1040];
+            snprintf(atarg, sizeof(atarg), "@%s", sqlfile);
+            append_arg(&b, tool); append_arg(&b, "-S"); append_arg(&b, target); append_arg(&b, atarg);
+        }
+        out = call_run(b.data, tool, 0, NULL);
+        buf_free(&b);
+        remove_path(sqlfile);
+        return parse_cli_table(out, ',');
+    }
+    return query_error("this database has no driver");
 }
 
 #ifdef _WIN32

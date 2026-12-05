@@ -1,0 +1,19 @@
+order_id,customer_id,product,qty,unit_price,status,order_date
+1001,1,Compute Cluster,2,1200.00,completed,2026-01-05
+1002,2,GPU Node,4,950.00,completed,2026-01-08
+1003,3,Storage Pack,5,180.00,completed,2026-01-12
+1004,4,Compute Cluster,3,1200.00,completed,2026-01-15
+1005,5,Analytics Seat,6,210.00,completed,2026-01-18
+1006,6,GPU Node,2,950.00,completed,2026-01-21
+1007,7,Storage Pack,2,180.00,cancelled,2026-01-22
+1008,1,Analytics Seat,4,210.00,completed,2026-02-02
+1009,2,Storage Pack,10,180.00,completed,2026-02-04
+1010,4,GPU Node,2,950.00,completed,2026-02-09
+1011,6,Compute Cluster,1,1200.00,completed,2026-02-11
+1012,8,Analytics Seat,2,210.00,completed,2026-02-14
+1013,9,GPU Node,3,950.00,completed,2026-02-18
+1014,3,Compute Cluster,1,1200.00,refunded,2026-02-20
+1015,5,Storage Pack,8,180.00,completed,2026-02-25
+1016,1,GPU Node,1,950.00,completed,2026-03-01
+1017,6,Analytics Seat,5,210.00,completed,2026-03-04
+1018,7,Analytics Seat,3,210.00,completed,2026-03-09

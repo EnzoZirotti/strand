@@ -1,0 +1,41 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <title>{{ title }}</title>
+  <link rel="stylesheet" href="/static/style.css">
+</head>
+<body>
+  {% include 'header.html' %}
+  <main class="container">
+    <h1>{{ title }}</h1>
+    {% if user %}
+      <p class="banner">Signed in as <strong>{{ user }}</strong> (HMAC-SHA256 session cookie).</p>
+      <form method="POST" action="/logout"><button type="submit">Sign out</button></form>
+    {% else %}
+      <p class="banner">Sign in to test tamper-proof signed sessions:</p>
+      <form method="POST" action="/login" class="inline-form">
+        <input name="username" placeholder="Your name" required>
+        <button type="submit">Sign in</button>
+      </form>
+    {% endif %}
+
+    <section class="card">
+      <h2>Try a Greeting Form</h2>
+      <form method="POST" action="/greet" class="inline-form">
+        <input name="name" placeholder="Enter a name" required>
+        <button type="submit">Say Hello</button>
+      </form>
+    </section>
+
+    <section class="card">
+      <h2>Native Framework Features</h2>
+      <ul>
+        {% for feat in features %}
+          <li>{{ loop_index1 }}. {{ feat }}</li>
+        {% endfor %}
+      </ul>
+    </section>
+  </main>
+</body>
+</html>

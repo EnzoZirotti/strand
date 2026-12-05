@@ -264,6 +264,42 @@ fn call_returns_void(name: &str) -> bool {
             | "log_info"
             | "log_warn"
             | "log_error"
+            | "value_close"
+            | "db_close"
+            | "web_route"
+            | "web_get"
+            | "web_post"
+            | "web_put"
+            | "web_patch"
+            | "web_delete"
+            | "web_use"
+            | "web_after"
+            | "web_on_error"
+            | "web_static"
+            | "web_templates"
+            | "web_secret"
+            | "web_set_config"
+            | "web_stop"
+            | "web_free"
+            | "web_session_set"
+            | "web_session_del"
+            | "web_session_clear"
+            | "web_local_set"
+            | "web_status"
+            | "web_set_header"
+            | "web_set_cookie"
+            | "web_set_cookie_opts"
+            | "web_clear_cookie"
+            | "web_send"
+            | "web_resp_text"
+            | "web_resp_html"
+            | "web_resp_json"
+            | "web_resp_json_map"
+            | "web_resp_json_list"
+            | "web_redirect"
+            | "web_send_file"
+            | "web_render"
+            | "web_abort"
             | "csv_percent_rank"
             | "csv_dense_rank"
             | "csv_row_number"
@@ -677,6 +713,9 @@ pub fn drive(opts: &Options) -> std::result::Result<(), String> {
     let cc = find_c_compiler().ok_or("no C compiler that can link was found; install gcc or clang")?;
     let runtime = runtime_dir().join("strand_rt.c");
     let core = runtime_dir().join("strand_core.c");
+    let db_core = runtime_dir().join("strand_db_core.c");
+    let db_sql = runtime_dir().join("strand_db_sql.c");
+    let web = runtime_dir().join("strand_web.c");
     let files = runtime_dir().join("strand_files.c");
     let model = runtime_dir().join("strand_model.c");
     let office = runtime_dir().join("strand_office.c");
@@ -706,6 +745,9 @@ pub fn drive(opts: &Options) -> std::result::Result<(), String> {
                     .arg(&c_path)
                     .arg(&runtime)
                     .arg(&core)
+                    .arg(&db_core)
+                    .arg(&db_sql)
+                    .arg(&web)
                     .arg(&files)
                     .arg(&model)
                     .arg(&office)
@@ -736,6 +778,9 @@ pub fn drive(opts: &Options) -> std::result::Result<(), String> {
         .arg(&c_path)
         .arg(&runtime)
         .arg(&core)
+        .arg(&db_core)
+        .arg(&db_sql)
+        .arg(&web)
         .arg(&files)
         .arg(&model)
         .arg(&office)

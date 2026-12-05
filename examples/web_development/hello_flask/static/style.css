@@ -1,0 +1,13 @@
+:root { font-family: system-ui, -apple-system, Segoe UI, sans-serif; color: #1b2430; background: #f5f7fb; }
+body { margin: 0; }
+.topbar { display: flex; justify-content: space-between; align-items: center; padding: 14px 24px; background: #14213d; color: #fff; }
+.topbar a { color: #fca311; margin-left: 16px; text-decoration: none; font-weight: 600; }
+.brand { font-size: 1.15rem; font-weight: 700; }
+.container { max-width: 760px; margin: 32px auto; padding: 0 20px; }
+.card { background: #fff; border-radius: 10px; padding: 20px 24px; margin: 18px 0; box-shadow: 0 2px 10px rgba(0,0,0,0.06); }
+.banner { background: #e8f1ff; border-left: 4px solid #2563eb; padding: 12px 16px; border-radius: 6px; }
+.inline-form { display: flex; gap: 10px; margin: 10px 0; }
+input { padding: 8px 12px; border: 1px solid #cbd5e1; border-radius: 6px; flex: 1; }
+button { background: #2563eb; color: #fff; border: 0; border-radius: 6px; padding: 8px 16px; cursor: pointer; font-weight: 600; }
+button:hover { background: #1d4ed8; }
+code { background: #eef2f7; padding: 2px 6px; border-radius: 4px; }

@@ -1,0 +1,193 @@
+// Strand Native Flask-Style Web Application (Example 1)
+// Demonstrates persistent HTTP/1.1 server, routing with path & query params,
+// GET/POST/PUT/PATCH/DELETE, forms, JSON, cookies, signed sessions,
+// before/after middleware, static assets, HTML templates, and 404 handlers.
+
+fn request_id_mw(c: web) {
+    c.local_set('req_id', crypto.uuid())
+    if c.path().starts('/admin') {
+        token = c.header('X-Admin-Key')
+        if !crypto.eq(token, 'strand-admin') {
+            c.abort(403, 'Admin access required')
+        }
+    }
+}
+
+fn security_headers_mw(c: web) {
+    c.set_header('X-Request-Id', c.local_get('req_id'))
+    c.set_header('X-Content-Type-Options', 'nosniff')
+    c.set_header('X-Frame-Options', 'DENY')
+}
+
+fn handle_home(c: web) {
+    feats = list.new()
+    feats.push('Zero-dependency HTTP/1.1 C11 server')
+    feats.push('Path params (:name / <name>) & query strings')
+    feats.push('HTML templates with auto-escaping, if/for, and includes')
+    feats.push('HMAC-SHA256 signed session cookies & middleware')
+    feats.push('Static file serving with path-traversal protection')
+
+    view = map.new()
+    view['title'] = 'Hello from Strand Web'
+    view['user'] = c.session_get('user')
+    view['features'] = feats.json()
+    c.render('index.html', view)
+    list.free(feats)
+    map.free(view)
+}
+
+fn handle_greet(c: web) {
+    name = c.param('name')
+    shout = c.query('shout')
+    msg = 'Hello, ' + name + '!'
+    if shout.eq('1') {
+        msg = msg.upper()
+    }
+    view = map.new()
+    view['name'] = name
+    view['greeting'] = msg
+    view['visitor_cookie'] = c.cookie('last_visitor')
+    c.render('greet.html', view)
+    map.free(view)
+}
+
+fn handle_greet_form(c: web) {
+    name = c.form('name').trim()
+    if name.len() == 0 {
+        c.status(400)
+        c.text('name is required')
+        return
+    }
+    c.set_cookie('last_visitor', name)
+    c.redirect('/hello/' + crypto.url_encode(name))
+}
+
+fn handle_login(c: web) {
+    user = c.form('username').trim()
+    if user.len() == 0 {
+        c.status(400)
+        c.text('username is required')
+        return
+    }
+    c.session_set('user', user)
+    c.redirect('/')
+}
+
+fn handle_logout(c: web) {
+    c.session_clear()
+    c.redirect('/')
+}
+
+fn handle_info(c: web) {
+    m = map.new()
+    m['framework'] = 'strand-web'
+    m['language'] = 'Strand'
+    m['user'] = c.session_get('user')
+    m['req_id'] = c.local_get('req_id')
+    c.json(m)
+    map.free(m)
+}
+
+fn handle_echo(c: web) {
+    body = c.json_body()
+    out = map.new()
+    out['received'] = body['message']
+    out['method'] = c.method()
+    c.status(201)
+    c.json(out)
+    map.free(body)
+    map.free(out)
+}
+
+fn handle_item_update(c: web) {
+    body = c.json_body()
+    out = map.new()
+    out['action'] = c.method()
+    out['id'] = c.param('id')
+    out['name'] = body['name']
+    c.json(out)
+    map.free(body)
+    map.free(out)
+}
+
+fn handle_item_delete(c: web) {
+    out = map.new()
+    out['deleted'] = c.param('id')
+    c.json(out)
+    map.free(out)
+}
+
+fn handle_admin(c: web) {
+    c.text('admin ok')
+}
+
+fn handle_404(c: web) {
+    view = map.new()
+    view['path'] = c.path()
+    c.render('404.html', view)
+    map.free(view)
+}
+
+fn handle_403(c: web) {
+    m = map.new()
+    m['error'] = 'forbidden'
+    m['path'] = c.path()
+    c.status(403)
+    c.json(m)
+    map.free(m)
+}
+
+fn main() -> i32 {
+    server = web.app()
+    server.secret('hello-flask-demo-secret')
+    server.templates('templates')
+    server.static_dir('/static', 'static')
+
+    server.use(request_id_mw)
+    server.after(security_headers_mw)
+
+    server.get('/', handle_home)
+    server.get('/hello/:name', handle_greet)
+    server.post('/greet', handle_greet_form)
+    server.post('/login', handle_login)
+    server.post('/logout', handle_logout)
+    server.get('/api/info', handle_info)
+    server.post('/api/echo', handle_echo)
+    server.put('/api/items/:id', handle_item_update)
+    server.patch('/api/items/:id', handle_item_update)
+    server.delete('/api/items/:id', handle_item_delete)
+    server.get('/admin/panel', handle_admin)
+
+    server.on_error(404, handle_404)
+    server.on_error(403, handle_403)
+
+    if env('STRAND_WEB_TEST').eq('1') {
+        port = server.start(0)
+        base = 'http://127.0.0.1:' + to_text(port)
+        home_html = http_get(base + '/')
+        greet_html = http_get(base + '/hello/Ada?shout=1')
+        info_json = http_get(base + '/api/info')
+        css = http_get(base + '/static/style.css')
+        echo_json = http_call('POST', base + '/api/echo', '{"message":"hi strand"}', 'Content-Type: application/json')
+
+        print(format('HOME_OK={}', home_html.contains('Hello from Strand Web') && home_html.contains('Strand Web')))
+        print(format('GREET_OK={}', greet_html.contains('HELLO, ADA!')))
+        print(format('INFO_OK={}', info_json.contains('"framework":"strand-web"')))
+        print(format('STATIC_OK={}', css.contains('.topbar')))
+        print(format('ECHO_OK={}', echo_json.contains('"received":"hi strand"')))
+
+        server.stop()
+        server.free()
+        return 0
+    }
+
+    port_str = env('PORT')
+    port = 8080
+    if port_str.len() > 0 {
+        port = to_int(port_str)
+    }
+    print(format('Strand Web server listening on http://127.0.0.1:{}', port))
+    server.listen(port)
+    server.free()
+    return 0
+}
