@@ -8,7 +8,7 @@ A Strand program can use the same tools C uses for systems work: functions, inte
 
 This is not a finished substitute for C. A borrow checker, inline assembly, self-hosting, and automatic placement of ordinary pointer-chasing code onto the GPU are out of scope. `extern` calls C directly when a library is needed.
 
-The guide has three tabs: Development, Data, and Systems. Development includes the gauge for the last run. Data includes which table calls use more than one core, and how to shape an analytics or file job.
+The guide has seven tabs: Development, Standard Library, Data, Web & Viz, Scientific & ML, Deep Learning & AI, and Systems. Development covers building, syntax, and the gauge for the last run. Standard Library covers imports, lists, maps, random, crypto, logging, CLI parsing, terminal UI, and testing. Data covers tables, native SQL databases, ETL, Parquet, DOM scraping, and DAG pipelines. Web & Viz covers the HTTP/1.1 framework, REST APIs, auth, WebSockets, charts, and dashboards. Scientific & ML covers N-D arrays, linear algebra, SciPy-style math, statistics, and classical machine learning. Deep Learning & AI covers autograd neural networks, CUDA offload, NLP, vector search, and computer vision. Systems covers raw memory, threads, `parallel for`, and GPU kernels.
 
 <!-- tab: Development -->
 
@@ -107,10 +107,18 @@ Parameters are mutable locals. Pointer parameters are compiled as `restrict`: th
 | `byte` | One byte, from -128 to 127. |
 | `text` | A string. `'hello'` is `text`. A zero byte ends it. |
 | `table` | A grid from `open_csv`, `open_tsv`, `open_json`, `open_ini`, `open_xlsx`, `open_file` on one of those types, or a `query_` call. |
-| `bool` | `true` or `false`. Conditions must be `bool`. Integers are not truthy. |
+| `bool` | `True` or `False` (`true` / `false`). Conditions must be `bool`. Integers are not truthy. |
 | `*T` | Pointer to `T`. `*void` is an untyped pointer. `*int` is a pointer to whole numbers. |
 | `void` | Return type only, written by omitting `->`. |
 | `i32` `f32` | The smaller integer and the smaller float. GPU buffers use `f32`. |
+| `list` `map` | Dynamic ordered list and insertion-ordered string-keyed hash map with JSON support. |
+| `db` | Native pure-C11 relational SQL database handle (`db.open`). |
+| `app` `web` `task` `ws` | Native HTTP/1.1 web app, request/response context, background task, and WebSocket handles. |
+| `chart` `dash` | Native chart (`viz.chart`) and interactive HTML dashboard (`dash.new`) builders. |
+| `ndarray` `model` | Multi-dimensional numeric array (`np.*`) and classical ML model (`ml.*`). |
+| `tensor` `layer` `optim` | Autograd tensor, neural network layer/sequential container, and optimizer (`nn.*`). |
+| `vocab` `vecindex` `image` | NLP vocabulary/TF-IDF, vector similarity index (`nlp.*`), and RGBA image (`img.*`). |
+| `doc` `dag` `cli` `suite` | HTML/XML DOM (`html`/`xml`), parallel DAG runner (`dag`), CLI parser (`cli`), and test suite (`testing`). |
 
 The older names still work and mean the same thing: `i64` is `int`, `i8` is `byte`, `f64` is `float`, `*i8` is `text`, and `csv` is `table`. Arithmetic wraps (the C backend is compiled with `-fwrapv`).
 
@@ -296,6 +304,158 @@ An enum is a value that is one of its cases. `Circle(2.0)` and `Empty()` build a
 ## What is still out of scope
 
 A borrow checker, inline assembly, self-hosting, and automatic placement of ordinary pointer-chasing code onto the GPU.
+
+<!-- tab: Standard Library -->
+
+# Standard Library
+
+Strand compiles multi-file projects, collections, cryptography, logging, CLI parsing, terminal formatting, and automated testing directly into native binaries with zero external dependencies.
+
+## Multi-file imports
+
+Split reusable functions, structs, and enums across `.strand` files with top-level `import` declarations:
+
+```strand
+import 'helpers'
+import 'lib/auth.strand'
+```
+
+- Paths resolve relative to the importing file's folder (`.strand` is appended automatically if omitted).
+- Diamond imports are deduplicated by canonical path, and circular imports are reported at compile time.
+- See `examples/automation/core_toolkit/`.
+
+## Text concatenation and conversions
+
+| Call / Operator | Return | Meaning |
+| --- | --- | --- |
+| `a + b` | `text` | Concatenates two `text` values into a new string. |
+| `a.eq(b)` / `text_eq(a, b)` | `bool` | Compares two `text` values by content. |
+| `to_text(x)` | `text` | Converts `text`, integer, float, or `bool` to `text`. |
+| `to_int(s)` / `to_float(s)` | `int` / `float` | Parses `text` as an integer or float. |
+| `json_escape(s)` / `json_quote(s)` | `text` | Escapes characters for JSON strings, or wraps in quotes. |
+| `format(tmpl, ...)` | `text` | Fills `{}` placeholders with scalars, `list`, `map`, `ndarray`, `model`, `tensor`, and more. |
+
+## Dynamic list
+
+`list` is a dynamic, ordered collection with negative indexing, sorting, slicing, and JSON serialization.
+
+```strand
+xs = list.new()
+xs.push('alpha')
+xs.push(42)
+xs[0] = 'beta'
+last = xs[-1]
+raw = xs.json()
+copy = list.parse_json(raw)
+xs.free()
+copy.free()
+```
+
+| Call / Method | Return | Meaning |
+| --- | --- | --- |
+| `list.new()` | `list` | Creates an empty list. |
+| `list.parse_json(text)` | `list` | Parses a JSON array into a list. |
+| `xs.push(v)` / `xs.pop()` | `void` / `text` | Appends a value or pops the last element. |
+| `xs[i]` / `xs.get(i)` / `xs.num(i)` | `text` / `float` | Reads element at `i` (supports negative indices) or parses as float. |
+| `xs[i] = v` / `xs.set(i, v)` | `void` | Replaces element at `i`. |
+| `xs.del(i)` / `xs.clear()` | `bool` / `void` | Deletes element at `i` or empties the list. |
+| `xs.len()` / `xs.find(v)` / `xs.has(v)` | `int` / `bool` | Length, first index (`-1` if absent), or membership check. |
+| `xs.join(sep)` / `xs.slice(start, count)` | `text` / `list` | Joins elements or returns a sub-list. |
+| `xs.sort()` / `xs.sort_num()` / `xs.reverse()` | `void` | In-place lexicographic sort, numeric sort, or reverse. |
+| `xs.json()` / `xs.free()` | `text` / `void` | Serializes to JSON or releases memory. |
+
+## Dynamic map
+
+`map` is an insertion-ordered string-keyed hash table with O(1) lookup and JSON serialization.
+
+```strand
+cfg = map.new()
+cfg['host'] = '127.0.0.1'
+cfg['port'] = 8080
+cfg['tls'] = True
+port = cfg.num('port')
+region = cfg.get_or('region', 'us-west-2')
+raw = cfg.json()
+parsed = map.parse_json(raw)
+cfg.free()
+parsed.free()
+```
+
+| Call / Method | Return | Meaning |
+| --- | --- | --- |
+| `map.new()` / `map.parse_json(text)` | `map` | Creates an empty map or parses a JSON object. |
+| `m[k] = v` / `m.set(k, v)` | `void` | Sets key `k` to `text`, integer, float, or `bool`. |
+| `m[k]` / `m.get(k)` / `m.get_or(k, def)` | `text` | Looks up key `k` or returns default. |
+| `m.num(k)` / `m.has(k)` / `m.del(k)` | `float` / `bool` | Numeric parse, membership check, or key removal. |
+| `m.len()` / `m.keys()` / `m.values()` | `int` / `list` | Active count, or key/value `list` in insertion order. |
+| `m.clear()` / `m.json()` / `m.free()` | `void` / `text` | Empties map, serializes to JSON, or releases memory. |
+
+## Random numbers and sampling
+
+Backed by `xoshiro256**` seeded from the OS CSPRNG on first use or pinned with `random.seed`.
+
+| Call | Return | Meaning |
+| --- | --- | --- |
+| `random.seed(n)` | `void` | Sets a deterministic seed. |
+| `random.float()` / `random.uniform(lo, hi)` | `float` | Uniform float in `[0, 1)` or `[lo, hi)`. |
+| `random.range(lo, hi)` | `int` | Uniform integer in `[lo, hi)`. |
+| `random.normal(mean, std)` | `float` | Gaussian sample via Box-Muller transform. |
+| `random.shuffle(xs)` / `random.choice(xs)` | `void` / `text` | Fisher-Yates shuffle or uniform draw from a `list`. |
+
+## Cryptography and encoding
+
+Pure-C11 cryptographic primitives backed by OS CSPRNG (`BCryptGenRandom` on Windows, `/dev/urandom` on POSIX).
+
+| Call | Return | Meaning |
+| --- | --- | --- |
+| `crypto.sha256(text)` | `text` | Lowercase hex SHA-256 digest. |
+| `crypto.hmac_sha256(key, msg)` | `text` | Lowercase hex HMAC-SHA256. |
+| `crypto.hmac_sha256_b64url(key, msg)` | `text` | Paddingless Base64URL HMAC-SHA256 (HS256 JWT). |
+| `crypto.pbkdf2(password, salt, iters)` | `text` | 32-byte hex key via PBKDF2-HMAC-SHA256. |
+| `crypto.eq(a, b)` | `bool` | Constant-time equality for secrets and signatures. |
+| `crypto.base64_encode(s)` / `base64_decode(s)` | `text` | Standard Base64 encode/decode. |
+| `crypto.base64url_encode(s)` / `base64url_decode(s)` | `text` | URL-safe Base64 encode/decode. |
+| `crypto.url_encode(s)` / `url_decode(s)` | `text` | Percent-encoding and decoding. |
+| `crypto.random_hex(nbytes)` / `crypto.uuid()` | `text` | CSPRNG hex bytes or random UUID v4. |
+
+## Structured logging
+
+Named `logger` so it coexists cleanly with mathematical `log(x)`.
+
+```strand
+logger.level('info')        // 'debug', 'info', 'warn', or 'error'
+logger.json(True)           // JSON lines or human-readable output
+logger.file('service.log')  // pass '' to stop writing to a file
+logger.info('server ready')
+logger.warn('retrying connection')
+logger.error('request timed out')
+```
+
+## CLI parser, terminal UI, and test runner
+
+Build polished command-line tools and native unit test suites with `cli`, `term`, and `testing` (`examples/automation/cli_and_tests/`).
+
+```strand
+app = cli.new('tool', 'Data CLI')
+app.flag('verbose', 'v', 'Verbose output')
+app.option('workers', 'w', '4', 'Worker threads')
+app.required('target', 't', 'Target path')
+app.parse_argv()
+
+print(term.box('Status', term.progress(75, 100, 30, 'Loading'), 60))
+
+suite = testing.new('Unit Tests')
+suite.case('Arithmetic')
+suite.assert_eq(2 + 2, 4, 'addition works')
+suite.assert_near(3.14159, 3.1416, 1e-3, 'pi approx')
+print(suite.report())
+```
+
+| Module | Key Calls |
+| --- | --- |
+| `cli` | `cli.new(name, desc)`, `flag(name, short, help)`, `option(name, short, def, help)`, `required(name, short, help)`, `parse_argv()`, `parse(list)`, `parse_str(s)`, `has(name)`, `get(name)`, `num(name)`, `positionals()`, `help()`, `error()` |
+| `term` | `term.table(tbl)`, `term.box(title, body, width)`, `term.progress(cur, total, width, label)`, `term.rule(width)`, `term.banner(title)`, `term.color(s, name)` |
+| `testing` | `testing.new(name)`, `case(title)`, `assert_true(cond, msg)`, `assert_eq(a, b, msg)`, `assert_ne(a, b, msg)`, `assert_near(a, b, tol, msg)`, `assert_contains(s, sub, msg)`, `ok()`, `passed()`, `failed()`, `total()`, `report()` |
 
 <!-- tab: Data -->
 
@@ -656,14 +816,15 @@ Every grid is a table: `open_file`, the typed `open_csv`, `open_tsv`, `open_ini`
 
 | Call | Target | How it connects |
 | --- | --- | --- |
-| `query_sqlite` `query_duckdb` | The database file. | Python for SQLite. `duckdb` for DuckDB. |
+| `query_sqlite` | The database file. | Pure-C11 native Strand SQL engine (zero Python). |
+| `query_duckdb` | The database file. | `duckdb` CLI. |
 | `query_postgres` `query_redshift` | `host=localhost dbname=app user=ada password=secret` | `psql` |
 | `query_mysql` | `host;user;password;database` | `mysql` |
 | `query_sqlserver` | `server;database;user;password`. An empty user uses Windows login. | `sqlcmd` |
 | `query_snowflake` | `account;user;password;database;warehouse;schema` | `snowsql` |
 | `query_bigquery` | The project id. | `bq` |
-| `query_databricks` | `host;token;warehouse_id` | HTTP |
-| `query_clickhouse` | `http://host:8123` or a host name. | HTTP |
+| `query_databricks` | `host;token;warehouse_id` | Pure-C11 native HTTPS JSON API. |
+| `query_clickhouse` | `http://host:8123` or a host name. | Pure-C11 native HTTP CSV API. |
 | `query_oracle` | `user/password@dsn` | `sqlplus` |
 
 One call is one statement. `examples/query_shop.strand` builds a SQLite file and prints the rows.
@@ -689,6 +850,386 @@ File, query, HTTP, and cloud calls are not inside `parallel for` or a `gpu` func
 | `data.free(array)` | Releases that array. It does not release `alloc`. |
 
 A negative count, or an allocation the system cannot make, returns `null`.
+
+## Native SQL database
+
+Strand ships with a self-contained pure-C11 relational SQL engine (`db`) compiled into every binary (`examples/data_engineering/database_etl/`). On-disk `.sdb` files persist atomically via temp-file swap; `':memory:'` runs in RAM.
+
+```strand
+conn = db.open('warehouse.sdb')
+conn.exec('CREATE TABLE orders (id INTEGER PRIMARY KEY AUTOINCREMENT, region TEXT, amount REAL)')
+conn.begin()
+params = list.new()
+params.push('West')
+params.push(420.5)
+conn.exec_params('INSERT INTO orders (region, amount) VALUES (?, ?)', params)
+conn.commit()
+summary = conn.query('SELECT region, SUM(amount) AS total FROM orders GROUP BY region ORDER BY total DESC')
+print(summary)
+conn.close()
+```
+
+| Call / Method | Return | Meaning |
+| --- | --- | --- |
+| `db.open(path)` / `conn.close()` | `db` / `void` | Opens an on-disk or `':memory:'` database, or closes it. |
+| `conn.exec(sql)` / `conn.exec_params(sql, list)` | `int` | Runs DDL/DML statements with optional `?` or `$1` parameters. |
+| `conn.query(sql)` / `conn.query_params(sql, list)` | `table` | Runs `SELECT` and returns a Strand `table`. |
+| `conn.query_one(sql)` / `conn.query_one_params(sql, list)` | `map` | Returns the first row as a `map`. |
+| `conn.scalar(sql)` / `conn.scalar_params(sql, list)` | `text` | Returns the single value at row 0, col 0. |
+| `conn.begin()` / `conn.commit()` / `conn.rollback()` | `bool` | Full ACID transaction snapshot and atomic flush. |
+| `conn.tables()` / `conn.schema(name)` | `table` | Lists tables or inspects column types and constraints. |
+| `conn.load_table(name, tbl)` / `conn.load_csv(name, path)` | `int` | Bulk-loads a `table` or CSV file into SQL. |
+| `conn.dump_sql()` / `conn.last_error()` / `conn.changes()` / `conn.last_id()` | `text` / `int` | Exports SQL script, last error, modified row count, or last insert ID. |
+
+Supported SQL includes `CREATE/DROP/ALTER TABLE`, `CREATE/DROP INDEX`, `INSERT [OR IGNORE / OR REPLACE]`, `UPDATE`, `DELETE`, `INNER/LEFT/RIGHT/CROSS JOIN`, `WHERE`, `GROUP BY`, `HAVING`, `UNION [ALL]`, `ORDER BY`, `LIMIT/OFFSET`, `CASE WHEN`, `LIKE`, `IN`, `BETWEEN`, scalar functions (`LOWER`, `UPPER`, `SUBSTR`, `COALESCE`, `ROUND`, `ABS`, etc.), and aggregates (`COUNT`, `COUNT(DISTINCT ...)`, `SUM`, `AVG`, `MIN`, `MAX`, `GROUP_CONCAT`).
+
+## ETL validation, deduplication, and CDC
+
+Validate tables against rule maps, profile columns, deduplicate, and track incremental changes (`examples/data_engineering/etl_orchestrator/`).
+
+```strand
+rules = map.new()
+rules.set('id', 'required|int|min:1|unique')
+rules.set('email', 'required|email')
+rules.set('amount', 'required|float|min:0')
+
+errors = etl.validate(raw, rules)
+clean = etl.valid_rows(raw, rules)
+bad = etl.invalid_rows(raw, rules)
+dedup = etl.dedup(clean, 'id')
+delta = etl.cdc(old_tbl, new_tbl, 'id')
+next = etl.apply_cdc(old_tbl, delta, 'id')
+```
+
+- Rule predicates (pipe-separated): `required` / `not_null`, `int`, `float` / `number`, `bool`, `email`, `min:v`, `max:v`, `min_len:n`, `max_len:n`, `in:a,b,c`, `unique`, `starts:p`, `ends:s`, `contains:sub`, `regex:pat`.
+- Additional helpers: `etl.is_valid(tbl, rules)`, `etl.profile(tbl)`, `etl.dedup_keep(tbl, key, 'first' or 'last')`, `etl.duplicates(tbl, key)`, `etl.watermark_set(file, key, val)`, `etl.watermark_get(file, key)`, `etl.filter_since(tbl, col, watermark)`.
+
+## Native Apache Parquet
+
+Pure-C11 binary Apache Parquet v1 reader and writer (`PAR1` magic, Thrift Compact Protocol metadata, PLAIN/RLE levels, dictionary decoding).
+
+```strand
+parquet.write(tbl, 'orders.parquet')
+loaded = parquet.read('orders.parquet')
+schema = parquet.schema('orders.parquet')
+info = parquet.info('orders.parquet')
+```
+
+## HTML and XML DOM with CSS selectors
+
+Parse HTML5 or XML natively and query elements with CSS selectors (`tag`, `.class`, `#id`, `>`, `[attr^=val]`, `[attr$=val]`, `:first-child`, `:nth-child(n)`, `:last-child`).
+
+```strand
+doc = html.parse(src)
+titles = doc.select('article.card > h2.title')
+first = doc.select_one('#hero h1')
+hrefs = doc.select_attr('a[href^=https]', 'href')
+tbl = doc.table('table.metrics')
+
+fields = map.new()
+fields.set('sku', '@data-sku')
+fields.set('name', 'h2.title')
+fields.set('link', 'a@href')
+records = doc.extract('article.card', fields)
+```
+
+Use `html.open(path)`, `xml.parse(src)`, and `xml.open(path)` for file and XML inputs.
+
+## Parallel DAG pipelines
+
+Run dependency-ordered ETL workflows across OS worker threads with automatic retries, failure propagation, and cycle detection (`examples/data_engineering/etl_orchestrator/`).
+
+```strand
+def extract_step(d: dag) -> bool:
+  d.set('rows', '120')
+  return True
+end
+
+pipe = dag.new('daily_etl')
+pipe.retry_delay(10)
+pipe.task('extract', extract_step, '', 2)
+ok = pipe.run(4)
+rep = pipe.report()
+```
+
+Methods: `pipe.task(name, fn, deps_csv, retries)`, `pipe.run(workers)`, `pipe.has_cycle()`, `pipe.order()`, `pipe.report()`, `pipe.status(name)`, `pipe.attempts(name)`, `d.set(k, v)`, `d.get(k)`, `d.has(k)`, `pipe.free()`.
+
+<!-- tab: Web & Viz -->
+
+# Web & Viz
+
+Build native HTTP/1.1 web apps, FastAPI-style REST APIs, JWT auth services, WebSockets, publication-quality SVG/PNG charts, and interactive HTML dashboards with zero external runtime dependencies.
+
+## Web applications and routing
+
+Every route handler, middleware, and error handler takes `c: web` (`examples/web_development/hello_flask/`).
+
+```strand
+def home(c: web):
+  c.html('<h1>Hello from Strand!</h1>')
+end
+
+def greet(c: web):
+  name = c.param('name')
+  msg = 'Hello, ' + name + '!'
+  if c.query_or('shout', '0').eq('1'): msg = msg.upper()
+  c.text(msg)
+end
+
+server = web.app()
+server.get('/', home)
+server.get('/hello/:name', greet)
+server.listen(8080)
+server.free()
+```
+
+| Method | Meaning |
+| --- | --- |
+| `web.app()` | Creates a new HTTP/1.1 web application. |
+| `server.get` / `post` / `put` / `patch` / `delete` / `route` | Registers route handlers supporting `:name`, `<id>`, and `*wildcard`. |
+| `server.use(fn)` / `server.after(fn)` / `server.on_error(code, fn)` | Before/after middleware and custom error handlers (`404`, `403`, `500`, etc.). |
+| `server.static_dir(prefix, dir)` / `server.templates(dir)` | Serves static assets and configures HTML template directory. |
+| `server.secret(key)` / `server.set(k, v)` / `server.attach_db(conn)` | Configures HMAC session secret, app config, and thread-safe SQL DB. |
+| `server.listen(port)` / `listen_host(host, port)` / `start(port)` / `stop()` | Blocking or background HTTP/1.1 server lifecycle (`start(0)` picks an ephemeral port). |
+| `server.dispatch(method, target, headers, body)` | In-process test client returning a response `map`. |
+
+Context methods on `c: web`: `c.method()`, `c.path()`, `c.param(k)`, `c.query(k)`, `c.query_or(k, def)`, `c.header(k)`, `c.form(k)`, `c.body()`, `c.json_body()`, `c.json_list()`, `c.cookie(k)`, `c.session_get(k)`, `c.session_set(k, v)`, `c.session_clear()`, `c.local_set(k, v)`, `c.local_get(k)`, `c.config(k)`, `c.db()`, `c.status(code)`, `c.set_header(k, v)`, `c.set_cookie(k, v)`, `c.clear_cookie(k)`, `c.text(s)`, `c.html(s)`, `c.json(v)`, `c.json_table(tbl)`, `c.json_row(tbl, i)`, `c.json_error(code, msg)`, `c.redirect(url)`, `c.send_file(path)`, `c.send_chart_png(ch)`, `c.render(name, map)`, `c.abort(code, msg)`.
+
+Templates support `{{ var }}` (auto-escaped), `{{{ raw }}}`, `{% if ... %}...{% else %}...{% endif %}`, `{% for x in items %}...{% endfor %}`, and `{% include 'part.html' %}`.
+
+## REST APIs, validation, and OpenAPI
+
+Validate JSON payloads with rule strings (`type:required/optional:min=N:max=N:minlen=N:maxlen=N:enum=a|b:default=V`) and auto-generate OpenAPI 3.0.3 plus an offline interactive `/docs` UI (`examples/web_development/rest_api/`).
+
+```strand
+rules = map.new()
+rules['name'] = 'string:required:minlen=2:maxlen=100'
+rules['price'] = 'float:required:min=0.01'
+rules['stock'] = 'int:optional:min=0:default=0'
+
+body = c.validate(rules)
+if c.is_aborted():
+  rules.free()
+  body.free()
+  return
+end
+```
+
+- `server.api_info(title, version, desc)`, `server.enable_docs('/openapi.json', '/docs')`, `server.doc_route(method, path, summary, tag, auth_required, rules_map)`.
+- Standalone helpers: `api.validate(data, rules)`, `api.to_json(data, rules)`, `api.schema_json(rules)`, `api.table_json(tbl)`, `api.row_json(tbl, idx)`.
+
+## Authentication, JWT, and RBAC
+
+Pure-C11 PBKDF2 password hashing, RFC 7519 HS256 JWTs, and role-based access control (`examples/web_development/authentication/`).
+
+| Call / Method | Return | Meaning |
+| --- | --- | --- |
+| `auth.hash_password(pw)` / `auth.verify_password(pw, hash)` | `text` / `bool` | Salted PBKDF2-HMAC-SHA256 hashing and constant-time verify. |
+| `auth.jwt_sign(claims, secret, ttl_sec)` | `text` | Signs an HS256 JWT with automatic `iat` and `exp`. |
+| `auth.jwt_verify(tok, secret)` / `auth.jwt_valid(tok, secret)` | `map` / `bool` | Verifies signature and expiry (blocks `alg=none`). |
+| `c.bearer()` / `c.require_jwt(secret)` / `c.require_role(roles)` | `text` / `map` / `bool` | Extracts Bearer token, validates JWT (`401`), and enforces RBAC (`403`). |
+
+## Background tasks and WebSockets
+
+Run async background tasks (`task`) and native RFC 6455 WebSockets (`ws`) alongside HTTP routes:
+
+```strand
+def job_report(t: task):
+  count = t.db().scalar('SELECT COUNT(*) FROM products')
+  t.set_result('count=' + count + ',tag=' + t.payload())
+end
+
+def handle_chat(sock: ws):
+  room = sock.param('room')
+  sock.join(room)
+  sock.send('welcome:' + room)
+  while sock.is_open():
+    msg = sock.recv()
+    if not sock.is_open(): return
+    sock.broadcast(room, room + ':' + msg)
+  end
+end
+```
+
+- Tasks: `c.background(name, fn, payload)`, `server.task_status(id)`, `server.task_result(id)`, `server.wait_tasks()`.
+- WebSockets: `server.ws(pattern, fn)`, `ws.connect(url)`, `sock.send(msg)`, `sock.recv()`, `sock.join(room)`, `sock.broadcast(room, msg)`, `sock.is_open()`, `sock.close()`.
+
+## Charts and data visualization
+
+Native C11 visualization engine (`viz.chart(kind, title)`) exporting crisp SVG, pure-C11 binary RGBA PNG, and offline interactive HTML with hover tooltips, legend toggles, and zoom/pan (`examples/data_science/data_visualization/`).
+
+Supported kinds: `'line'`, `'bar'`, `'stacked_bar'`, `'area'`, `'scatter'`, `'hist'`, `'box'`, `'violin'`, `'heatmap'`, `'pie'`, `'donut'`, `'candlestick'`.
+
+```strand
+ch = viz.chart('line', 'Quarterly Revenue ($K)')
+ch.size(840, 440)
+ch.theme('dark')
+ch.axis('Quarter', 'USD ($K)')
+ch.labels('Q1,Q2,Q3,Q4')
+ch.add_series('North', '120,148,165,198')
+ch.add_series('West', '88,106,138,174')
+ch.save_svg('revenue.svg')
+ch.save_png('revenue.png')
+ch.save_html('revenue.html')
+ch.free()
+```
+
+Additional methods: `ch.palette('viridis' / 'plasma' / 'coolwarm')`, `ch.bins(n)`, `ch.add_xy`, `ch.add_group`, `ch.add_row_data`, `ch.add_ohlc`, `ch.from_table`, `ch.from_table_groups`, `ch.from_table_matrix`, `ch.from_table_ohlc`, `ch.svg()`, `ch.html()`, `ch.embed_html()`.
+
+## Interactive dashboards
+
+Compose KPI cards, filters, interactive charts, sortable/searchable tables, CSV exports, and callout notes (`examples/web_development/dashboard/`).
+
+```strand
+board = dash.new('Executive Sales Dashboard')
+board.theme('dark')
+board.subtitle('Live SQL-filtered KPIs and charts')
+board.filter_select('region', 'Region', 'All,North,South,East,West', selected)
+board.kpi('Total Revenue', '$428,400', '+18.4% YoY', 'up')
+board.add_chart(rev_chart, 1)
+board.add_table('Orders', orders_tbl, '/api/export.csv')
+board.save_html('dashboard.html')
+board.free()
+```
+
+<!-- tab: Scientific & ML -->
+
+# Scientific & ML
+
+Strand includes a pure-C11 NumPy/SciPy-style numerical stack (`np`, `linalg`, `sci`, `stats`) and a Scikit-learn-style classical machine learning suite (`ml`, `model`) compiled directly to native machine code (`examples/scientific_computing/numerical_lab/`, `examples/machine_learning/ml_pipeline/`, `examples/machine_learning/customer_churn/`).
+
+## N-D arrays and broadcasting
+
+`ndarray` supports up to 8 dimensions, full NumPy-style slicing, trailing-dimension broadcasting (`+`, `-`, `*`, `/`, scalar ops), elementwise math, reductions, and matrix products.
+
+```strand
+a = np.array('1, 2, 3; 4, 5, 6')
+b = np.linspace(0.0, 1.0, 3)
+c = a + b
+col1 = c.slice(':, 1')
+print(format('shape={} mean={}', c.shape(), c.mean()))
+```
+
+- Creation: `np.array(spec)`, `np.zeros(shape)`, `np.ones(shape)`, `np.full(shape, v)`, `np.arange(a, b, step)`, `np.linspace(a, b, n)`, `np.logspace(a, b, n)`, `np.eye(n)`, `np.diag(arr)`, `np.seed(s)`, `np.rand(shape)`, `np.randn(shape)`, `np.uniform(lo, hi, shape)`, `np.from_table(tbl, cols_csv)`.
+- Indexing & shape: `a[i]`, `a[r, c]`, `a.at3(i, j, k)`, `a.set3(...)`, `a.at_nd(idx)`, `a.slice('0:2, 1:4')`, `a.mask(cond)`, `a.reshape(shape)`, `a.flatten()`, `a.squeeze()`, `a.unsqueeze(ax)`, `a.transpose()`, `a.permute(axes)`, `np.concat`, `np.stack`, `np.vstack`, `np.hstack`, `np.where`.
+- Math & reductions: `sum`, `prod`, `mean`, `min`, `max`, `var`, `std`, `median`, `quantile`, `argmin`, `argmax`, `sort`, `cumsum`, `norm`, `trace`, axis variants (`sum_axis`, `mean_axis`, etc.), `dot`, `matmul`, `np.outer`, plus `abs`, `sqrt`, `exp`, `log`, `sin`, `cos`, `tan`, `pow`, `clip`.
+
+## Linear algebra
+
+| Group | Calls |
+| --- | --- |
+| Systems and inverses | `linalg.solve(A, b)`, `linalg.inv(A)`, `linalg.pinv(A)`, `linalg.lstsq(A, b)` |
+| Matrix properties | `linalg.det(A)`, `linalg.rank(A)`, `linalg.cond(A)`, `linalg.trace(A)`, `linalg.norm(A, kind)` |
+| Decompositions | `linalg.cholesky(A)`, `lu_l`/`lu_u`/`lu_p`, `qr_q`/`qr_r`, `svd_u`/`svd_s`/`svd_vt`, `eigvals`/`eigvecs`, `eig_real` |
+
+## Signal processing, calculus, and optimization
+
+| Area | Calls |
+| --- | --- |
+| FFT and convolution | `sci.fft_real(x)`, `fft_imag(x)`, `ifft_real(re, im)`, `ifft_imag(re, im)`, `rfft_mag(x)`, `fftfreq(n, d)`, `convolve(a, b)` |
+| Quadrature | `sci.trapz(y, x)`, `sci.simpson(y, x)`, `sci.quad(fn, a, b)` |
+| ODE solvers | `sci.ode_rk4(fn, y0, t0, t1, steps)`, `sci.ode_rk45(fn, y0, t0, t1, tol)`, `sci.ode_sys_rk4(fn, y0_arr, t0, t1, steps)` |
+| Interpolation and fit | `sci.interp_linear(x, y, xn)`, `sci.interp_cubic(x, y, xn)`, `sci.polyfit(x, y, deg)`, `sci.polyval(c, xn)` |
+| Roots and optimization | `sci.brentq(fn, a, b, tol)`, `sci.newton(fn, x0, tol)`, `sci.minimize_1d(fn, a, b, tol)`, `sci.minimize_nm(fn, x0, tol, max_it)`, `sci.minimize_bfgs(fn, x0, tol, max_it)` |
+
+## Probability distributions and statistical tests
+
+- Distributions: `stats.norm_pdf`/`cdf`/`ppf`, `stats.t_pdf`/`cdf`/`ppf`, `stats.chi2_pdf`/`cdf`/`ppf`, `stats.f_cdf`, `stats.binom_pmf`/`cdf`, `stats.poisson_pmf`/`cdf`.
+- Hypothesis tests (return a `map` with `statistic`, `pvalue`, `df`, etc.): `stats.ttest_1samp`, `stats.ttest_ind` (Welch), `stats.ttest_rel`, `stats.chisquare`, `stats.chi2_contingency`, `stats.anova`, `stats.pearsonr`, `stats.spearmanr`, `stats.mannwhitneyu`.
+
+## Classical machine learning
+
+All classical ML algorithms share a unified `model` type with `fit`, `predict`, `predict_proba`, `transform`, `score`, `save`, and `ml.load`.
+
+```strand
+mask = ml.split_mask(X.len(), 0.25, 42)
+X_tr = ml.take_rows(X, mask, 0)
+y_tr = ml.take_rows(y, mask, 0)
+X_te = ml.take_rows(X, mask, 1)
+y_te = ml.take_rows(y, mask, 1)
+
+rf = ml.random_forest_clf(40, 6, 42)
+rf.fit(X_tr, y_tr)
+preds = rf.predict(X_te)
+probs = rf.predict_proba(X_te).slice(':, 1')
+print(format('acc={} f1={} auc={}', ml.accuracy(y_te, preds), ml.f1_score(y_te, preds), ml.roc_auc(y_te, probs)))
+
+cv = ml.cross_val_score(rf, X, y, 5, 42)
+rf.save('model.smod')
+reloaded = ml.load('model.smod')
+```
+
+| Category | Constructors |
+| --- | --- |
+| Preprocessing | `ml.standard_scaler()`, `ml.minmax_scaler()`, `ml.split_mask(n, ratio, seed)`, `ml.take_rows(arr, mask, flag)` |
+| Regression | `ml.linear_reg()`, `ml.ridge(alpha)`, `ml.lasso(alpha, iters)`, `ml.decision_tree_reg(depth, min_split)`, `ml.random_forest_reg(trees, depth, seed)`, `ml.gbdt_reg(est, lr, depth)`, `ml.knn_reg(k)` |
+| Classification | `ml.logistic_reg(lr, iters, l2)`, `ml.decision_tree_clf(depth, min_split)`, `ml.random_forest_clf(trees, depth, seed)`, `ml.gbdt_clf(est, lr, depth)`, `ml.svm_clf(C, lr, iters)`, `ml.knn_clf(k)`, `ml.naive_bayes()` |
+| Unsupervised | `ml.kmeans(k, iters, seed)`, `ml.dbscan(eps, min_pts)`, `ml.pca(n_components)` |
+| Metrics and CV | `ml.accuracy`, `precision`, `recall`, `f1_score`, `roc_auc`, `roc_curve`, `confusion_matrix`, `classification_report`, `mse`, `rmse`, `mae`, `r2_score`, `silhouette_score`, `cross_val_score` |
+
+<!-- tab: Deep Learning & AI -->
+
+# Deep Learning & AI
+
+Strand includes a native PyTorch-style autograd engine (`nn`) with optional NVIDIA CUDA GEMM offload, pure-C11 NLP and vector similarity search (`nlp`), and pure-C11 computer vision and PNG/BMP/PPM codecs (`img`).
+
+## Autograd tensors and CUDA offload
+
+Every `tensor` supports up to 4D shapes, dynamic computational graphs, and reverse-mode `backward()` (`examples/deep_learning/neural_workbench/`).
+
+- Constructors: `nn.tensor(spec, req_grad)`, `nn.from_ndarray(arr, req_grad)`, `nn.zeros(shape, req_grad)`, `nn.ones(shape, req_grad)`, `nn.randn(shape, scale, req_grad)`, `nn.rand(shape, req_grad)`, `nn.seed(s)`.
+- Device and graph control: `nn.use_gpu(True)`, `nn.gpu_available()`, `nn.device()`, `nn.set_grad(False)`, `nn.clear_graph()`.
+- Ops & activations: `+`, `-`, `*`, `/`, `matmul`, `transpose`, `reshape`, `sum`, `mean`, `sum_axis`, `mean_axis`, `pow`, `exp`, `log`, `sqrt`, `abs`, `relu`, `leaky_relu`, `sigmoid`, `tanh`, `gelu`, `silu`, `softmax`, `log_softmax`, `item`, `grad`, `to_ndarray`, `detach`, `backward`.
+- Losses: `nn.mse_loss`, `nn.mae_loss`, `nn.bce_loss`, `nn.cross_entropy`.
+
+## Neural layers and optimizers
+
+```strand
+net = nn.sequential()
+net.add(nn.linear(2, 16))
+net.add(nn.gelu())
+net.add(nn.linear(16, 2))
+
+opt = nn.adam(0.02)
+opt.add(net)
+for epoch in range(100):
+  opt.zero_grad()
+  loss = nn.cross_entropy(net.forward(X), y)
+  loss.backward()
+  opt.clip_grad(1.0)
+  opt.step()
+  nn.clear_graph()
+end
+net.save('weights.snn')
+```
+
+| Category | Constructors and Methods |
+| --- | --- |
+| Layers | `nn.linear(in, out)`, `nn.conv2d(in_c, out_c, k, stride, pad)`, `nn.maxpool2d(k, stride)`, `nn.flatten()`, `nn.rnn(in, hid)`, `nn.rnn_last(in, hid)`, `nn.attention(d_model, heads)`, `nn.layernorm(d)`, `nn.embedding(vocab, dim)`, `nn.dropout(p)`, `nn.relu()`, `nn.gelu()`, `nn.tanh()`, `nn.sigmoid()`, `nn.sequential()` |
+| Layer methods | `forward(x)`, `add(layer)`, `train(bool)`, `weight()`, `bias()`, `param_count()`, `save(path)`, `load_weights(path)`, `free()` |
+| Optimizers | `nn.sgd(lr, momentum, decay)`, `nn.adam(lr, b1, b2, decay)`, `opt.add(layer_or_tensor)`, `zero_grad()`, `clip_grad(max_norm)`, `set_lr(lr)`, `step()`, `free()` |
+
+## NLP, TF-IDF, BM25, and vector search
+
+Native text processing, ranking, dense embeddings, and binary `.sidx` vector index persistence (`examples/deep_learning/nlp_semantic_search/`).
+
+| Call / Method | Meaning |
+| --- | --- |
+| `nlp.tokenize(s)` / `nlp.ngrams(toks, n)` / `nlp.word_freq(s)` | Lowercased tokenization, n-grams, and frequency maps. |
+| `nlp.cosine_sim(a, b)` / `dot_sim(a, b)` / `l2_dist(a, b)` | Vector similarity and distance metrics on `ndarray`. |
+| `nlp.bm25_search(docs, query, top_k)` | Okapi BM25 ranked search returning a `table`. |
+| `nlp.vocab()` -> `fit`, `size`, `encode`, `decode`, `tfidf`, `tfidf_query`, `embed` | Vocabulary IDs, L2-normalized TF-IDF, and dense text embeddings. |
+| `nlp.index(dim)` -> `add`, `search`, `search_l2`, `save`, `nlp.load_index` | In-memory cosine and Euclidean vector similarity index (`.sidx`). |
+
+## Computer vision and image processing
+
+Pure-C11 RGBA images with built-in PNG, BMP, and PPM/PGM codecs and direct `ndarray` / NCHW `tensor` conversion (`examples/deep_learning/vision_cnn/`).
+
+| Group | Calls and Methods |
+| --- | --- |
+| I/O and conversion | `img.new(w, h, r, g, b, a)`, `img.load(path)`, `img.from_ndarray(arr)`, `im.save_png(path)`, `im.save_ppm(path)`, `im.to_ndarray()`, `im.to_tensor()`, `im.to_gray_tensor()` |
+| Drawing and geometry | `im.get_pixel`, `set_pixel`, `fill_rect`, `draw_circle`, `resize`, `crop`, `flip_h`, `flip_v`, `rotate90` |
+| Filters and analysis | `im.grayscale`, `invert`, `brightness`, `contrast`, `threshold`, `blur`, `sharpen`, `edges` (Sobel), `convolve(kernel)`, `histogram` |
 
 <!-- tab: Systems -->
 
