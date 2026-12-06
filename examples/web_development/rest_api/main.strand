@@ -206,7 +206,7 @@ fn main() -> i32 {
     server.doc_route('POST', '/api/reports/inventory', 'Run async inventory aggregation task', 'reports', false)
     map.free(ps)
 
-    if env('STRAND_API_TEST').eq('1') {
+    if env('STRAND_API_TEST').eq('1') || env('STRAND_NAV').eq('1') {
         port = server.start(0)
         base = 'http://127.0.0.1:' + to_text(port)
 

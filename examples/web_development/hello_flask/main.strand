@@ -161,7 +161,7 @@ fn main() -> i32 {
     server.on_error(404, handle_404)
     server.on_error(403, handle_403)
 
-    if env('STRAND_WEB_TEST').eq('1') {
+    if env('STRAND_WEB_TEST').eq('1') || env('STRAND_NAV').eq('1') {
         port = server.start(0)
         base = 'http://127.0.0.1:' + to_text(port)
         home_html = http_get(base + '/')

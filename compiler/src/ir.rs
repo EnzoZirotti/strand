@@ -22,6 +22,16 @@ pub enum Ty {
     Dash,
     Array,
     Model,
+    Tensor,
+    Layer,
+    Optim,
+    Vocab,
+    VecIndex,
+    Image,
+    Dom,
+    Dag,
+    Cli,
+    Suite,
     Ptr(Box<Ty>),
     Struct(String),
     Enum(String),
@@ -45,7 +55,7 @@ impl Ty {
     }
 
     pub fn is_handle(&self) -> bool {
-        matches!(self, Ty::Table | Ty::List | Ty::Map | Ty::Db | Ty::WebApp | Ty::WebCtx | Ty::WsConn | Ty::WebTask | Ty::Chart | Ty::Dash | Ty::Array | Ty::Model)
+        matches!(self, Ty::Table | Ty::List | Ty::Map | Ty::Db | Ty::WebApp | Ty::WebCtx | Ty::WsConn | Ty::WebTask | Ty::Chart | Ty::Dash | Ty::Array | Ty::Model | Ty::Tensor | Ty::Layer | Ty::Optim | Ty::Vocab | Ty::VecIndex | Ty::Image | Ty::Dom | Ty::Dag | Ty::Cli | Ty::Suite)
     }
 
     pub fn display(&self) -> String {
@@ -69,6 +79,16 @@ impl Ty {
             Ty::Dash => "dash".into(),
             Ty::Array => "ndarray".into(),
             Ty::Model => "model".into(),
+            Ty::Tensor => "tensor".into(),
+            Ty::Layer => "layer".into(),
+            Ty::Optim => "optim".into(),
+            Ty::Vocab => "vocab".into(),
+            Ty::VecIndex => "vecindex".into(),
+            Ty::Image => "image".into(),
+            Ty::Dom => "dom".into(),
+            Ty::Dag => "dag".into(),
+            Ty::Cli => "cli".into(),
+            Ty::Suite => "suite".into(),
             Ty::Struct(name) | Ty::Enum(name) => name.clone(),
             Ty::Ptr(inner) if **inner == Ty::I8 => "text".into(),
             Ty::Ptr(inner) => format!("*{}", inner.display()),
@@ -103,6 +123,7 @@ pub struct EnumDef {
     pub variants: Vec<(String, Vec<(String, Ty)>)>,
 }
 
+#[derive(Clone, Debug)]
 pub struct Program {
     pub externs: Vec<Extern>,
     pub functions: Vec<Function>,

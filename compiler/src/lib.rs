@@ -724,6 +724,14 @@ pub fn drive(opts: &Options) -> std::result::Result<(), String> {
     let sci = runtime_dir().join("strand_sci.c");
     let ml_trees = runtime_dir().join("strand_ml_trees.c");
     let ml = runtime_dir().join("strand_ml.c");
+    let dl_ag = runtime_dir().join("strand_dl_autograd.c");
+    let dl_nn = runtime_dir().join("strand_dl_nn.c");
+    let nlp = runtime_dir().join("strand_nlp.c");
+    let img = runtime_dir().join("strand_img.c");
+    let etl = runtime_dir().join("strand_etl.c");
+    let dom = runtime_dir().join("strand_dom.c");
+    let dag = runtime_dir().join("strand_dag.c");
+    let cli = runtime_dir().join("strand_cli.c");
     let files = runtime_dir().join("strand_files.c");
     let model = runtime_dir().join("strand_model.c");
     let office = runtime_dir().join("strand_office.c");
@@ -764,6 +772,14 @@ pub fn drive(opts: &Options) -> std::result::Result<(), String> {
                     .arg(&sci)
                     .arg(&ml_trees)
                     .arg(&ml)
+                    .arg(&dl_ag)
+                    .arg(&dl_nn)
+                    .arg(&nlp)
+                    .arg(&img)
+                    .arg(&etl)
+                    .arg(&dom)
+                    .arg(&dag)
+                    .arg(&cli)
                     .arg(&files)
                     .arg(&model)
                     .arg(&office)
@@ -805,6 +821,14 @@ pub fn drive(opts: &Options) -> std::result::Result<(), String> {
         .arg(&sci)
         .arg(&ml_trees)
         .arg(&ml)
+        .arg(&dl_ag)
+        .arg(&dl_nn)
+        .arg(&nlp)
+        .arg(&img)
+        .arg(&etl)
+        .arg(&dom)
+        .arg(&dag)
+        .arg(&cli)
         .arg(&files)
         .arg(&model)
         .arg(&office)
@@ -824,6 +848,7 @@ fn program_uses_gpu(program: &ir::Program) -> bool {
         "csv_sum", "csv_min", "csv_max", "csv_select_num", "csv_between", "csv_scale_col",
         "csv_add_col_num", "csv_log_col", "csv_log10_col", "csv_exp_col", "csv_sqrt_col",
         "csv_pow_col", "csv_clip", "csv_round_col", "csv_abs_col", "data_dot", "data_matmul",
+        "nn_use_gpu",
     ];
     fn call(name: &str) -> bool {
         NAMES.contains(&name)

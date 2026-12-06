@@ -663,6 +663,31 @@ const MODULES = {
   file: ["open", "read", "write", "close"],
   thread: ["spawn", "join"],
   data: ["i64", "int", "f64", "float", "f32", "bytes", "len", "free", "sum"],
+  list: ["new", "parse_json"],
+  map: ["new", "parse_json"],
+  random: ["seed", "float", "range", "uniform", "normal", "shuffle", "choice"],
+  crypto: ["sha256", "hmac_sha256", "pbkdf2", "b64_enc", "b64_dec", "random_hex"],
+  logger: ["level", "debug", "info", "warn", "error"],
+  db: ["open", "memory", "connect_http"],
+  web: ["app", "jwt_sign", "jwt_verify", "hash_password", "verify_password"],
+  viz: ["line", "bar", "scatter", "hist", "box", "violin", "heatmap", "pie", "area", "candlestick"],
+  dash: ["new"],
+  np: ["zeros", "ones", "full", "arange", "linspace", "eye", "rand", "randn", "from_list", "from_table"],
+  linalg: ["solve", "inv", "det", "lu", "qr", "svd", "eig", "cholesky"],
+  sci: ["minimize", "root", "integrate", "interp1d", "fft", "ifft"],
+  stats: ["ttest", "chi2", "anova", "normal_cdf", "normal_pdf"],
+  ml: ["linear", "ridge", "lasso", "logistic", "tree", "random_forest", "gbdt", "knn", "svm", "nb", "kmeans", "dbscan", "pca", "scaler", "load"],
+  nn: ["tensor", "zeros", "ones", "randn", "linear", "conv2d", "maxpool2d", "flatten", "rnn", "attention", "layernorm", "sequential", "sgd", "adam", "use_gpu", "clear_graph"],
+  nlp: ["tokenize", "ngrams", "word_freq", "bm25_search", "vocab", "index", "load_index"],
+  img: ["new", "load", "from_ndarray"],
+  etl: ["validate", "is_valid", "valid_rows", "invalid_rows", "profile", "dedup", "dedup_keep", "duplicates", "cdc", "apply_cdc", "watermark_get", "watermark_set", "filter_since"],
+  parquet: ["write", "read", "schema", "info"],
+  xml: ["parse", "open"],
+  html: ["parse", "open"],
+  dag: ["new"],
+  cli: ["new"],
+  term: ["set_color", "bold", "green", "red", "yellow", "cyan", "badge", "strip", "rule", "box", "table", "progress", "kv"],
+  testing: ["new", "suite"],
   math: [...MATH]
 };
 let completeItems = [];
@@ -2271,14 +2296,18 @@ function toolCard(title, path, version, ready) {
 }
 
 const STARTERS = [
-  ["hello.strand", "Print a number"],
-  ["adt.strand", "Enums, match, and the type of a value"],
-  ["csv.strand", "Open a table"],
-  ["frame.strand", "Filter, group, and join"],
-  ["next.strand", "A struct, a switch, and a formatted line"],
-  ["parallel.strand", "A checked parallel loop"],
-  ["gpu.strand", "A function on the GPU"],
-  ["easy.strand", "A file, an array, and one thread"],
+  ["data_science/sales_analytics", "Step 1 · Native tables, stats & SVG analytics"],
+  ["automation/core_toolkit", "Step 2 · Imports, lists, maps, random, crypto & logger"],
+  ["data_engineering/database_etl", "Step 3 · Native SQL engine, joins & transactions"],
+  ["web_development/hello_flask", "Step 4 · Flask-style HTTP/1.1 web framework"],
+  ["web_development/rest_api", "Step 5 · REST API, SQL CRUD, OpenAPI & WebSockets"],
+  ["web_development/dashboard", "Step 6 · Interactive analytics dashboard & charts"],
+  ["scientific_computing/numerical_lab", "Step 7 · N-D arrays, linear algebra, FFT & SciPy"],
+  ["machine_learning/ml_pipeline", "Step 8 · Classical ML, trees, SVM, PCA & CV"],
+  ["deep_learning/neural_workbench", "Step 9 · Autograd, MLP, RNN, Attention & CUDA"],
+  ["data_engineering/etl_orchestrator", "Step 10 · Parallel DAG, CDC, Parquet & HTML/XML"],
+  ["automation/cli_and_tests", "Step 10 · CLI parser, Terminal UI & Test Runner"],
+  ["gpu.strand", "GPU · CUDA kernel acceleration"],
 ];
 
 function fillExamples(list) {
@@ -2927,7 +2956,8 @@ async function resume() {
 }
 
 async function quickExample(example) {
-  const base = example.replace(/\.[^.]+$/, "").replace(/[^A-Za-z0-9_-]/g, "") || "example";
+  const leaf = example.includes("/") ? example.split("/").pop() : example;
+  const base = leaf.replace(/\.[^.]+$/, "").replace(/[^A-Za-z0-9_-]/g, "") || "example";
   const taken = new Set(state.projects.map(p => p.name));
   let name = base;
   let n = 2;

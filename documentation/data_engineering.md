@@ -79,6 +79,7 @@ All `query_*` functions run natively in C:
 
 ---
 
-## Runnable Example
+## Runnable Examples
 
-See [`examples/data_engineering/database_etl/`](../examples/data_engineering/database_etl/README.md) for an end-to-end relational ETL warehouse pipeline built entirely on Strand's native SQL engine.
+- See [`examples/data_engineering/database_etl/`](../examples/data_engineering/database_etl/README.md) for an end-to-end relational ETL warehouse pipeline built entirely on Strand's native SQL engine.
+- See [`examples/data_engineering/etl_orchestrator/`](../examples/data_engineering/etl_orchestrator/README.md) and [`documentation/etl_and_automation.md`](./etl_and_automation.md) for multi-threaded DAG orchestration, schema validation, deduplication, incremental CDC, native Apache Parquet, HTML/XML scraping, CLI parsing, terminal UI, and the native test runner.

@@ -722,6 +722,281 @@ const RESERVED: &[&str] = &[
     "ml_split_mask",
     "ml_take_rows",
     "ml_cross_val_score",
+    "value_histogram",
+    "value_save_png",
+    "value_ndim",
+    "value_shape",
+    "value_at2",
+    "value_set2",
+    "value_reshape",
+    "value_add",
+    "value_sub",
+    "value_mul",
+    "value_div",
+    "value_neg",
+    "value_sum_axis",
+    "value_mean_axis",
+    "value_matmul",
+    "value_fit",
+    "value_summary",
+    "value_save",
+    "value_zero_grad",
+    "value_to_ndarray",
+    "nn_seed",
+    "nn_gpu_available",
+    "nn_use_gpu",
+    "nn_device",
+    "nn_set_grad",
+    "nn_clear_graph",
+    "nn_tensor",
+    "nn_from_ndarray",
+    "nn_zeros",
+    "nn_ones",
+    "nn_randn",
+    "nn_rand",
+    "nn_mse_loss",
+    "nn_mae_loss",
+    "nn_bce_loss",
+    "nn_cross_entropy",
+    "tensor_backward",
+    "tensor_zero_grad",
+    "tensor_item",
+    "tensor_grad",
+    "tensor_detach",
+    "tensor_to_ndarray",
+    "tensor_ndim",
+    "tensor_size",
+    "tensor_len",
+    "tensor_shape",
+    "tensor_get",
+    "tensor_get2",
+    "tensor_set",
+    "tensor_set2",
+    "tensor_text",
+    "tensor_free",
+    "tensor_add",
+    "tensor_sub",
+    "tensor_mul",
+    "tensor_div",
+    "tensor_add_s",
+    "tensor_sub_s",
+    "tensor_rsub_s",
+    "tensor_mul_s",
+    "tensor_div_s",
+    "tensor_rdiv_s",
+    "tensor_neg",
+    "tensor_matmul",
+    "tensor_transpose",
+    "tensor_reshape",
+    "tensor_sum",
+    "tensor_mean",
+    "tensor_sum_axis",
+    "tensor_mean_axis",
+    "tensor_pow",
+    "tensor_exp",
+    "tensor_log",
+    "tensor_sqrt",
+    "tensor_abs",
+    "tensor_relu",
+    "tensor_leaky_relu",
+    "tensor_sigmoid",
+    "tensor_tanh",
+    "tensor_gelu",
+    "tensor_silu",
+    "tensor_softmax",
+    "tensor_log_softmax",
+    "nn_linear",
+    "nn_conv2d",
+    "nn_maxpool2d",
+    "nn_flatten",
+    "nn_rnn",
+    "nn_rnn_last",
+    "nn_attention",
+    "nn_layernorm",
+    "nn_embedding",
+    "nn_dropout",
+    "nn_act_relu",
+    "nn_act_gelu",
+    "nn_act_tanh",
+    "nn_act_sigmoid",
+    "nn_sequential",
+    "layer_add",
+    "layer_train",
+    "layer_forward",
+    "layer_weight",
+    "layer_bias",
+    "layer_param_count",
+    "layer_summary",
+    "layer_save",
+    "layer_load",
+    "layer_free",
+    "nn_sgd",
+    "nn_adam",
+    "optim_add_layer",
+    "optim_add_tensor",
+    "optim_zero_grad",
+    "optim_clip_grad",
+    "optim_set_lr",
+    "optim_step",
+    "optim_free",
+    "nlp_tokenize",
+    "nlp_ngrams",
+    "nlp_word_freq",
+    "nlp_dot_sim",
+    "nlp_cosine_sim",
+    "nlp_l2_dist",
+    "nlp_bm25_search",
+    "nlp_vocab_new",
+    "vocab_fit",
+    "vocab_size",
+    "vocab_encode",
+    "vocab_decode",
+    "vocab_tfidf",
+    "vocab_tfidf_query",
+    "vocab_embed",
+    "vocab_free",
+    "nlp_index_new",
+    "vidx_add",
+    "vidx_len",
+    "vidx_search",
+    "vidx_search_l2",
+    "vidx_save",
+    "nlp_load_index",
+    "vidx_free",
+    "img_new",
+    "img_load",
+    "img_save_png",
+    "img_save_ppm",
+    "img_width",
+    "img_height",
+    "img_get_pixel",
+    "img_set_pixel",
+    "img_fill_rect",
+    "img_draw_circle",
+    "img_from_ndarray",
+    "img_to_ndarray",
+    "img_to_tensor",
+    "img_to_gray_tensor",
+    "img_resize",
+    "img_crop",
+    "img_flip_h",
+    "img_flip_v",
+    "img_rotate90",
+    "img_grayscale",
+    "img_invert",
+    "img_brightness",
+    "img_contrast",
+    "img_threshold",
+    "img_convolve",
+    "img_blur",
+    "img_sharpen",
+    "img_edges",
+    "img_histogram",
+    "img_summary",
+    "img_free",
+    "etl_validate",
+    "etl_is_valid",
+    "etl_valid_rows",
+    "etl_invalid_rows",
+    "etl_profile",
+    "etl_dedup",
+    "etl_dedup_keep",
+    "etl_duplicates",
+    "etl_cdc",
+    "etl_apply_cdc",
+    "etl_watermark_get",
+    "etl_watermark_set",
+    "etl_filter_since",
+    "parquet_write",
+    "parquet_read",
+    "parquet_schema",
+    "parquet_info",
+    "xml_parse",
+    "xml_open",
+    "html_parse",
+    "html_open",
+    "dom_select",
+    "dom_select_one",
+    "dom_select_attr",
+    "dom_select_one_attr",
+    "dom_select_html",
+    "dom_count",
+    "dom_table",
+    "dom_extract",
+    "dom_text",
+    "dom_to_xml",
+    "dom_free",
+    "dag_new",
+    "dag_task",
+    "dag_retry_delay",
+    "dag_set",
+    "dag_get",
+    "dag_has",
+    "dag_attempts",
+    "dag_log",
+    "dag_has_cycle",
+    "dag_order",
+    "dag_run",
+    "dag_report",
+    "dag_logs",
+    "dag_status",
+    "dag_summary",
+    "dag_free",
+    "cli_new",
+    "cli_flag",
+    "cli_option",
+    "cli_required",
+    "cli_parse_argv",
+    "cli_parse",
+    "cli_parse_str",
+    "cli_has",
+    "cli_get",
+    "cli_get_int",
+    "cli_get_float",
+    "cli_positionals",
+    "cli_error",
+    "cli_help",
+    "cli_free",
+    "term_set_color",
+    "term_bold",
+    "term_dim",
+    "term_underline",
+    "term_red",
+    "term_green",
+    "term_yellow",
+    "term_blue",
+    "term_magenta",
+    "term_cyan",
+    "term_gray",
+    "term_badge",
+    "term_strip",
+    "term_rule",
+    "term_box",
+    "term_table",
+    "term_progress",
+    "term_kv",
+    "suite_new",
+    "suite_case",
+    "suite_assert_true",
+    "suite_assert_false",
+    "suite_assert_eq",
+    "suite_assert_eq_i64",
+    "suite_assert_eq_bool",
+    "suite_assert_eq_str",
+    "suite_assert_near",
+    "suite_assert_contains",
+    "suite_assert_gt",
+    "suite_assert_lt",
+    "suite_passed",
+    "suite_failed",
+    "suite_total",
+    "suite_ok",
+    "suite_results",
+    "suite_report",
+    "suite_free",
+    "value_status",
+    "value_text",
+    "value_report",
     "open_bytes",
     "write_bytes",
     "append_text",
@@ -1256,6 +1531,16 @@ fn resolve_type(ty: &ast::AstTy) -> Result<Ty> {
             "dash" => Ok(Ty::Dash),
             "ndarray" | "array" => Ok(Ty::Array),
             "model" => Ok(Ty::Model),
+            "tensor" => Ok(Ty::Tensor),
+            "layer" => Ok(Ty::Layer),
+            "optim" => Ok(Ty::Optim),
+            "vocab" => Ok(Ty::Vocab),
+            "vecindex" => Ok(Ty::VecIndex),
+            "image" => Ok(Ty::Image),
+            "dom" => Ok(Ty::Dom),
+            "dag" => Ok(Ty::Dag),
+            "cli" => Ok(Ty::Cli),
+            "suite" => Ok(Ty::Suite),
             "text" => Ok(Ty::Ptr(Box::new(Ty::I8))),
             other => {
                 let known = STRUCTS.with(|slots| slots.borrow().iter().any(|(found, _)| found == other));
@@ -1418,6 +1703,22 @@ impl<'a> Checker<'a> {
                             ty: Ty::Void,
                             span,
                         })
+                    } else if base.ty == Ty::Tensor {
+                        if self.gpu {
+                            return Err(CompileError::new(span, "a gpu function cannot use a tensor"));
+                        }
+                        let row = self.expect_int(index)?;
+                        let col_i = self.expect_int(col)?;
+                        let val = self.arg_f64(rhs)?;
+                        ir::StmtKind::Expr(ir::Expr {
+                            kind: ir::ExprKind::Call {
+                                name: "tensor_set2".into(),
+                                args: vec![base, row, col_i, val],
+                                kind: CallKind::Builtin,
+                            },
+                            ty: Ty::Void,
+                            span,
+                        })
                     } else if base.ty != Ty::Table {
                         return Err(CompileError::new(span, "a table or ndarray cell is written x[row, col]"));
                     } else {
@@ -1505,6 +1806,24 @@ impl<'a> Checker<'a> {
                         ir::StmtKind::Expr(ir::Expr {
                             kind: ir::ExprKind::Call {
                                 name: "nd_set".into(),
+                                args: vec![base_checked, idx, val],
+                                kind: CallKind::Builtin,
+                            },
+                            ty: Ty::Void,
+                            span,
+                        })
+                    } else if base_checked.ty == Ty::Tensor {
+                        if !matches!(op, AssignOp::Eq) {
+                            return Err(CompileError::new(span, "a tensor element is assigned with ="));
+                        }
+                        if self.gpu {
+                            return Err(CompileError::new(span, "a gpu function cannot use a tensor"));
+                        }
+                        let idx = self.expect_int(index)?;
+                        let val = self.arg_f64(rhs)?;
+                        ir::StmtKind::Expr(ir::Expr {
+                            kind: ir::ExprKind::Call {
+                                name: "tensor_set".into(),
                                 args: vec![base_checked, idx, val],
                                 kind: CallKind::Builtin,
                             },
@@ -1893,6 +2212,18 @@ impl<'a> Checker<'a> {
                             ty: Ty::F64,
                             span,
                         }
+                    } else if base.ty == Ty::Tensor {
+                        let row = self.expect_int(index)?;
+                        let col = self.expect_int(col)?;
+                        ir::Expr {
+                            kind: ir::ExprKind::Call {
+                                name: "tensor_get2".into(),
+                                args: vec![base, row, col],
+                                kind: CallKind::Builtin,
+                            },
+                            ty: Ty::F64,
+                            span,
+                        }
                     } else if base.ty != Ty::Table {
                         return Err(CompileError::new(span, "a csv or ndarray cell is written x[row, col]"));
                     } else {
@@ -1966,6 +2297,20 @@ impl<'a> Checker<'a> {
                     ir::Expr {
                         kind: ir::ExprKind::Call {
                             name: "nd_get".into(),
+                            args: vec![base, index],
+                            kind: CallKind::Builtin,
+                        },
+                        ty: Ty::F64,
+                        span,
+                    }
+                } else if base.ty == Ty::Tensor {
+                    if self.gpu {
+                        return Err(CompileError::new(span, "a gpu function cannot use a tensor"));
+                    }
+                    let index = self.expect_int(index)?;
+                    ir::Expr {
+                        kind: ir::ExprKind::Call {
+                            name: "tensor_get".into(),
                             args: vec![base, index],
                             kind: CallKind::Builtin,
                         },
@@ -2136,6 +2481,12 @@ impl<'a> Checker<'a> {
                     }
                     return Ok(Self::builtin_call("nd_neg", vec![expr], Ty::Array, span));
                 }
+                if expr.ty == Ty::Tensor {
+                    if self.gpu {
+                        return Err(CompileError::new(span, "a gpu function cannot use a tensor"));
+                    }
+                    return Ok(Self::builtin_call("tensor_neg", vec![expr], Ty::Tensor, span));
+                }
                 if !expr.ty.is_numeric() {
                     return Err(CompileError::new(
                         span,
@@ -2266,6 +2617,47 @@ impl<'a> Checker<'a> {
                     BinOp::Mul => Ok(Self::builtin_call("nd_mul_s", vec![right, to_f64(left)], Ty::Array, span)),
                     BinOp::Sub => Ok(Self::builtin_call("nd_rsub_s", vec![to_f64(left), right], Ty::Array, span)),
                     BinOp::Div => Ok(Self::builtin_call("nd_rdiv_s", vec![to_f64(left), right], Ty::Array, span)),
+                    _ => unreachable!(),
+                };
+            }
+        }
+        if matches!(op, BinOp::Add | BinOp::Sub | BinOp::Mul | BinOp::Div)
+            && (left.ty == Ty::Tensor || right.ty == Ty::Tensor)
+        {
+            if self.gpu {
+                return Err(CompileError::new(span, "a gpu function cannot use a tensor"));
+            }
+            let to_f64 = |e: ir::Expr| {
+                if e.ty == Ty::F64 {
+                    e
+                } else {
+                    ir::Expr { kind: ir::ExprKind::Cast { expr: Box::new(e) }, ty: Ty::F64, span }
+                }
+            };
+            if left.ty == Ty::Tensor && right.ty == Ty::Tensor {
+                let bname = match op {
+                    BinOp::Add => "tensor_add",
+                    BinOp::Sub => "tensor_sub",
+                    BinOp::Mul => "tensor_mul",
+                    BinOp::Div => "tensor_div",
+                    _ => unreachable!(),
+                };
+                return Ok(Self::builtin_call(bname, vec![left, right], Ty::Tensor, span));
+            } else if left.ty == Ty::Tensor && right.ty.is_numeric() {
+                let bname = match op {
+                    BinOp::Add => "tensor_add_s",
+                    BinOp::Sub => "tensor_sub_s",
+                    BinOp::Mul => "tensor_mul_s",
+                    BinOp::Div => "tensor_div_s",
+                    _ => unreachable!(),
+                };
+                return Ok(Self::builtin_call(bname, vec![left, to_f64(right)], Ty::Tensor, span));
+            } else if left.ty.is_numeric() && right.ty == Ty::Tensor {
+                return match op {
+                    BinOp::Add => Ok(Self::builtin_call("tensor_add_s", vec![right, to_f64(left)], Ty::Tensor, span)),
+                    BinOp::Mul => Ok(Self::builtin_call("tensor_mul_s", vec![right, to_f64(left)], Ty::Tensor, span)),
+                    BinOp::Sub => Ok(Self::builtin_call("tensor_rsub_s", vec![to_f64(left), right], Ty::Tensor, span)),
+                    BinOp::Div => Ok(Self::builtin_call("tensor_rdiv_s", vec![to_f64(left), right], Ty::Tensor, span)),
                     _ => unreachable!(),
                 };
             }
@@ -4118,8 +4510,8 @@ impl<'a> Checker<'a> {
                 let mut checked = vec![self.arg_str(&args[0])?];
                 for arg in args.iter().skip(1) {
                     let value = self.check_expr(arg, None)?;
-                    if value.ty != text && !value.ty.is_numeric() && value.ty != Ty::Bool && value.ty != Ty::List && value.ty != Ty::Map && value.ty != Ty::Array && value.ty != Ty::Model {
-                        return Err(CompileError::new(arg.span, "format fills {} with text, a number, bool, list, map, ndarray, or model"));
+                    if value.ty != text && !value.ty.is_numeric() && value.ty != Ty::Bool && value.ty != Ty::List && value.ty != Ty::Map && value.ty != Ty::Array && value.ty != Ty::Model && value.ty != Ty::Tensor && value.ty != Ty::Layer && value.ty != Ty::Image && value.ty != Ty::Dag && value.ty != Ty::Suite {
+                        return Err(CompileError::new(arg.span, "format fills {} with text, a number, bool, list, map, ndarray, model, tensor, layer, image, dag, or suite"));
                     }
                     checked.push(value);
                 }
@@ -4327,6 +4719,26 @@ impl<'a> Checker<'a> {
                     self.one_name(args, 1, span, name)?;
                     return Ok(Self::builtin_call(target, vec![first_probe], Ty::Array, span));
                 }
+            } else if first_probe.ty == Ty::Tensor {
+                if self.gpu {
+                    return Err(CompileError::new(span, "a gpu function cannot use a tensor"));
+                }
+                if name == "pow" {
+                    self.one_name(args, 2, span, "pow")?;
+                    return Ok(Self::builtin_call("tensor_pow", vec![first_probe, self.arg_f64(&args[1])?], Ty::Tensor, span));
+                }
+                let t_fn = match name {
+                    "abs" => Some("tensor_abs"),
+                    "sqrt" => Some("tensor_sqrt"),
+                    "exp" => Some("tensor_exp"),
+                    "log" => Some("tensor_log"),
+                    "tanh" => Some("tensor_tanh"),
+                    _ => None,
+                };
+                if let Some(target) = t_fn {
+                    self.one_name(args, 1, span, name)?;
+                    return Ok(Self::builtin_call(target, vec![first_probe], Ty::Tensor, span));
+                }
             }
         }
         let need = crate::math::arity(form);
@@ -4518,6 +4930,86 @@ impl<'a> Checker<'a> {
         Ok(expr)
     }
 
+    fn arg_tensor(&mut self, arg: &ast::Expr, span: Span, name: &str) -> Result<ir::Expr> {
+        let expr = self.check_expr(arg, None)?;
+        if expr.ty != Ty::Tensor {
+            return Err(CompileError::new(span, format!("{name} expects a tensor")));
+        }
+        Ok(expr)
+    }
+
+    fn arg_layer(&mut self, arg: &ast::Expr, span: Span, name: &str) -> Result<ir::Expr> {
+        let expr = self.check_expr(arg, None)?;
+        if expr.ty != Ty::Layer {
+            return Err(CompileError::new(span, format!("{name} expects a layer")));
+        }
+        Ok(expr)
+    }
+
+    fn arg_optim(&mut self, arg: &ast::Expr, span: Span, name: &str) -> Result<ir::Expr> {
+        let expr = self.check_expr(arg, None)?;
+        if expr.ty != Ty::Optim {
+            return Err(CompileError::new(span, format!("{name} expects an optimizer")));
+        }
+        Ok(expr)
+    }
+
+    fn arg_vocab(&mut self, arg: &ast::Expr, span: Span, name: &str) -> Result<ir::Expr> {
+        let expr = self.check_expr(arg, None)?;
+        if expr.ty != Ty::Vocab {
+            return Err(CompileError::new(span, format!("{name} expects a vocab")));
+        }
+        Ok(expr)
+    }
+
+    fn arg_vidx(&mut self, arg: &ast::Expr, span: Span, name: &str) -> Result<ir::Expr> {
+        let expr = self.check_expr(arg, None)?;
+        if expr.ty != Ty::VecIndex {
+            return Err(CompileError::new(span, format!("{name} expects a vector index")));
+        }
+        Ok(expr)
+    }
+
+    fn arg_img(&mut self, arg: &ast::Expr, span: Span, name: &str) -> Result<ir::Expr> {
+        let expr = self.check_expr(arg, None)?;
+        if expr.ty != Ty::Image {
+            return Err(CompileError::new(span, format!("{name} expects an image")));
+        }
+        Ok(expr)
+    }
+
+    fn arg_dom(&mut self, arg: &ast::Expr, span: Span, name: &str) -> Result<ir::Expr> {
+        let expr = self.check_expr(arg, None)?;
+        if expr.ty != Ty::Dom {
+            return Err(CompileError::new(span, format!("{name} expects an XML/HTML dom handle")));
+        }
+        Ok(expr)
+    }
+
+    fn arg_dag(&mut self, arg: &ast::Expr, span: Span, name: &str) -> Result<ir::Expr> {
+        let expr = self.check_expr(arg, None)?;
+        if expr.ty != Ty::Dag {
+            return Err(CompileError::new(span, format!("{name} expects a dag handle")));
+        }
+        Ok(expr)
+    }
+
+    fn arg_cli(&mut self, arg: &ast::Expr, span: Span, name: &str) -> Result<ir::Expr> {
+        let expr = self.check_expr(arg, None)?;
+        if expr.ty != Ty::Cli {
+            return Err(CompileError::new(span, format!("{name} expects a cli handle")));
+        }
+        Ok(expr)
+    }
+
+    fn arg_suite(&mut self, arg: &ast::Expr, span: Span, name: &str) -> Result<ir::Expr> {
+        let expr = self.check_expr(arg, None)?;
+        if expr.ty != Ty::Suite {
+            return Err(CompileError::new(span, format!("{name} expects a test suite handle")));
+        }
+        Ok(expr)
+    }
+
     fn arg_fn_sig(&mut self, arg: &ast::Expr, span: Span, name: &str, want_params: &[Ty], want_ret: &Ty, desc: &str) -> Result<ir::Expr> {
         let ast::ExprKind::Var(fname) = &arg.kind else {
             return Err(CompileError::new(span, format!("{name} expects a function name ({desc})")));
@@ -4649,8 +5141,18 @@ impl<'a> Checker<'a> {
                     Ty::Dash => "dash_free",
                     Ty::Array => "nd_free",
                     Ty::Model => "ml_free",
+                    Ty::Tensor => "tensor_free",
+                    Ty::Layer => "layer_free",
+                    Ty::Optim => "optim_free",
+                    Ty::Vocab => "vocab_free",
+                    Ty::VecIndex => "vidx_free",
+                    Ty::Image => "img_free",
+                    Ty::Dom => "dom_free",
+                    Ty::Dag => "dag_free",
+                    Ty::Cli => "cli_free",
+                    Ty::Suite => "suite_free",
                     Ty::Ptr(_) => "data_free",
-                    _ => return Err(CompileError::new(span, "free expects a table, list, map, db, app, ws, chart, dash, ndarray, model, or text")),
+                    _ => return Err(CompileError::new(span, "free expects a table, list, map, db, app, ws, chart, dash, ndarray, model, tensor, layer, optim, vocab, vecindex, image, dom, dag, cli, suite, or text")),
                 };
                 return Ok(Some(Self::builtin_call(target, vec![first], Ty::Void, span)));
             }
@@ -4798,13 +5300,18 @@ impl<'a> Checker<'a> {
                     Ty::List => Ok(Some(Self::builtin_call("list_len", vec![first], Ty::I64, span))),
                     Ty::Map => Ok(Some(Self::builtin_call("dict_len", vec![first], Ty::I64, span))),
                     Ty::Array => Ok(Some(Self::builtin_call("nd_len", vec![first], Ty::I64, span))),
+                    Ty::Tensor => Ok(Some(Self::builtin_call("tensor_len", vec![first], Ty::I64, span))),
+                    Ty::VecIndex => Ok(Some(Self::builtin_call("vidx_len", vec![first], Ty::I64, span))),
                     _ => self.check_builtin("text_len", args, span).map(Some),
                 };
             }
             "value_size" => {
                 if let Some(a0) = args.first() {
-                    if self.check_expr(a0, None)?.ty == Ty::Array {
-                        return self.check_core_builtin("nd_size", args, span);
+                    match self.check_expr(a0, None)?.ty {
+                        Ty::Array => return self.check_core_builtin("nd_size", args, span),
+                        Ty::Tensor => return self.check_core_builtin("tensor_size", args, span),
+                        Ty::Vocab => return self.check_core_builtin("vocab_size", args, span),
+                        _ => {}
                     }
                 }
                 return self.check_core_builtin("viz_size", args, span);
@@ -4830,9 +5337,14 @@ impl<'a> Checker<'a> {
             | "value_cumsum" | "value_cumprod" => {
                 let suffix = &name["value_".len()..];
                 if let Some(a0) = args.first() {
-                    if self.check_expr(a0, None)?.ty == Ty::Array {
+                    let t0 = self.check_expr(a0, None)?.ty;
+                    if t0 == Ty::Array {
                         let nd_name = if suffix == "stdev" { "nd_std".to_string() } else { format!("nd_{suffix}") };
                         return self.check_core_builtin(&nd_name, args, span);
+                    }
+                    if t0 == Ty::Tensor && matches!(suffix, "sum" | "mean" | "transpose") {
+                        let t_name = format!("tensor_{suffix}");
+                        return self.check_core_builtin(&t_name, args, span);
                     }
                 }
                 let csv_name = format!("csv_{suffix}");
@@ -4886,8 +5398,10 @@ impl<'a> Checker<'a> {
                         Ty::List => return self.check_core_builtin("list_set", args, span),
                         Ty::Map => return self.check_core_builtin("map_set", args, span),
                         Ty::Array => return self.check_core_builtin("nd_set", args, span),
+                        Ty::Tensor => return self.check_core_builtin("tensor_set", args, span),
                         Ty::WebApp => return self.check_core_builtin("web_set_config", args, span),
                         Ty::WebCtx => return self.check_core_builtin("web_local_set", args, span),
+                        Ty::Dag => return self.check_core_builtin("dag_set", args, span),
                         _ => {}
                     }
                 }
@@ -4958,22 +5472,61 @@ impl<'a> Checker<'a> {
                         Ty::List => return self.check_core_builtin("list_get", args, span),
                         Ty::Map => return self.check_core_builtin("map_get", args, span),
                         Ty::Array => return self.check_core_builtin("nd_get", args, span),
+                        Ty::Tensor => return self.check_core_builtin("tensor_get", args, span),
                         Ty::WebApp => return self.check_core_builtin("web_get", args, span),
                         Ty::WebCtx => return self.check_core_builtin("web_local_get", args, span),
+                        Ty::Dag => return self.check_core_builtin("dag_get", args, span),
+                        Ty::Cli => return self.check_core_builtin("cli_get", args, span),
                         _ => {}
                     }
                 }
-                return Err(CompileError::new(span, "get expects a list, map, ndarray, app, or web context"));
+                return Err(CompileError::new(span, "get expects a list, map, ndarray, tensor, app, web context, dag, or cli"));
             }
             "value_has" => {
                 if let Some(a0) = args.first() {
                     match self.check_expr(a0, None)?.ty {
                         Ty::List => return self.check_core_builtin("list_has", args, span),
                         Ty::Map => return self.check_core_builtin("map_has", args, span),
+                        Ty::Dag => return self.check_core_builtin("dag_has", args, span),
+                        Ty::Cli => return self.check_core_builtin("cli_has", args, span),
                         _ => {}
                     }
                 }
-                return Err(CompileError::new(span, "has expects a list or map"));
+                return Err(CompileError::new(span, "has expects a list, map, dag, or cli"));
+            }
+            "value_count" => {
+                if let Some(a0) = args.first() {
+                    if self.check_expr(a0, None)?.ty == Ty::Dom {
+                        return self.check_core_builtin("dom_count", args, span);
+                    }
+                }
+                return Ok(None);
+            }
+            "value_status" => {
+                if let Some(a0) = args.first() {
+                    if self.check_expr(a0, None)?.ty == Ty::Dag {
+                        return self.check_core_builtin("dag_status", args, span);
+                    }
+                }
+                return self.check_core_builtin("web_status", args, span);
+            }
+            "value_text" => {
+                if let Some(a0) = args.first() {
+                    if self.check_expr(a0, None)?.ty == Ty::Dom {
+                        return self.check_core_builtin("dom_text", args, span);
+                    }
+                }
+                return self.check_core_builtin("web_resp_text", args, span);
+            }
+            "value_report" => {
+                if let Some(a0) = args.first() {
+                    match self.check_expr(a0, None)?.ty {
+                        Ty::Dag => return self.check_core_builtin("dag_report", args, span),
+                        Ty::Suite => return self.check_core_builtin("suite_report", args, span),
+                        _ => {}
+                    }
+                }
+                return Err(CompileError::new(span, "report expects a dag or test suite"));
             }
             "value_del" => {
                 if let Some(a0) = args.first() {
@@ -5026,8 +5579,18 @@ impl<'a> Checker<'a> {
                     return Ok(Some(Self::builtin_call("nd_text", vec![val], text, span)));
                 } else if val.ty == Ty::Model {
                     return Ok(Some(Self::builtin_call("ml_summary", vec![val], text, span)));
+                } else if val.ty == Ty::Tensor {
+                    return Ok(Some(Self::builtin_call("tensor_text", vec![val], text, span)));
+                } else if val.ty == Ty::Layer {
+                    return Ok(Some(Self::builtin_call("layer_summary", vec![val], text, span)));
+                } else if val.ty == Ty::Image {
+                    return Ok(Some(Self::builtin_call("img_summary", vec![val], text, span)));
+                } else if val.ty == Ty::Dag {
+                    return Ok(Some(Self::builtin_call("dag_summary", vec![val], text, span)));
+                } else if val.ty == Ty::Suite {
+                    return Ok(Some(Self::builtin_call("suite_report", vec![val], text, span)));
                 }
-                return Err(CompileError::new(span, "to_text expects text, a number, bool, list, map, table, ndarray, or model"));
+                return Err(CompileError::new(span, "to_text expects text, a number, bool, list, map, table, ndarray, model, tensor, layer, image, dag, or suite"));
             }
             "to_int" => {
                 self.one_name(args, 1, span, name)?;
@@ -6550,6 +7113,1165 @@ impl<'a> Checker<'a> {
                     self.arg_i64(&args[4])?
                 };
                 return Ok(Some(Self::builtin_call("ml_cross_val_score", vec![m, x, y, kf, sd], Ty::Array, span)));
+            }
+            /* --- Step 9 Polymorphic Dispatchers --- */
+            "value_histogram" => {
+                if let Some(a0) = args.first() {
+                    if self.check_expr(a0, None)?.ty == Ty::Image {
+                        return self.check_core_builtin("img_histogram", args, span);
+                    }
+                }
+                return self.check_builtin("csv_histogram", args, span).map(Some);
+            }
+            "value_save_png" => {
+                if let Some(a0) = args.first() {
+                    if self.check_expr(a0, None)?.ty == Ty::Image {
+                        return self.check_core_builtin("img_save_png", args, span);
+                    }
+                }
+                return self.check_core_builtin("viz_save_png", args, span);
+            }
+            "value_ndim" => {
+                if let Some(a0) = args.first() {
+                    if self.check_expr(a0, None)?.ty == Ty::Tensor {
+                        return self.check_core_builtin("tensor_ndim", args, span);
+                    }
+                }
+                return self.check_core_builtin("nd_ndim", args, span);
+            }
+            "value_shape" => {
+                if let Some(a0) = args.first() {
+                    if self.check_expr(a0, None)?.ty == Ty::Tensor {
+                        return self.check_core_builtin("tensor_shape", args, span);
+                    }
+                }
+                return self.check_core_builtin("nd_shape", args, span);
+            }
+            "value_at2" => {
+                if let Some(a0) = args.first() {
+                    if self.check_expr(a0, None)?.ty == Ty::Tensor {
+                        return self.check_core_builtin("tensor_get2", args, span);
+                    }
+                }
+                return self.check_core_builtin("nd_at2", args, span);
+            }
+            "value_set2" => {
+                if let Some(a0) = args.first() {
+                    if self.check_expr(a0, None)?.ty == Ty::Tensor {
+                        return self.check_core_builtin("tensor_set2", args, span);
+                    }
+                }
+                return self.check_core_builtin("nd_set2", args, span);
+            }
+            "value_reshape" => {
+                if let Some(a0) = args.first() {
+                    if self.check_expr(a0, None)?.ty == Ty::Tensor {
+                        return self.check_core_builtin("tensor_reshape", args, span);
+                    }
+                }
+                return self.check_core_builtin("nd_reshape", args, span);
+            }
+            "value_add" => {
+                if let Some(a0) = args.first() {
+                    match self.check_expr(a0, None)?.ty {
+                        Ty::Tensor => return self.check_core_builtin("tensor_add", args, span),
+                        Ty::Layer => return self.check_core_builtin("layer_add", args, span),
+                        Ty::Optim => {
+                            self.one_name(args, 2, span, "add")?;
+                            let o = self.arg_optim(&args[0], span, "add")?;
+                            let item = self.check_expr(&args[1], None)?;
+                            return match item.ty {
+                                Ty::Layer => Ok(Some(Self::builtin_call("optim_add_layer", vec![o, item], Ty::Void, span))),
+                                Ty::Tensor => Ok(Some(Self::builtin_call("optim_add_tensor", vec![o, item], Ty::Void, span))),
+                                _ => Err(CompileError::new(span, "optim.add expects a layer or tensor")),
+                            };
+                        }
+                        Ty::VecIndex => return self.check_core_builtin("vidx_add", args, span),
+                        _ => {}
+                    }
+                }
+                return self.check_core_builtin("nd_add", args, span);
+            }
+            "value_sub" => {
+                if let Some(a0) = args.first() {
+                    if self.check_expr(a0, None)?.ty == Ty::Tensor {
+                        return self.check_core_builtin("tensor_sub", args, span);
+                    }
+                }
+                return self.check_core_builtin("nd_sub", args, span);
+            }
+            "value_mul" => {
+                if let Some(a0) = args.first() {
+                    if self.check_expr(a0, None)?.ty == Ty::Tensor {
+                        return self.check_core_builtin("tensor_mul", args, span);
+                    }
+                }
+                return self.check_core_builtin("nd_mul", args, span);
+            }
+            "value_div" => {
+                if let Some(a0) = args.first() {
+                    if self.check_expr(a0, None)?.ty == Ty::Tensor {
+                        return self.check_core_builtin("tensor_div", args, span);
+                    }
+                }
+                return self.check_core_builtin("nd_div", args, span);
+            }
+            "value_neg" => {
+                if let Some(a0) = args.first() {
+                    if self.check_expr(a0, None)?.ty == Ty::Tensor {
+                        return self.check_core_builtin("tensor_neg", args, span);
+                    }
+                }
+                return self.check_core_builtin("nd_neg", args, span);
+            }
+            "value_sum_axis" => {
+                if let Some(a0) = args.first() {
+                    if self.check_expr(a0, None)?.ty == Ty::Tensor {
+                        return self.check_core_builtin("tensor_sum_axis", args, span);
+                    }
+                }
+                return self.check_core_builtin("nd_sum_axis", args, span);
+            }
+            "value_mean_axis" => {
+                if let Some(a0) = args.first() {
+                    if self.check_expr(a0, None)?.ty == Ty::Tensor {
+                        return self.check_core_builtin("tensor_mean_axis", args, span);
+                    }
+                }
+                return self.check_core_builtin("nd_mean_axis", args, span);
+            }
+            "value_matmul" => {
+                if let Some(a0) = args.first() {
+                    if self.check_expr(a0, None)?.ty == Ty::Tensor {
+                        return self.check_core_builtin("tensor_matmul", args, span);
+                    }
+                }
+                return self.check_core_builtin("nd_matmul", args, span);
+            }
+            "value_fit" => {
+                if let Some(a0) = args.first() {
+                    if self.check_expr(a0, None)?.ty == Ty::Vocab {
+                        return self.check_core_builtin("vocab_fit", args, span);
+                    }
+                }
+                return self.check_core_builtin("ml_fit_any", args, span);
+            }
+            "value_summary" => {
+                if let Some(a0) = args.first() {
+                    match self.check_expr(a0, None)?.ty {
+                        Ty::Layer => return self.check_core_builtin("layer_summary", args, span),
+                        Ty::Image => return self.check_core_builtin("img_summary", args, span),
+                        Ty::Dag => return self.check_core_builtin("dag_summary", args, span),
+                        _ => {}
+                    }
+                }
+                return self.check_core_builtin("ml_summary", args, span);
+            }
+            "value_save" => {
+                if let Some(a0) = args.first() {
+                    match self.check_expr(a0, None)?.ty {
+                        Ty::Layer => return self.check_core_builtin("layer_save", args, span),
+                        Ty::VecIndex => return self.check_core_builtin("vidx_save", args, span),
+                        _ => {}
+                    }
+                }
+                return self.check_core_builtin("ml_save", args, span);
+            }
+            "value_zero_grad" => {
+                if let Some(a0) = args.first() {
+                    match self.check_expr(a0, None)?.ty {
+                        Ty::Optim => return self.check_core_builtin("optim_zero_grad", args, span),
+                        Ty::Tensor => return self.check_core_builtin("tensor_zero_grad", args, span),
+                        _ => {}
+                    }
+                }
+                return Err(CompileError::new(span, "zero_grad expects an optimizer or tensor"));
+            }
+            "value_to_ndarray" => {
+                if let Some(a0) = args.first() {
+                    match self.check_expr(a0, None)?.ty {
+                        Ty::Image => return self.check_core_builtin("img_to_ndarray", args, span),
+                        Ty::Tensor => return self.check_core_builtin("tensor_to_ndarray", args, span),
+                        _ => {}
+                    }
+                }
+                return Err(CompileError::new(span, "to_ndarray expects a tensor or image"));
+            }
+            /* --- Deep Learning & Autograd (`nn.*`, `tensor`, `layer`, `optim`) --- */
+            "nn_seed" => {
+                self.one_name(args, 1, span, "nn.seed")?;
+                return Ok(Some(Self::builtin_call("nn_seed", vec![self.arg_i64(&args[0])?], Ty::Void, span)));
+            }
+            "nn_gpu_available" => {
+                self.one_name(args, 0, span, "nn.gpu_available")?;
+                return Ok(Some(Self::builtin_call("nn_gpu_available", vec![], Ty::Bool, span)));
+            }
+            "nn_use_gpu" => {
+                self.one_name(args, 1, span, "nn.use_gpu")?;
+                return Ok(Some(Self::builtin_call("nn_use_gpu", vec![self.arg_bool(&args[0], span, "nn.use_gpu")?], Ty::Bool, span)));
+            }
+            "nn_device" => {
+                self.one_name(args, 0, span, "nn.device")?;
+                return Ok(Some(Self::builtin_call("nn_device", vec![], text, span)));
+            }
+            "nn_set_grad" => {
+                self.one_name(args, 1, span, "nn.set_grad")?;
+                return Ok(Some(Self::builtin_call("nn_set_grad", vec![self.arg_bool(&args[0], span, "nn.set_grad")?], Ty::Void, span)));
+            }
+            "nn_clear_graph" => {
+                self.one_name(args, 0, span, "nn.clear_graph")?;
+                return Ok(Some(Self::builtin_call("nn_clear_graph", vec![], Ty::Void, span)));
+            }
+            "nn_tensor" | "nn_zeros" | "nn_ones" | "nn_rand" => {
+                if args.is_empty() || args.len() > 2 {
+                    return Err(CompileError::new(span, format!("{name} expects 1 or 2 arguments (spec, requires_grad)")));
+                }
+                let s = self.arg_str(&args[0])?;
+                let rg = if args.len() == 2 {
+                    self.arg_bool(&args[1], span, name)?
+                } else {
+                    ir::Expr { kind: ir::ExprKind::Bool(false), ty: Ty::Bool, span }
+                };
+                return Ok(Some(Self::builtin_call(name, vec![s, rg], Ty::Tensor, span)));
+            }
+            "nn_from_ndarray" => {
+                if args.is_empty() || args.len() > 2 {
+                    return Err(CompileError::new(span, "nn.from_ndarray expects 1 or 2 arguments (arr, requires_grad)"));
+                }
+                let a = self.arg_array(&args[0], span, "nn.from_ndarray")?;
+                let rg = if args.len() == 2 {
+                    self.arg_bool(&args[1], span, "nn.from_ndarray")?
+                } else {
+                    ir::Expr { kind: ir::ExprKind::Bool(false), ty: Ty::Bool, span }
+                };
+                return Ok(Some(Self::builtin_call("nn_from_ndarray", vec![a, rg], Ty::Tensor, span)));
+            }
+            "nn_randn" => {
+                if args.is_empty() || args.len() > 3 {
+                    return Err(CompileError::new(span, "nn.randn expects 1 to 3 arguments (shape[, scale, requires_grad])"));
+                }
+                let sh = self.arg_str(&args[0])?;
+                let (sc, rg) = if args.len() == 1 {
+                    (
+                        ir::Expr { kind: ir::ExprKind::Float(1.0), ty: Ty::F64, span },
+                        ir::Expr { kind: ir::ExprKind::Bool(false), ty: Ty::Bool, span },
+                    )
+                } else if args.len() == 2 {
+                    let probe = self.check_expr(&args[1], None)?;
+                    if probe.ty == Ty::Bool {
+                        (ir::Expr { kind: ir::ExprKind::Float(1.0), ty: Ty::F64, span }, probe)
+                    } else {
+                        (self.arg_f64(&args[1])?, ir::Expr { kind: ir::ExprKind::Bool(false), ty: Ty::Bool, span })
+                    }
+                } else {
+                    (self.arg_f64(&args[1])?, self.arg_bool(&args[2], span, "nn.randn")?)
+                };
+                return Ok(Some(Self::builtin_call("nn_randn", vec![sh, sc, rg], Ty::Tensor, span)));
+            }
+            "nn_mse_loss" | "nn_mae_loss" | "nn_bce_loss" | "nn_cross_entropy" => {
+                self.one_name(args, 2, span, name)?;
+                let a = self.arg_tensor(&args[0], span, name)?;
+                let b = self.arg_tensor(&args[1], span, name)?;
+                return Ok(Some(Self::builtin_call(name, vec![a, b], Ty::Tensor, span)));
+            }
+            "tensor_backward" | "tensor_zero_grad" | "tensor_free" => {
+                self.one_name(args, 1, span, name)?;
+                let t = self.arg_tensor(&args[0], span, name)?;
+                return Ok(Some(Self::builtin_call(name, vec![t], Ty::Void, span)));
+            }
+            "tensor_item" => {
+                self.one_name(args, 1, span, "item")?;
+                let t = self.arg_tensor(&args[0], span, "item")?;
+                return Ok(Some(Self::builtin_call("tensor_item", vec![t], Ty::F64, span)));
+            }
+            "tensor_ndim" | "tensor_size" | "tensor_len" => {
+                self.one_name(args, 1, span, name)?;
+                let t = self.arg_tensor(&args[0], span, name)?;
+                return Ok(Some(Self::builtin_call(name, vec![t], Ty::I64, span)));
+            }
+            "tensor_shape" | "tensor_text" => {
+                self.one_name(args, 1, span, name)?;
+                let t = self.arg_tensor(&args[0], span, name)?;
+                return Ok(Some(Self::builtin_call(name, vec![t], text, span)));
+            }
+            "tensor_grad" | "tensor_to_ndarray" => {
+                self.one_name(args, 1, span, name)?;
+                let t = self.arg_tensor(&args[0], span, name)?;
+                return Ok(Some(Self::builtin_call(name, vec![t], Ty::Array, span)));
+            }
+            "tensor_get" => {
+                self.one_name(args, 2, span, "get")?;
+                let t = self.arg_tensor(&args[0], span, "get")?;
+                return Ok(Some(Self::builtin_call("tensor_get", vec![t, self.arg_i64(&args[1])?], Ty::F64, span)));
+            }
+            "tensor_get2" => {
+                self.one_name(args, 3, span, "at")?;
+                let t = self.arg_tensor(&args[0], span, "at")?;
+                return Ok(Some(Self::builtin_call("tensor_get2", vec![t, self.arg_i64(&args[1])?, self.arg_i64(&args[2])?], Ty::F64, span)));
+            }
+            "tensor_set" => {
+                self.one_name(args, 3, span, "set")?;
+                let t = self.arg_tensor(&args[0], span, "set")?;
+                return Ok(Some(Self::builtin_call("tensor_set", vec![t, self.arg_i64(&args[1])?, self.arg_f64(&args[2])?], Ty::Void, span)));
+            }
+            "tensor_set2" => {
+                self.one_name(args, 4, span, "set2")?;
+                let t = self.arg_tensor(&args[0], span, "set2")?;
+                return Ok(Some(Self::builtin_call("tensor_set2", vec![t, self.arg_i64(&args[1])?, self.arg_i64(&args[2])?, self.arg_f64(&args[3])?], Ty::Void, span)));
+            }
+            "tensor_detach" | "tensor_neg" | "tensor_transpose" | "tensor_sum" | "tensor_mean"
+            | "tensor_exp" | "tensor_log" | "tensor_sqrt" | "tensor_abs"
+            | "tensor_relu" | "tensor_sigmoid" | "tensor_tanh" | "tensor_gelu" | "tensor_silu"
+            | "tensor_softmax" | "tensor_log_softmax" => {
+                self.one_name(args, 1, span, name)?;
+                let t = self.arg_tensor(&args[0], span, name)?;
+                return Ok(Some(Self::builtin_call(name, vec![t], Ty::Tensor, span)));
+            }
+            "tensor_leaky_relu" => {
+                if args.is_empty() || args.len() > 2 {
+                    return Err(CompileError::new(span, "leaky_relu expects 0 or 1 argument (alpha)"));
+                }
+                let t = self.arg_tensor(&args[0], span, "leaky_relu")?;
+                let alpha = if args.len() == 2 {
+                    self.arg_f64(&args[1])?
+                } else {
+                    ir::Expr { kind: ir::ExprKind::Float(0.01), ty: Ty::F64, span }
+                };
+                return Ok(Some(Self::builtin_call("tensor_leaky_relu", vec![t, alpha], Ty::Tensor, span)));
+            }
+            "tensor_add" | "tensor_sub" | "tensor_mul" | "tensor_div" | "tensor_matmul" => {
+                self.one_name(args, 2, span, name)?;
+                let a = self.arg_tensor(&args[0], span, name)?;
+                let b = self.arg_tensor(&args[1], span, name)?;
+                return Ok(Some(Self::builtin_call(name, vec![a, b], Ty::Tensor, span)));
+            }
+            "tensor_reshape" => {
+                self.one_name(args, 2, span, "reshape")?;
+                let t = self.arg_tensor(&args[0], span, "reshape")?;
+                return Ok(Some(Self::builtin_call("tensor_reshape", vec![t, self.arg_str(&args[1])?], Ty::Tensor, span)));
+            }
+            "tensor_sum_axis" | "tensor_mean_axis" => {
+                self.one_name(args, 2, span, name)?;
+                let t = self.arg_tensor(&args[0], span, name)?;
+                return Ok(Some(Self::builtin_call(name, vec![t, self.arg_i64(&args[1])?], Ty::Tensor, span)));
+            }
+            "tensor_pow" => {
+                self.one_name(args, 2, span, "pow")?;
+                let t = self.arg_tensor(&args[0], span, "pow")?;
+                return Ok(Some(Self::builtin_call("tensor_pow", vec![t, self.arg_f64(&args[1])?], Ty::Tensor, span)));
+            }
+            "nn_linear" | "nn_rnn" | "nn_rnn_last" | "nn_embedding" => {
+                self.one_name(args, 2, span, name)?;
+                return Ok(Some(Self::builtin_call(name, vec![self.arg_i64(&args[0])?, self.arg_i64(&args[1])?], Ty::Layer, span)));
+            }
+            "nn_conv2d" => {
+                if args.len() < 3 || args.len() > 5 {
+                    return Err(CompileError::new(span, "nn.conv2d expects 3 to 5 arguments (in_ch, out_ch, kernel[, stride, padding])"));
+                }
+                let ic = self.arg_i64(&args[0])?;
+                let oc = self.arg_i64(&args[1])?;
+                let ks = self.arg_i64(&args[2])?;
+                let st = if args.len() >= 4 { self.arg_i64(&args[3])? } else { ir::Expr { kind: ir::ExprKind::Int(1), ty: Ty::I64, span } };
+                let pd = if args.len() >= 5 { self.arg_i64(&args[4])? } else { ir::Expr { kind: ir::ExprKind::Int(0), ty: Ty::I64, span } };
+                return Ok(Some(Self::builtin_call("nn_conv2d", vec![ic, oc, ks, st, pd], Ty::Layer, span)));
+            }
+            "nn_maxpool2d" => {
+                if args.is_empty() || args.len() > 2 {
+                    return Err(CompileError::new(span, "nn.maxpool2d expects 1 or 2 arguments (kernel[, stride])"));
+                }
+                let ks = self.arg_i64(&args[0])?;
+                let st = if args.len() == 2 { self.arg_i64(&args[1])? } else { ir::Expr { kind: ir::ExprKind::Int(0), ty: Ty::I64, span } };
+                return Ok(Some(Self::builtin_call("nn_maxpool2d", vec![ks, st], Ty::Layer, span)));
+            }
+            "nn_attention" => {
+                if args.is_empty() || args.len() > 2 {
+                    return Err(CompileError::new(span, "nn.attention expects 1 or 2 arguments (d_model[, n_heads])"));
+                }
+                let dm = self.arg_i64(&args[0])?;
+                let nh = if args.len() == 2 { self.arg_i64(&args[1])? } else { ir::Expr { kind: ir::ExprKind::Int(1), ty: Ty::I64, span } };
+                return Ok(Some(Self::builtin_call("nn_attention", vec![dm, nh], Ty::Layer, span)));
+            }
+            "nn_layernorm" => {
+                self.one_name(args, 1, span, "nn.layernorm")?;
+                return Ok(Some(Self::builtin_call("nn_layernorm", vec![self.arg_i64(&args[0])?], Ty::Layer, span)));
+            }
+            "nn_dropout" => {
+                if args.len() > 1 {
+                    return Err(CompileError::new(span, "nn.dropout expects 0 or 1 argument (p)"));
+                }
+                let p = if args.is_empty() { ir::Expr { kind: ir::ExprKind::Float(0.5), ty: Ty::F64, span } } else { self.arg_f64(&args[0])? };
+                return Ok(Some(Self::builtin_call("nn_dropout", vec![p], Ty::Layer, span)));
+            }
+            "nn_flatten" | "nn_act_relu" | "nn_act_gelu" | "nn_act_tanh" | "nn_act_sigmoid" | "nn_sequential" => {
+                self.one_name(args, 0, span, name)?;
+                return Ok(Some(Self::builtin_call(name, vec![], Ty::Layer, span)));
+            }
+            "layer_add" => {
+                self.one_name(args, 2, span, "add")?;
+                let seq = self.arg_layer(&args[0], span, "add")?;
+                let ch = self.arg_layer(&args[1], span, "add")?;
+                return Ok(Some(Self::builtin_call("layer_add", vec![seq, ch], Ty::Void, span)));
+            }
+            "layer_train" => {
+                self.one_name(args, 2, span, "train")?;
+                let l = self.arg_layer(&args[0], span, "train")?;
+                return Ok(Some(Self::builtin_call("layer_train", vec![l, self.arg_bool(&args[1], span, "train")?], Ty::Void, span)));
+            }
+            "layer_forward" => {
+                self.one_name(args, 2, span, "forward")?;
+                let l = self.arg_layer(&args[0], span, "forward")?;
+                let x = self.arg_tensor(&args[1], span, "forward")?;
+                return Ok(Some(Self::builtin_call("layer_forward", vec![l, x], Ty::Tensor, span)));
+            }
+            "layer_weight" | "layer_bias" => {
+                self.one_name(args, 1, span, name)?;
+                let l = self.arg_layer(&args[0], span, name)?;
+                return Ok(Some(Self::builtin_call(name, vec![l], Ty::Tensor, span)));
+            }
+            "layer_param_count" => {
+                self.one_name(args, 1, span, "param_count")?;
+                let l = self.arg_layer(&args[0], span, "param_count")?;
+                return Ok(Some(Self::builtin_call("layer_param_count", vec![l], Ty::I64, span)));
+            }
+            "layer_summary" => {
+                self.one_name(args, 1, span, "summary")?;
+                let l = self.arg_layer(&args[0], span, "summary")?;
+                return Ok(Some(Self::builtin_call("layer_summary", vec![l], text, span)));
+            }
+            "layer_save" | "layer_load" => {
+                self.one_name(args, 2, span, name)?;
+                let l = self.arg_layer(&args[0], span, name)?;
+                return Ok(Some(Self::builtin_call(name, vec![l, self.arg_str(&args[1])?], Ty::Bool, span)));
+            }
+            "layer_free" => {
+                self.one_name(args, 1, span, "free")?;
+                let l = self.arg_layer(&args[0], span, "free")?;
+                return Ok(Some(Self::builtin_call("layer_free", vec![l], Ty::Void, span)));
+            }
+            "nn_sgd" => {
+                if args.len() > 3 {
+                    return Err(CompileError::new(span, "nn.sgd expects 0 to 3 arguments (lr[, momentum, weight_decay])"));
+                }
+                let lr = if args.is_empty() { ir::Expr { kind: ir::ExprKind::Float(0.01), ty: Ty::F64, span } } else { self.arg_f64(&args[0])? };
+                let mom = if args.len() < 2 { ir::Expr { kind: ir::ExprKind::Float(0.0), ty: Ty::F64, span } } else { self.arg_f64(&args[1])? };
+                let wd = if args.len() < 3 { ir::Expr { kind: ir::ExprKind::Float(0.0), ty: Ty::F64, span } } else { self.arg_f64(&args[2])? };
+                return Ok(Some(Self::builtin_call("nn_sgd", vec![lr, mom, wd], Ty::Optim, span)));
+            }
+            "nn_adam" => {
+                if args.len() > 4 {
+                    return Err(CompileError::new(span, "nn.adam expects 0 to 4 arguments (lr[, beta1, beta2, weight_decay])"));
+                }
+                let lr = if args.is_empty() { ir::Expr { kind: ir::ExprKind::Float(0.001), ty: Ty::F64, span } } else { self.arg_f64(&args[0])? };
+                let b1 = if args.len() < 2 { ir::Expr { kind: ir::ExprKind::Float(0.9), ty: Ty::F64, span } } else { self.arg_f64(&args[1])? };
+                let b2 = if args.len() < 3 { ir::Expr { kind: ir::ExprKind::Float(0.999), ty: Ty::F64, span } } else { self.arg_f64(&args[2])? };
+                let wd = if args.len() < 4 { ir::Expr { kind: ir::ExprKind::Float(0.0), ty: Ty::F64, span } } else { self.arg_f64(&args[3])? };
+                return Ok(Some(Self::builtin_call("nn_adam", vec![lr, b1, b2, wd], Ty::Optim, span)));
+            }
+            "optim_add_tensor" => {
+                self.one_name(args, 2, span, "add_tensor")?;
+                let o = self.arg_optim(&args[0], span, "add_tensor")?;
+                let t = self.arg_tensor(&args[1], span, "add_tensor")?;
+                return Ok(Some(Self::builtin_call("optim_add_tensor", vec![o, t], Ty::Void, span)));
+            }
+            "optim_zero_grad" | "optim_step" | "optim_free" => {
+                self.one_name(args, 1, span, name)?;
+                let o = self.arg_optim(&args[0], span, name)?;
+                return Ok(Some(Self::builtin_call(name, vec![o], Ty::Void, span)));
+            }
+            "optim_clip_grad" | "optim_set_lr" => {
+                self.one_name(args, 2, span, name)?;
+                let o = self.arg_optim(&args[0], span, name)?;
+                return Ok(Some(Self::builtin_call(name, vec![o, self.arg_f64(&args[1])?], Ty::Void, span)));
+            }
+            /* --- NLP, Vocabulary, TF-IDF, BM25 & Vector Index (`nlp.*`) --- */
+            "nlp_tokenize" => {
+                self.one_name(args, 1, span, "nlp.tokenize")?;
+                return Ok(Some(Self::builtin_call("nlp_tokenize", vec![self.arg_str(&args[0])?], Ty::List, span)));
+            }
+            "nlp_ngrams" => {
+                self.one_name(args, 2, span, "nlp.ngrams")?;
+                let lst = self.arg_list(&args[0], span, "nlp.ngrams")?;
+                return Ok(Some(Self::builtin_call("nlp_ngrams", vec![lst, self.arg_i64(&args[1])?], Ty::List, span)));
+            }
+            "nlp_word_freq" => {
+                self.one_name(args, 1, span, "nlp.word_freq")?;
+                return Ok(Some(Self::builtin_call("nlp_word_freq", vec![self.arg_str(&args[0])?], Ty::Map, span)));
+            }
+            "nlp_dot_sim" | "nlp_cosine_sim" | "nlp_l2_dist" => {
+                self.one_name(args, 2, span, name)?;
+                let a = self.arg_array(&args[0], span, name)?;
+                let b = self.arg_array(&args[1], span, name)?;
+                return Ok(Some(Self::builtin_call(name, vec![a, b], Ty::F64, span)));
+            }
+            "nlp_bm25_search" => {
+                if args.len() < 2 || args.len() > 3 {
+                    return Err(CompileError::new(span, "nlp.bm25_search expects 2 or 3 arguments (docs, query[, top_k])"));
+                }
+                let docs = self.arg_list(&args[0], span, "nlp.bm25_search")?;
+                let q = self.arg_str(&args[1])?;
+                let k = if args.len() == 3 { self.arg_i64(&args[2])? } else { ir::Expr { kind: ir::ExprKind::Int(5), ty: Ty::I64, span } };
+                return Ok(Some(Self::builtin_call("nlp_bm25_search", vec![docs, q, k], Ty::Table, span)));
+            }
+            "nlp_vocab_new" => {
+                self.one_name(args, 0, span, "nlp.vocab")?;
+                return Ok(Some(Self::builtin_call("nlp_vocab_new", vec![], Ty::Vocab, span)));
+            }
+            "vocab_fit" => {
+                if args.len() < 2 || args.len() > 3 {
+                    return Err(CompileError::new(span, "vocab.fit expects 1 or 2 arguments (docs[, max_vocab])"));
+                }
+                let v = self.arg_vocab(&args[0], span, "fit")?;
+                let docs = self.arg_list(&args[1], span, "fit")?;
+                let mv = if args.len() == 3 { self.arg_i64(&args[2])? } else { ir::Expr { kind: ir::ExprKind::Int(0), ty: Ty::I64, span } };
+                return Ok(Some(Self::builtin_call("vocab_fit", vec![v, docs, mv], Ty::Void, span)));
+            }
+            "vocab_size" => {
+                self.one_name(args, 1, span, "size")?;
+                let v = self.arg_vocab(&args[0], span, "size")?;
+                return Ok(Some(Self::builtin_call("vocab_size", vec![v], Ty::I64, span)));
+            }
+            "vocab_encode" | "vocab_tfidf_query" => {
+                self.one_name(args, 2, span, name)?;
+                let v = self.arg_vocab(&args[0], span, name)?;
+                return Ok(Some(Self::builtin_call(name, vec![v, self.arg_str(&args[1])?], Ty::Array, span)));
+            }
+            "vocab_decode" => {
+                self.one_name(args, 2, span, "decode")?;
+                let v = self.arg_vocab(&args[0], span, "decode")?;
+                let ids = self.arg_array(&args[1], span, "decode")?;
+                return Ok(Some(Self::builtin_call("vocab_decode", vec![v, ids], text, span)));
+            }
+            "vocab_tfidf" => {
+                self.one_name(args, 2, span, "tfidf")?;
+                let v = self.arg_vocab(&args[0], span, "tfidf")?;
+                let docs = self.arg_list(&args[1], span, "tfidf")?;
+                return Ok(Some(Self::builtin_call("vocab_tfidf", vec![v, docs], Ty::Array, span)));
+            }
+            "vocab_embed" => {
+                if args.len() < 2 || args.len() > 3 {
+                    return Err(CompileError::new(span, "vocab.embed expects 1 or 2 arguments (text[, dim])"));
+                }
+                let v = self.arg_vocab(&args[0], span, "embed")?;
+                let s = self.arg_str(&args[1])?;
+                let d = if args.len() == 3 { self.arg_i64(&args[2])? } else { ir::Expr { kind: ir::ExprKind::Int(64), ty: Ty::I64, span } };
+                return Ok(Some(Self::builtin_call("vocab_embed", vec![v, s, d], Ty::Array, span)));
+            }
+            "vocab_free" => {
+                self.one_name(args, 1, span, "free")?;
+                let v = self.arg_vocab(&args[0], span, "free")?;
+                return Ok(Some(Self::builtin_call("vocab_free", vec![v], Ty::Void, span)));
+            }
+            "nlp_index_new" => {
+                self.one_name(args, 1, span, "nlp.index")?;
+                return Ok(Some(Self::builtin_call("nlp_index_new", vec![self.arg_i64(&args[0])?], Ty::VecIndex, span)));
+            }
+            "nlp_load_index" => {
+                self.one_name(args, 1, span, "nlp.load_index")?;
+                return Ok(Some(Self::builtin_call("nlp_load_index", vec![self.arg_str(&args[0])?], Ty::VecIndex, span)));
+            }
+            "vidx_add" => {
+                self.one_name(args, 3, span, "add")?;
+                let idx = self.arg_vidx(&args[0], span, "add")?;
+                let lb = self.arg_str(&args[1])?;
+                let vec = self.arg_array(&args[2], span, "add")?;
+                return Ok(Some(Self::builtin_call("vidx_add", vec![idx, lb, vec], Ty::Void, span)));
+            }
+            "vidx_len" => {
+                self.one_name(args, 1, span, "len")?;
+                let idx = self.arg_vidx(&args[0], span, "len")?;
+                return Ok(Some(Self::builtin_call("vidx_len", vec![idx], Ty::I64, span)));
+            }
+            "vidx_search" | "vidx_search_l2" => {
+                if args.len() < 2 || args.len() > 3 {
+                    return Err(CompileError::new(span, format!("{name} expects 1 or 2 arguments (query[, top_k])")));
+                }
+                let idx = self.arg_vidx(&args[0], span, name)?;
+                let q = self.arg_array(&args[1], span, name)?;
+                let k = if args.len() == 3 { self.arg_i64(&args[2])? } else { ir::Expr { kind: ir::ExprKind::Int(5), ty: Ty::I64, span } };
+                return Ok(Some(Self::builtin_call(name, vec![idx, q, k], Ty::Table, span)));
+            }
+            "vidx_save" => {
+                self.one_name(args, 2, span, "save")?;
+                let idx = self.arg_vidx(&args[0], span, "save")?;
+                return Ok(Some(Self::builtin_call("vidx_save", vec![idx, self.arg_str(&args[1])?], Ty::Bool, span)));
+            }
+            "vidx_free" => {
+                self.one_name(args, 1, span, "free")?;
+                let idx = self.arg_vidx(&args[0], span, "free")?;
+                return Ok(Some(Self::builtin_call("vidx_free", vec![idx], Ty::Void, span)));
+            }
+            /* --- Image Processing (`img.*`, `image`) --- */
+            "img_new" => {
+                if args.len() < 2 || args.len() > 6 {
+                    return Err(CompileError::new(span, "img.new expects 2 to 6 arguments (w, h[, r, g, b, a])"));
+                }
+                let w = self.arg_i64(&args[0])?;
+                let h = self.arg_i64(&args[1])?;
+                let r = if args.len() >= 3 { self.arg_i64(&args[2])? } else { ir::Expr { kind: ir::ExprKind::Int(0), ty: Ty::I64, span } };
+                let g = if args.len() >= 4 { self.arg_i64(&args[3])? } else { ir::Expr { kind: ir::ExprKind::Int(0), ty: Ty::I64, span } };
+                let b = if args.len() >= 5 { self.arg_i64(&args[4])? } else { ir::Expr { kind: ir::ExprKind::Int(0), ty: Ty::I64, span } };
+                let a = if args.len() >= 6 { self.arg_i64(&args[5])? } else { ir::Expr { kind: ir::ExprKind::Int(255), ty: Ty::I64, span } };
+                return Ok(Some(Self::builtin_call("img_new", vec![w, h, r, g, b, a], Ty::Image, span)));
+            }
+            "img_load" => {
+                self.one_name(args, 1, span, "img.load")?;
+                return Ok(Some(Self::builtin_call("img_load", vec![self.arg_str(&args[0])?], Ty::Image, span)));
+            }
+            "img_from_ndarray" => {
+                self.one_name(args, 1, span, "img.from_ndarray")?;
+                let a = self.arg_array(&args[0], span, "img.from_ndarray")?;
+                return Ok(Some(Self::builtin_call("img_from_ndarray", vec![a], Ty::Image, span)));
+            }
+            "img_save_png" | "img_save_ppm" => {
+                self.one_name(args, 2, span, name)?;
+                let im = self.arg_img(&args[0], span, name)?;
+                return Ok(Some(Self::builtin_call(name, vec![im, self.arg_str(&args[1])?], Ty::Bool, span)));
+            }
+            "img_width" | "img_height" => {
+                self.one_name(args, 1, span, name)?;
+                let im = self.arg_img(&args[0], span, name)?;
+                return Ok(Some(Self::builtin_call(name, vec![im], Ty::I64, span)));
+            }
+            "img_get_pixel" => {
+                self.one_name(args, 3, span, "get_pixel")?;
+                let im = self.arg_img(&args[0], span, "get_pixel")?;
+                return Ok(Some(Self::builtin_call("img_get_pixel", vec![im, self.arg_i64(&args[1])?, self.arg_i64(&args[2])?], Ty::List, span)));
+            }
+            "img_set_pixel" => {
+                if args.len() < 6 || args.len() > 7 {
+                    return Err(CompileError::new(span, "set_pixel expects (x, y, r, g, b[, a])"));
+                }
+                let im = self.arg_img(&args[0], span, "set_pixel")?;
+                let a = if args.len() == 7 { self.arg_i64(&args[6])? } else { ir::Expr { kind: ir::ExprKind::Int(255), ty: Ty::I64, span } };
+                return Ok(Some(Self::builtin_call("img_set_pixel", vec![im, self.arg_i64(&args[1])?, self.arg_i64(&args[2])?, self.arg_i64(&args[3])?, self.arg_i64(&args[4])?, self.arg_i64(&args[5])?, a], Ty::Void, span)));
+            }
+            "img_fill_rect" => {
+                if args.len() < 8 || args.len() > 9 {
+                    return Err(CompileError::new(span, "fill_rect expects (x, y, w, h, r, g, b[, a])"));
+                }
+                let im = self.arg_img(&args[0], span, "fill_rect")?;
+                let a = if args.len() == 9 { self.arg_i64(&args[8])? } else { ir::Expr { kind: ir::ExprKind::Int(255), ty: Ty::I64, span } };
+                return Ok(Some(Self::builtin_call("img_fill_rect", vec![im, self.arg_i64(&args[1])?, self.arg_i64(&args[2])?, self.arg_i64(&args[3])?, self.arg_i64(&args[4])?, self.arg_i64(&args[5])?, self.arg_i64(&args[6])?, self.arg_i64(&args[7])?, a], Ty::Void, span)));
+            }
+            "img_draw_circle" => {
+                if args.len() < 7 || args.len() > 8 {
+                    return Err(CompileError::new(span, "draw_circle expects (cx, cy, rad, r, g, b[, a])"));
+                }
+                let im = self.arg_img(&args[0], span, "draw_circle")?;
+                let a = if args.len() == 8 { self.arg_i64(&args[7])? } else { ir::Expr { kind: ir::ExprKind::Int(255), ty: Ty::I64, span } };
+                return Ok(Some(Self::builtin_call("img_draw_circle", vec![im, self.arg_i64(&args[1])?, self.arg_i64(&args[2])?, self.arg_i64(&args[3])?, self.arg_i64(&args[4])?, self.arg_i64(&args[5])?, self.arg_i64(&args[6])?, a], Ty::Void, span)));
+            }
+            "img_to_ndarray" | "img_histogram" => {
+                self.one_name(args, 1, span, name)?;
+                let im = self.arg_img(&args[0], span, name)?;
+                return Ok(Some(Self::builtin_call(name, vec![im], Ty::Array, span)));
+            }
+            "img_to_tensor" | "img_to_gray_tensor" => {
+                self.one_name(args, 1, span, name)?;
+                let im = self.arg_img(&args[0], span, name)?;
+                return Ok(Some(Self::builtin_call(name, vec![im], Ty::Tensor, span)));
+            }
+            "img_resize" => {
+                self.one_name(args, 3, span, "resize")?;
+                let im = self.arg_img(&args[0], span, "resize")?;
+                return Ok(Some(Self::builtin_call("img_resize", vec![im, self.arg_i64(&args[1])?, self.arg_i64(&args[2])?], Ty::Image, span)));
+            }
+            "img_crop" => {
+                self.one_name(args, 5, span, "crop")?;
+                let im = self.arg_img(&args[0], span, "crop")?;
+                return Ok(Some(Self::builtin_call("img_crop", vec![im, self.arg_i64(&args[1])?, self.arg_i64(&args[2])?, self.arg_i64(&args[3])?, self.arg_i64(&args[4])?], Ty::Image, span)));
+            }
+            "img_flip_h" | "img_flip_v" | "img_rotate90" | "img_grayscale" | "img_invert" | "img_sharpen" | "img_edges" => {
+                self.one_name(args, 1, span, name)?;
+                let im = self.arg_img(&args[0], span, name)?;
+                return Ok(Some(Self::builtin_call(name, vec![im], Ty::Image, span)));
+            }
+            "img_brightness" | "img_contrast" => {
+                self.one_name(args, 2, span, name)?;
+                let im = self.arg_img(&args[0], span, name)?;
+                return Ok(Some(Self::builtin_call(name, vec![im, self.arg_f64(&args[1])?], Ty::Image, span)));
+            }
+            "img_threshold" => {
+                self.one_name(args, 2, span, "threshold")?;
+                let im = self.arg_img(&args[0], span, "threshold")?;
+                return Ok(Some(Self::builtin_call("img_threshold", vec![im, self.arg_i64(&args[1])?], Ty::Image, span)));
+            }
+            "img_blur" => {
+                if args.is_empty() || args.len() > 2 {
+                    return Err(CompileError::new(span, "blur expects 0 or 1 argument (radius)"));
+                }
+                let im = self.arg_img(&args[0], span, "blur")?;
+                let rad = if args.len() == 2 { self.arg_i64(&args[1])? } else { ir::Expr { kind: ir::ExprKind::Int(1), ty: Ty::I64, span } };
+                return Ok(Some(Self::builtin_call("img_blur", vec![im, rad], Ty::Image, span)));
+            }
+            "img_convolve" => {
+                self.one_name(args, 2, span, "convolve")?;
+                let im = self.arg_img(&args[0], span, "convolve")?;
+                let ker = self.arg_array(&args[1], span, "convolve")?;
+                return Ok(Some(Self::builtin_call("img_convolve", vec![im, ker], Ty::Image, span)));
+            }
+            "img_summary" => {
+                self.one_name(args, 1, span, "summary")?;
+                let im = self.arg_img(&args[0], span, "summary")?;
+                return Ok(Some(Self::builtin_call("img_summary", vec![im], text, span)));
+            }
+            "img_free" => {
+                self.one_name(args, 1, span, "free")?;
+                let im = self.arg_img(&args[0], span, "free")?;
+                return Ok(Some(Self::builtin_call("img_free", vec![im], Ty::Void, span)));
+            }
+            /* Step 10: ETL, Schema Validation, Dedup, CDC & Native Parquet */
+            "etl_validate" | "etl_valid_rows" | "etl_invalid_rows" => {
+                self.one_name(args, 2, span, name)?;
+                let t = self.arg_table(&args[0], span, name)?;
+                let m = self.arg_map(&args[1], span, name)?;
+                return Ok(Some(Self::builtin_call(name, vec![t, m], Ty::Table, span)));
+            }
+            "etl_is_valid" => {
+                self.one_name(args, 2, span, "is_valid")?;
+                let t = self.arg_table(&args[0], span, "is_valid")?;
+                let m = self.arg_map(&args[1], span, "is_valid")?;
+                return Ok(Some(Self::builtin_call("etl_is_valid", vec![t, m], Ty::Bool, span)));
+            }
+            "etl_profile" => {
+                self.one_name(args, 1, span, "profile")?;
+                let t = self.arg_table(&args[0], span, "profile")?;
+                return Ok(Some(Self::builtin_call("etl_profile", vec![t], Ty::Table, span)));
+            }
+            "etl_dedup" | "etl_duplicates" => {
+                if args.is_empty() || args.len() > 2 {
+                    return Err(CompileError::new(span, format!("{name} expects (table[, key_cols])")));
+                }
+                let t = self.arg_table(&args[0], span, name)?;
+                let keys = if args.len() == 2 {
+                    self.arg_str(&args[1])?
+                } else {
+                    ir::Expr { kind: ir::ExprKind::Str(String::new()), ty: text.clone(), span }
+                };
+                return Ok(Some(Self::builtin_call(name, vec![t, keys], Ty::Table, span)));
+            }
+            "etl_dedup_keep" => {
+                self.one_name(args, 3, span, "dedup_keep")?;
+                let t = self.arg_table(&args[0], span, "dedup_keep")?;
+                let keys = self.arg_str(&args[1])?;
+                let keep = self.arg_str(&args[2])?;
+                return Ok(Some(Self::builtin_call("etl_dedup_keep", vec![t, keys, keep], Ty::Table, span)));
+            }
+            "etl_cdc" | "etl_apply_cdc" => {
+                self.one_name(args, 3, span, name)?;
+                let a = self.arg_table(&args[0], span, name)?;
+                let b = self.arg_table(&args[1], span, name)?;
+                let keys = self.arg_str(&args[2])?;
+                return Ok(Some(Self::builtin_call(name, vec![a, b, keys], Ty::Table, span)));
+            }
+            "etl_watermark_get" => {
+                self.one_name(args, 2, span, "watermark_get")?;
+                return Ok(Some(Self::builtin_call("etl_watermark_get", vec![self.arg_str(&args[0])?, self.arg_str(&args[1])?], text, span)));
+            }
+            "etl_watermark_set" => {
+                self.one_name(args, 3, span, "watermark_set")?;
+                return Ok(Some(Self::builtin_call("etl_watermark_set", vec![self.arg_str(&args[0])?, self.arg_str(&args[1])?, self.arg_str(&args[2])?], Ty::Bool, span)));
+            }
+            "etl_filter_since" => {
+                self.one_name(args, 3, span, "filter_since")?;
+                let t = self.arg_table(&args[0], span, "filter_since")?;
+                let col = self.arg_str(&args[1])?;
+                let wm = self.arg_str(&args[2])?;
+                return Ok(Some(Self::builtin_call("etl_filter_since", vec![t, col, wm], Ty::Table, span)));
+            }
+            "parquet_write" => {
+                self.one_name(args, 2, span, "write")?;
+                let t = self.arg_table(&args[0], span, "write")?;
+                let p = self.arg_str(&args[1])?;
+                return Ok(Some(Self::builtin_call("parquet_write", vec![t, p], Ty::Bool, span)));
+            }
+            "parquet_read" | "parquet_schema" => {
+                self.one_name(args, 1, span, name)?;
+                return Ok(Some(Self::builtin_call(name, vec![self.arg_str(&args[0])?], Ty::Table, span)));
+            }
+            "parquet_info" => {
+                self.one_name(args, 1, span, "info")?;
+                return Ok(Some(Self::builtin_call("parquet_info", vec![self.arg_str(&args[0])?], Ty::Map, span)));
+            }
+            /* Step 10: Native XML / HTML DOM & CSS Selectors */
+            "xml_parse" | "xml_open" | "html_parse" | "html_open" => {
+                self.one_name(args, 1, span, name)?;
+                return Ok(Some(Self::builtin_call(name, vec![self.arg_str(&args[0])?], Ty::Dom, span)));
+            }
+            "dom_select" | "dom_select_html" => {
+                self.one_name(args, 2, span, name)?;
+                let d = self.arg_dom(&args[0], span, name)?;
+                return Ok(Some(Self::builtin_call(name, vec![d, self.arg_str(&args[1])?], Ty::List, span)));
+            }
+            "dom_select_one" => {
+                self.one_name(args, 2, span, "select_one")?;
+                let d = self.arg_dom(&args[0], span, "select_one")?;
+                return Ok(Some(Self::builtin_call("dom_select_one", vec![d, self.arg_str(&args[1])?], text, span)));
+            }
+            "dom_select_attr" => {
+                self.one_name(args, 3, span, "select_attr")?;
+                let d = self.arg_dom(&args[0], span, "select_attr")?;
+                return Ok(Some(Self::builtin_call("dom_select_attr", vec![d, self.arg_str(&args[1])?, self.arg_str(&args[2])?], Ty::List, span)));
+            }
+            "dom_select_one_attr" => {
+                self.one_name(args, 3, span, "select_one_attr")?;
+                let d = self.arg_dom(&args[0], span, "select_one_attr")?;
+                return Ok(Some(Self::builtin_call("dom_select_one_attr", vec![d, self.arg_str(&args[1])?, self.arg_str(&args[2])?], text, span)));
+            }
+            "dom_count" => {
+                self.one_name(args, 2, span, "count")?;
+                let d = self.arg_dom(&args[0], span, "count")?;
+                return Ok(Some(Self::builtin_call("dom_count", vec![d, self.arg_str(&args[1])?], Ty::I64, span)));
+            }
+            "dom_table" => {
+                if args.is_empty() || args.len() > 2 {
+                    return Err(CompileError::new(span, "table expects 0 or 1 argument (css selector)"));
+                }
+                let d = self.arg_dom(&args[0], span, "table")?;
+                let sel = if args.len() == 2 {
+                    self.arg_str(&args[1])?
+                } else {
+                    ir::Expr { kind: ir::ExprKind::Str("table".into()), ty: text.clone(), span }
+                };
+                return Ok(Some(Self::builtin_call("dom_table", vec![d, sel], Ty::Table, span)));
+            }
+            "dom_extract" => {
+                self.one_name(args, 3, span, "extract")?;
+                let d = self.arg_dom(&args[0], span, "extract")?;
+                let row_sel = self.arg_str(&args[1])?;
+                let fmap = self.arg_map(&args[2], span, "extract")?;
+                return Ok(Some(Self::builtin_call("dom_extract", vec![d, row_sel, fmap], Ty::Table, span)));
+            }
+            "dom_text" | "dom_to_xml" => {
+                self.one_name(args, 1, span, name)?;
+                let d = self.arg_dom(&args[0], span, name)?;
+                return Ok(Some(Self::builtin_call(name, vec![d], text, span)));
+            }
+            "dom_free" => {
+                self.one_name(args, 1, span, "free")?;
+                let d = self.arg_dom(&args[0], span, "free")?;
+                return Ok(Some(Self::builtin_call("dom_free", vec![d], Ty::Void, span)));
+            }
+            /* Step 10: Native DAG Pipeline Orchestrator */
+            "dag_new" => {
+                if args.len() > 1 {
+                    return Err(CompileError::new(span, "dag.new expects 0 or 1 argument (name)"));
+                }
+                let nm = if args.len() == 1 {
+                    self.arg_str(&args[0])?
+                } else {
+                    ir::Expr { kind: ir::ExprKind::Str("pipeline".into()), ty: text.clone(), span }
+                };
+                return Ok(Some(Self::builtin_call("dag_new", vec![nm], Ty::Dag, span)));
+            }
+            "dag_task" => {
+                if args.len() < 3 || args.len() > 5 {
+                    return Err(CompileError::new(span, "dag.task expects (id, fn_handler[, deps_csv[, retries]])"));
+                }
+                let d = self.arg_dag(&args[0], span, "task")?;
+                let id = self.arg_str(&args[1])?;
+                let cb = self.arg_fn_sig(&args[2], span, "task", &[Ty::Dag], &Ty::Bool, "fn name(d: dag) -> bool")?;
+                let deps = if args.len() >= 4 {
+                    self.arg_str(&args[3])?
+                } else {
+                    ir::Expr { kind: ir::ExprKind::Str(String::new()), ty: text.clone(), span }
+                };
+                let retries = if args.len() >= 5 {
+                    self.arg_i64(&args[4])?
+                } else {
+                    ir::Expr { kind: ir::ExprKind::Int(0), ty: Ty::I64, span }
+                };
+                return Ok(Some(Self::builtin_call("dag_task", vec![d, id, cb, deps, retries], Ty::Void, span)));
+            }
+            "dag_retry_delay" => {
+                self.one_name(args, 2, span, "retry_delay")?;
+                let d = self.arg_dag(&args[0], span, "retry_delay")?;
+                return Ok(Some(Self::builtin_call("dag_retry_delay", vec![d, self.arg_i64(&args[1])?], Ty::Void, span)));
+            }
+            "dag_set" => {
+                self.one_name(args, 3, span, "set")?;
+                let d = self.arg_dag(&args[0], span, "set")?;
+                return Ok(Some(Self::builtin_call("dag_set", vec![d, self.arg_str(&args[1])?, self.arg_str(&args[2])?], Ty::Void, span)));
+            }
+            "dag_get" => {
+                self.one_name(args, 2, span, "get")?;
+                let d = self.arg_dag(&args[0], span, "get")?;
+                return Ok(Some(Self::builtin_call("dag_get", vec![d, self.arg_str(&args[1])?], text, span)));
+            }
+            "dag_has" => {
+                self.one_name(args, 2, span, "has")?;
+                let d = self.arg_dag(&args[0], span, "has")?;
+                return Ok(Some(Self::builtin_call("dag_has", vec![d, self.arg_str(&args[1])?], Ty::Bool, span)));
+            }
+            "dag_attempts" => {
+                self.one_name(args, 2, span, "attempts")?;
+                let d = self.arg_dag(&args[0], span, "attempts")?;
+                return Ok(Some(Self::builtin_call("dag_attempts", vec![d, self.arg_str(&args[1])?], Ty::I64, span)));
+            }
+            "dag_log" => {
+                self.one_name(args, 2, span, "log")?;
+                let d = self.arg_dag(&args[0], span, "log")?;
+                return Ok(Some(Self::builtin_call("dag_log", vec![d, self.arg_str(&args[1])?], Ty::Void, span)));
+            }
+            "dag_has_cycle" => {
+                self.one_name(args, 1, span, "has_cycle")?;
+                let d = self.arg_dag(&args[0], span, "has_cycle")?;
+                return Ok(Some(Self::builtin_call("dag_has_cycle", vec![d], Ty::Bool, span)));
+            }
+            "dag_order" | "dag_logs" => {
+                self.one_name(args, 1, span, name)?;
+                let d = self.arg_dag(&args[0], span, name)?;
+                return Ok(Some(Self::builtin_call(name, vec![d], Ty::List, span)));
+            }
+            "dag_run" => {
+                if args.is_empty() || args.len() > 2 {
+                    return Err(CompileError::new(span, "dag.run expects 0 or 1 argument (max_workers)"));
+                }
+                let d = self.arg_dag(&args[0], span, "run")?;
+                let w = if args.len() == 2 {
+                    self.arg_i64(&args[1])?
+                } else {
+                    ir::Expr { kind: ir::ExprKind::Int(4), ty: Ty::I64, span }
+                };
+                return Ok(Some(Self::builtin_call("dag_run", vec![d, w], Ty::Bool, span)));
+            }
+            "dag_report" => {
+                self.one_name(args, 1, span, "report")?;
+                let d = self.arg_dag(&args[0], span, "report")?;
+                return Ok(Some(Self::builtin_call("dag_report", vec![d], Ty::Table, span)));
+            }
+            "dag_status" => {
+                self.one_name(args, 2, span, "status")?;
+                let d = self.arg_dag(&args[0], span, "status")?;
+                return Ok(Some(Self::builtin_call("dag_status", vec![d, self.arg_str(&args[1])?], text, span)));
+            }
+            "dag_summary" => {
+                self.one_name(args, 1, span, "summary")?;
+                let d = self.arg_dag(&args[0], span, "summary")?;
+                return Ok(Some(Self::builtin_call("dag_summary", vec![d], text, span)));
+            }
+            "dag_free" => {
+                self.one_name(args, 1, span, "free")?;
+                let d = self.arg_dag(&args[0], span, "free")?;
+                return Ok(Some(Self::builtin_call("dag_free", vec![d], Ty::Void, span)));
+            }
+            /* Step 10: CLI Flag Parser */
+            "cli_new" => {
+                if args.is_empty() || args.len() > 2 {
+                    return Err(CompileError::new(span, "cli.new expects (name[, description])"));
+                }
+                let nm = self.arg_str(&args[0])?;
+                let desc = if args.len() == 2 {
+                    self.arg_str(&args[1])?
+                } else {
+                    ir::Expr { kind: ir::ExprKind::Str(String::new()), ty: text.clone(), span }
+                };
+                return Ok(Some(Self::builtin_call("cli_new", vec![nm, desc], Ty::Cli, span)));
+            }
+            "cli_flag" | "cli_required" => {
+                self.one_name(args, 4, span, name)?;
+                let c = self.arg_cli(&args[0], span, name)?;
+                return Ok(Some(Self::builtin_call(name, vec![c, self.arg_str(&args[1])?, self.arg_str(&args[2])?, self.arg_str(&args[3])?], Ty::Void, span)));
+            }
+            "cli_option" => {
+                self.one_name(args, 5, span, "option")?;
+                let c = self.arg_cli(&args[0], span, "option")?;
+                return Ok(Some(Self::builtin_call("cli_option", vec![c, self.arg_str(&args[1])?, self.arg_str(&args[2])?, self.arg_str(&args[3])?, self.arg_str(&args[4])?], Ty::Void, span)));
+            }
+            "cli_parse_argv" => {
+                self.one_name(args, 1, span, "parse_argv")?;
+                let c = self.arg_cli(&args[0], span, "parse_argv")?;
+                return Ok(Some(Self::builtin_call("cli_parse_argv", vec![c], Ty::Bool, span)));
+            }
+            "cli_parse" => {
+                self.one_name(args, 2, span, "parse")?;
+                let c = self.arg_cli(&args[0], span, "parse")?;
+                let l = self.arg_list(&args[1], span, "parse")?;
+                return Ok(Some(Self::builtin_call("cli_parse", vec![c, l], Ty::Bool, span)));
+            }
+            "cli_parse_str" => {
+                self.one_name(args, 2, span, "parse_str")?;
+                let c = self.arg_cli(&args[0], span, "parse_str")?;
+                return Ok(Some(Self::builtin_call("cli_parse_str", vec![c, self.arg_str(&args[1])?], Ty::Bool, span)));
+            }
+            "cli_has" => {
+                self.one_name(args, 2, span, "has")?;
+                let c = self.arg_cli(&args[0], span, "has")?;
+                return Ok(Some(Self::builtin_call("cli_has", vec![c, self.arg_str(&args[1])?], Ty::Bool, span)));
+            }
+            "cli_get" => {
+                self.one_name(args, 2, span, "get")?;
+                let c = self.arg_cli(&args[0], span, "get")?;
+                return Ok(Some(Self::builtin_call("cli_get", vec![c, self.arg_str(&args[1])?], text, span)));
+            }
+            "cli_get_int" => {
+                self.one_name(args, 2, span, "get_int")?;
+                let c = self.arg_cli(&args[0], span, "get_int")?;
+                return Ok(Some(Self::builtin_call("cli_get_int", vec![c, self.arg_str(&args[1])?], Ty::I64, span)));
+            }
+            "cli_get_float" => {
+                self.one_name(args, 2, span, "get_float")?;
+                let c = self.arg_cli(&args[0], span, "get_float")?;
+                return Ok(Some(Self::builtin_call("cli_get_float", vec![c, self.arg_str(&args[1])?], Ty::F64, span)));
+            }
+            "cli_positionals" => {
+                self.one_name(args, 1, span, "positionals")?;
+                let c = self.arg_cli(&args[0], span, "positionals")?;
+                return Ok(Some(Self::builtin_call("cli_positionals", vec![c], Ty::List, span)));
+            }
+            "cli_error" | "cli_help" => {
+                self.one_name(args, 1, span, name)?;
+                let c = self.arg_cli(&args[0], span, name)?;
+                return Ok(Some(Self::builtin_call(name, vec![c], text, span)));
+            }
+            "cli_free" => {
+                self.one_name(args, 1, span, "free")?;
+                let c = self.arg_cli(&args[0], span, "free")?;
+                return Ok(Some(Self::builtin_call("cli_free", vec![c], Ty::Void, span)));
+            }
+            /* Step 10: Terminal UI Formatting */
+            "term_set_color" => {
+                self.one_name(args, 1, span, "set_color")?;
+                return Ok(Some(Self::builtin_call("term_set_color", vec![self.arg_bool(&args[0], span, "set_color")?], Ty::Void, span)));
+            }
+            "term_bold" | "term_dim" | "term_underline" | "term_red" | "term_green"
+            | "term_yellow" | "term_blue" | "term_magenta" | "term_cyan" | "term_gray" | "term_strip" => {
+                self.one_name(args, 1, span, name)?;
+                return Ok(Some(Self::builtin_call(name, vec![self.arg_str(&args[0])?], text, span)));
+            }
+            "term_badge" => {
+                self.one_name(args, 2, span, "badge")?;
+                return Ok(Some(Self::builtin_call("term_badge", vec![self.arg_str(&args[0])?, self.arg_str(&args[1])?], text, span)));
+            }
+            "term_rule" => {
+                if args.is_empty() || args.len() > 2 {
+                    return Err(CompileError::new(span, "term.rule expects (title[, width])"));
+                }
+                let title = self.arg_str(&args[0])?;
+                let w = if args.len() == 2 { self.arg_i64(&args[1])? } else { ir::Expr { kind: ir::ExprKind::Int(60), ty: Ty::I64, span } };
+                return Ok(Some(Self::builtin_call("term_rule", vec![title, w], text, span)));
+            }
+            "term_box" => {
+                if args.len() < 2 || args.len() > 3 {
+                    return Err(CompileError::new(span, "term.box expects (title, body[, width])"));
+                }
+                let title = self.arg_str(&args[0])?;
+                let body = self.arg_str(&args[1])?;
+                let w = if args.len() == 3 { self.arg_i64(&args[2])? } else { ir::Expr { kind: ir::ExprKind::Int(60), ty: Ty::I64, span } };
+                return Ok(Some(Self::builtin_call("term_box", vec![title, body, w], text, span)));
+            }
+            "term_table" => {
+                self.one_name(args, 1, span, "table")?;
+                let t = self.arg_table(&args[0], span, "table")?;
+                return Ok(Some(Self::builtin_call("term_table", vec![t], text, span)));
+            }
+            "term_progress" => {
+                if args.len() < 2 || args.len() > 4 {
+                    return Err(CompileError::new(span, "term.progress expects (current, total[, width[, label]])"));
+                }
+                let cur = self.arg_i64(&args[0])?;
+                let tot = self.arg_i64(&args[1])?;
+                let w = if args.len() >= 3 { self.arg_i64(&args[2])? } else { ir::Expr { kind: ir::ExprKind::Int(30), ty: Ty::I64, span } };
+                let lbl = if args.len() >= 4 { self.arg_str(&args[3])? } else { ir::Expr { kind: ir::ExprKind::Str(String::new()), ty: text.clone(), span } };
+                return Ok(Some(Self::builtin_call("term_progress", vec![cur, tot, w, lbl], text, span)));
+            }
+            "term_kv" => {
+                self.one_name(args, 1, span, "kv")?;
+                let m = self.arg_map(&args[0], span, "kv")?;
+                return Ok(Some(Self::builtin_call("term_kv", vec![m], text, span)));
+            }
+            /* Step 10: Native Test Runner */
+            "suite_new" => {
+                if args.len() > 1 {
+                    return Err(CompileError::new(span, "testing.new expects 0 or 1 argument (name)"));
+                }
+                let nm = if args.len() == 1 { self.arg_str(&args[0])? } else { ir::Expr { kind: ir::ExprKind::Str("test suite".into()), ty: text.clone(), span } };
+                return Ok(Some(Self::builtin_call("suite_new", vec![nm], Ty::Suite, span)));
+            }
+            "suite_case" => {
+                self.one_name(args, 2, span, "case")?;
+                let s = self.arg_suite(&args[0], span, "case")?;
+                return Ok(Some(Self::builtin_call("suite_case", vec![s, self.arg_str(&args[1])?], Ty::Void, span)));
+            }
+            "suite_assert_true" | "suite_assert_false" => {
+                self.one_name(args, 3, span, name)?;
+                let s = self.arg_suite(&args[0], span, name)?;
+                let cond = self.arg_bool(&args[1], span, name)?;
+                let msg = self.arg_str(&args[2])?;
+                return Ok(Some(Self::builtin_call(name, vec![s, cond, msg], Ty::Bool, span)));
+            }
+            "suite_assert_eq" => {
+                self.one_name(args, 4, span, "assert_eq")?;
+                let s = self.arg_suite(&args[0], span, "assert_eq")?;
+                let actual = self.check_expr(&args[1], None)?;
+                let msg = self.arg_str(&args[3])?;
+                if actual.ty == text {
+                    let expected = self.arg_str(&args[2])?;
+                    return Ok(Some(Self::builtin_call("suite_assert_eq_str", vec![s, actual, expected, msg], Ty::Bool, span)));
+                } else if actual.ty == Ty::Bool {
+                    let expected = self.arg_bool(&args[2], span, "assert_eq")?;
+                    return Ok(Some(Self::builtin_call("suite_assert_eq_bool", vec![s, actual, expected, msg], Ty::Bool, span)));
+                } else if actual.ty.is_float() {
+                    let expected = self.arg_f64(&args[2])?;
+                    let a_f64 = self.arg_f64(&args[1])?;
+                    let tol = ir::Expr { kind: ir::ExprKind::Float(1e-9), ty: Ty::F64, span };
+                    return Ok(Some(Self::builtin_call("suite_assert_near", vec![s, a_f64, expected, tol, msg], Ty::Bool, span)));
+                } else if actual.ty.is_int() {
+                    let a_i64 = self.arg_i64(&args[1])?;
+                    let expected = self.arg_i64(&args[2])?;
+                    return Ok(Some(Self::builtin_call("suite_assert_eq_i64", vec![s, a_i64, expected, msg], Ty::Bool, span)));
+                }
+                return Err(CompileError::new(span, "assert_eq expects int, float, bool, or text values"));
+            }
+            "suite_assert_near" => {
+                self.one_name(args, 5, span, "assert_near")?;
+                let s = self.arg_suite(&args[0], span, "assert_near")?;
+                let a = self.arg_f64(&args[1])?;
+                let e = self.arg_f64(&args[2])?;
+                let tol = self.arg_f64(&args[3])?;
+                let msg = self.arg_str(&args[4])?;
+                return Ok(Some(Self::builtin_call("suite_assert_near", vec![s, a, e, tol, msg], Ty::Bool, span)));
+            }
+            "suite_assert_contains" => {
+                self.one_name(args, 4, span, "assert_contains")?;
+                let s = self.arg_suite(&args[0], span, "assert_contains")?;
+                let h = self.arg_str(&args[1])?;
+                let n = self.arg_str(&args[2])?;
+                let msg = self.arg_str(&args[3])?;
+                return Ok(Some(Self::builtin_call("suite_assert_contains", vec![s, h, n, msg], Ty::Bool, span)));
+            }
+            "suite_assert_gt" | "suite_assert_lt" => {
+                self.one_name(args, 4, span, name)?;
+                let s = self.arg_suite(&args[0], span, name)?;
+                let a = self.arg_f64(&args[1])?;
+                let th = self.arg_f64(&args[2])?;
+                let msg = self.arg_str(&args[3])?;
+                return Ok(Some(Self::builtin_call(name, vec![s, a, th, msg], Ty::Bool, span)));
+            }
+            "suite_passed" | "suite_failed" | "suite_total" => {
+                self.one_name(args, 1, span, name)?;
+                let s = self.arg_suite(&args[0], span, name)?;
+                return Ok(Some(Self::builtin_call(name, vec![s], Ty::I64, span)));
+            }
+            "suite_ok" => {
+                self.one_name(args, 1, span, "ok")?;
+                let s = self.arg_suite(&args[0], span, "ok")?;
+                return Ok(Some(Self::builtin_call("suite_ok", vec![s], Ty::Bool, span)));
+            }
+            "suite_results" => {
+                self.one_name(args, 1, span, "results")?;
+                let s = self.arg_suite(&args[0], span, "results")?;
+                return Ok(Some(Self::builtin_call("suite_results", vec![s], Ty::Table, span)));
+            }
+            "suite_report" => {
+                self.one_name(args, 1, span, "report")?;
+                let s = self.arg_suite(&args[0], span, "report")?;
+                return Ok(Some(Self::builtin_call("suite_report", vec![s], text, span)));
+            }
+            "suite_free" => {
+                self.one_name(args, 1, span, "free")?;
+                let s = self.arg_suite(&args[0], span, "free")?;
+                return Ok(Some(Self::builtin_call("suite_free", vec![s], Ty::Void, span)));
             }
             _ => Ok(None),
         }

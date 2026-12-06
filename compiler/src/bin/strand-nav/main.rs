@@ -243,21 +243,58 @@ fn examples_json() -> String {
 }
 
 fn example_names() -> Vec<String> {
-    let mut names = Vec::new();
-    if let Ok(entries) = fs::read_dir(examples_dir()) {
+    let mut projects = Vec::new();
+    let mut files = Vec::new();
+    let root = examples_dir();
+    if let Ok(entries) = fs::read_dir(&root) {
         for entry in entries.flatten() {
             let name = entry.file_name().to_string_lossy().to_string();
-            if valid_example(&name) {
-                names.push(name);
+            let path = entry.path();
+            if path.is_dir() && valid_name(&name) {
+                if let Ok(subs) = fs::read_dir(&path) {
+                    for sub in subs.flatten() {
+                        let sub_name = sub.file_name().to_string_lossy().to_string();
+                        if sub.path().is_dir()
+                            && valid_name(&sub_name)
+                            && sub.path().join("main.strand").is_file()
+                        {
+                            let rel = format!("{name}/{sub_name}");
+                            if valid_example(&rel) {
+                                projects.push(rel);
+                            }
+                        }
+                    }
+                }
+            } else if valid_example(&name) {
+                files.push(name);
             }
         }
     }
-    names.sort();
-    names
+    projects.sort();
+    files.sort();
+    projects.extend(files);
+    projects
 }
 
 fn blurb(name: &str) -> &'static str {
     match name {
+        "data_science/sales_analytics" => "Step 1: Sales analytics pipeline with native tables, stats, and SVG charts.",
+        "data_science/dataframe_analysis" => "Step 1: DataFrame cleaning, pivoting, grouping, windowing, and summaries.",
+        "automation/core_toolkit" => "Step 2: Core stdlib — imports, lists, maps, seeded random, crypto, and logger.",
+        "data_engineering/database_etl" => "Step 3: Native SQL database engine — DDL/DML, joins, transactions, bulk load.",
+        "web_development/hello_flask" => "Step 4: Flask-style HTTP/1.1 web server with routing, templates, and sessions.",
+        "web_development/rest_api" => "Step 5: FastAPI-style REST CRUD API with SQL DB, OpenAPI, tasks, and WebSockets.",
+        "web_development/authentication" => "Step 5: JWT + PBKDF2 password hashing + RBAC authentication service.",
+        "data_science/data_visualization" => "Step 6: 12 native chart types exported to SVG, PNG, and interactive HTML.",
+        "web_development/dashboard" => "Step 6: Live interactive analytics dashboard with KPIs, filters, and CSV/SVG/PNG.",
+        "scientific_computing/numerical_lab" => "Step 7: NumPy/SciPy-style N-D arrays, linear algebra, FFT, ODE, and stats tests.",
+        "machine_learning/ml_pipeline" => "Step 8: Classical ML pipeline — trees, RF, GBDT, SVM, PCA, K-Means, CV, and ROC/AUC.",
+        "machine_learning/customer_churn" => "Step 8: End-to-end customer churn prediction with model persistence (.smod).",
+        "deep_learning/neural_workbench" => "Step 9: Native autograd tensors, MLP, RNN, Transformer Attention, and CUDA offload.",
+        "deep_learning/vision_cnn" => "Step 9: Native Conv2D/MaxPool2D CNN with pure-C11 PNG/PPM image processing.",
+        "deep_learning/nlp_semantic_search" => "Step 9: Tokenization, TF-IDF, dense embeddings, BM25, and vector index search.",
+        "data_engineering/etl_orchestrator" => "Step 10: Multi-threaded DAG ETL with validation, dedup, CDC, Parquet, HTML/XML & SQL.",
+        "automation/cli_and_tests" => "Step 10: CLI flag parser, terminal UI tables/progress bars, and native test runner.",
         "hello.strand" => "Print a number.",
         "adt.strand" => "Enums, match, and the type of a value.",
         "next.strand" => "A struct, a switch, and a formatted line.",
@@ -351,6 +388,38 @@ fn project_reply(name: &str) -> Reply {
     json_ok(project_json(name))
 }
 
+fn copy_example_dir(src: &Path, dst: &Path) -> std::io::Result<()> {
+    fs::create_dir_all(dst)?;
+    for entry in fs::read_dir(src)? {
+        let entry = entry?;
+        let name = entry.file_name().to_string_lossy().to_string();
+        if name.starts_with('.') {
+            continue;
+        }
+        let from = entry.path();
+        let to = dst.join(&name);
+        if from.is_dir() {
+            copy_example_dir(&from, &to)?;
+        } else if from.is_file() {
+            if let Some((_, ext)) = name.rsplit_once('.') {
+                let lower = ext.to_ascii_lowercase();
+                if matches!(lower.as_str(), "exe" | "o" | "obj" | "pdb" | "exp" | "lib" | "sdb") {
+                    continue;
+                }
+            }
+            if generated_beside_strand(src, &name) {
+                continue;
+            }
+            if let Ok(text) = fs::read_to_string(&from) {
+                fs::write(&to, normalize_newlines(text))?;
+            } else {
+                fs::copy(&from, &to)?;
+            }
+        }
+    }
+    Ok(())
+}
+
 fn create_project(body: &str) -> Reply {
     let name = json_string_field(body, "name").unwrap_or_default();
     if !valid_name(&name) {
@@ -361,21 +430,42 @@ fn create_project(body: &str) -> Reply {
         return json_err(400, "a project with that name already exists");
     }
     let example = json_string_field(body, "example").unwrap_or_default();
-    let (source, from) = if example.is_empty() {
-        (EMPTY_PROGRAM.to_string(), String::new())
-    } else if valid_example(&example) {
-        match fs::read_to_string(examples_dir().join(&example)) {
-            Ok(text) => (normalize_newlines(text), example),
-            Err(_) => return json_err(400, "unknown example"),
+    let cpu = true;
+    if example.is_empty() {
+        if fs::create_dir_all(&dir).is_err() {
+            return json_err(500, "could not create the project folder");
         }
-    } else {
+        if fs::write(dir.join("main.strand"), EMPTY_PROGRAM).is_err()
+            || write_meta(&dir, &name, cpu, "").is_err()
+        {
+            let _ = fs::remove_dir_all(&dir);
+            return json_err(500, "could not write the project");
+        }
+        return json_ok(project_json(&name));
+    }
+    if !valid_example(&example) {
         return json_err(400, "unknown example");
+    }
+    let src_path = examples_dir().join(&example);
+    if src_path.is_dir() && src_path.join("main.strand").is_file() {
+        if copy_example_dir(&src_path, &dir).is_err()
+            || write_meta(&dir, &name, cpu, &example).is_err()
+        {
+            let _ = fs::remove_dir_all(&dir);
+            return json_err(500, "could not copy the example project");
+        }
+        return json_ok(project_json(&name));
+    }
+    let source = match fs::read_to_string(&src_path) {
+        Ok(text) => normalize_newlines(text),
+        Err(_) => return json_err(400, "unknown example"),
     };
     if fs::create_dir_all(&dir).is_err() {
         return json_err(500, "could not create the project folder");
     }
-    let cpu = true;
-    if fs::write(dir.join("main.strand"), &source).is_err() || write_meta(&dir, &name, cpu, &from).is_err() {
+    if fs::write(dir.join("main.strand"), &source).is_err()
+        || write_meta(&dir, &name, cpu, &example).is_err()
+    {
         let _ = fs::remove_dir_all(&dir);
         return json_err(500, "could not write the project");
     }
@@ -1432,6 +1522,7 @@ fn run_exe(exe: &Path, cwd: &Path, limit_secs: u64) -> String {
         .current_dir(cwd)
         .env("STRAND_GPU_REPORT", "1")
         .env("STRAND_TIME_REPORT", "1")
+        .env("STRAND_NAV", "1")
         .stdout(Stdio::piped())
         .stderr(Stdio::piped());
     let mut child = match command.spawn() {
@@ -1829,10 +1920,16 @@ fn generated_beside_strand(dir: &Path, name: &str) -> bool {
 }
 
 fn valid_example(name: &str) -> bool {
+    if name.contains("..") || name.contains('\\') {
+        return false;
+    }
+    if let Some((cat, proj)) = name.split_once('/') {
+        return !proj.contains('/')
+            && valid_name(cat)
+            && valid_name(proj)
+            && examples_dir().join(cat).join(proj).join("main.strand").is_file();
+    }
     name.ends_with(".strand")
-        && !name.contains("..")
-        && !name.contains('/')
-        && !name.contains('\\')
         && name
             .chars()
             .all(|c| c.is_ascii_alphanumeric() || c == '_' || c == '-' || c == '.')
@@ -2292,6 +2389,9 @@ mod tests {
         assert!(valid_project_file("main.strand"));
         assert!(valid_example("gpu.strand"));
         assert!(!valid_example("../gpu.strand"));
+        assert!(valid_example("data_engineering/etl_orchestrator"));
+        assert!(!valid_example("../data_engineering/etl_orchestrator"));
+        assert!(example_names().contains(&"data_engineering/etl_orchestrator".to_string()));
     }
 
     #[test]

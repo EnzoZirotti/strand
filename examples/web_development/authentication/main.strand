@@ -220,7 +220,7 @@ fn main() -> i32 {
     map.free(ls)
     map.free(as_map)
 
-    if env('STRAND_AUTH_TEST').eq('1') {
+    if env('STRAND_AUTH_TEST').eq('1') || env('STRAND_NAV').eq('1') {
         // Register viewer + admin
         r1 = server.dispatch('POST', '/auth/register', 'Content-Type: application/json\r\n', '{"username":"alice","email":"alice@example.com","password":"password123","role":"viewer"}')
         r2 = server.dispatch('POST', '/auth/register', 'Content-Type: application/json\r\n', '{"username":"boss","email":"boss@example.com","password":"supersecret99","role":"admin"}')

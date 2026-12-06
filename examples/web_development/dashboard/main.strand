@@ -132,7 +132,7 @@ fn main() -> i32 {
     server.get('/api/chart/revenue.svg', handle_chart_svg)
     server.get('/api/chart/revenue.png', handle_chart_png)
 
-    if env('STRAND_DASH_TEST').eq('1') {
+    if env('STRAND_DASH_TEST').eq('1') || env('STRAND_NAV').eq('1') {
         port = server.start(0)
         base = 'http://127.0.0.1:' + to_text(port)
 

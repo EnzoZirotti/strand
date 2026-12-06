@@ -1,0 +1,94 @@
+// Step 10 Showcase: Automation, CLI Flag Parser, Terminal UI & Native Test Runner
+// Pure C11 / Native Strand — Zero Python, Zero External Dependencies
+
+fn main() {
+    // 1. CLI Flag & Option Parser
+    app = cli.new("strand-ops", "Automated data pipeline & verification utility")
+    app.flag("verbose", "v", "Enable verbose diagnostic logs")
+    app.flag("dry-run", "d", "Simulate actions without writing files")
+    app.option("env", "e", "staging", "Target deployment environment")
+    app.option("workers", "w", "4", "Parallel worker threads")
+    app.option("threshold", "t", "0.95", "Minimum quality pass threshold")
+    app.required("pipeline", "p", "Pipeline name to execute")
+
+    print(term.rule("CLI Auto-Generated Help", 72))
+    print(app.help())
+
+    // Parse a simulated CLI invocation (production scripts can also use app.parse_argv())
+    ok_cmd = app.parse_str("-v --pipeline=orders_sync --env prod -w 8 --threshold=0.985 input_a.csv input_b.csv")
+    pos = app.positionals()
+
+    cfg = map.new()
+    cfg.set("parsed_ok", to_text(ok_cmd))
+    cfg.set("pipeline", app.get("pipeline"))
+    cfg.set("env", app.get("env"))
+    cfg.set("workers", to_text(app.get_int("workers")))
+    cfg.set("threshold", to_text(app.get_float("threshold")))
+    cfg.set("verbose", to_text(app.has("verbose")))
+    cfg.set("dry_run", to_text(app.has("dry-run")))
+    cfg.set("positionals", pos.join(", "))
+
+    print(term.box("Parsed CLI Configuration", term.kv(cfg), 72))
+    print("")
+
+    // 2. Terminal Formatting Showcase (ANSI styles, strip, badges, progress bars)
+    term.set_color(true)
+    styled = term.bold(term.green("ONLINE"))
+    plain = term.strip(styled)
+    print(format("ANSI styled -> plain stripped: '{}' (len {} vs {})", plain, plain.len(), styled.len()))
+
+    term.set_color(false)
+    print(term.rule("Batch Progress", 72))
+    print(term.progress(25, 100, 32, "Extracting"))
+    print(term.progress(75, 100, 32, "Validating"))
+    print(term.progress(100, 100, 32, "Complete"))
+    print("")
+
+    // 3. Native Test Runner Suite
+    suite = testing.new("Strand Step 10 Verification Suite")
+
+    suite.case("CLI Parser")
+    suite.assert_true(ok_cmd, "valid CLI string parses cleanly")
+    suite.assert_eq(app.get("pipeline"), "orders_sync", "required --pipeline captured")
+    suite.assert_eq(app.get("env"), "prod", "space-separated --env captured")
+    suite.assert_eq(app.get_int("workers"), 8, "short -w parsed as int 8")
+    suite.assert_near(app.get_float("threshold"), 0.985, 1e-6, "--threshold parsed as float")
+    suite.assert_true(app.has("verbose"), "short flag -v active")
+    suite.assert_false(app.has("dry-run"), "unset flag --dry-run is false")
+    suite.assert_eq(pos.len(), 2, "two positional input files captured")
+
+    // Verify missing required option triggers clean diagnostic
+    bad_ok = app.parse_str("--env prod")
+    suite.assert_false(bad_ok, "missing required --pipeline fails parse")
+    suite.assert_contains(app.error(), "pipeline", "error message names missing option")
+
+    suite.case("Terminal Formatting")
+    suite.assert_eq(plain, "ONLINE", "term.strip removes ANSI escape codes")
+    suite.assert_contains(term.badge("PASS", "green"), "[PASS]", "term.badge formats label")
+    suite.assert_contains(term.progress(50, 100, 20, "half"), "50.0%", "term.progress computes percent")
+
+    suite.case("HTML/XML CSS Selectors")
+    doc = html.parse("<html><body><ul id='items'><li class='hot' data-k='a'>Alpha</li><li data-k='b'>Beta</li></ul></body></html>")
+    suite.assert_eq(doc.count("ul#items > li"), 2, "direct child selector matches 2 items")
+    suite.assert_eq(doc.select_one("li.hot"), "Alpha", "class selector extracts text")
+    suite.assert_eq(doc.select_one_attr("li[data-k=b]", "data-k"), "b", "attribute selector matches")
+    doc.free()
+
+    suite.case("Numeric Assertions")
+    suite.assert_gt(app.get_float("threshold"), 0.9, "threshold > 0.9")
+    suite.assert_lt(1.0 - 0.985, 0.05, "error margin < 0.05")
+
+    print(suite.report())
+    print("")
+    res_tbl = suite.results()
+    print(term.rule("Structured Test Results Table", 72))
+    print(term.table(res_tbl))
+
+    print(format("SUMMARY: ok={} passed={} failed={} total={}", suite.ok(), suite.passed(), suite.failed(), suite.total()))
+
+    res_tbl.free()
+    suite.free()
+    cfg.free()
+    pos.free()
+    app.free()
+}

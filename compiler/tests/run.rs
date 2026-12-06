@@ -3158,6 +3158,362 @@ fn main() -> i32 {
     let _ = fs::remove_dir_all(&temp);
 }
 
+#[test]
+fn native_deep_learning_and_ai() {
+    let temp = std::env::temp_dir().join("strand_step9_dl_e2e");
+    let _ = fs::remove_dir_all(&temp);
+    fs::create_dir_all(&temp).unwrap();
+
+    // 1. Run Example 9A (neural_workbench: Autograd + MLP + RNN + Transformer + CUDA offload)
+    let wb_src = root().join("examples/deep_learning/neural_workbench/main.strand");
+    let wb_exe = temp.join("neural_workbench.exe");
+    compile(&wb_src, &wb_exe);
+    let wb_out = Command::new(&wb_exe).current_dir(&temp).output().expect("run neural_workbench");
+    let wb_stdout = String::from_utf8_lossy(&wb_out.stdout).replace("\r\n", "\n");
+    assert!(wb_out.status.success(), "neural_workbench failed:\n{wb_stdout}");
+    for expected in [
+        "Train Acc=1",
+        ".snn save=true load=true diff=0",
+        "RNN(2->12)+Linear",
+        "Transformer(d=16, heads=4)",
+        "128x128 GEMM forward+backward OK",
+        "All Deep Learning benchmarks completed successfully!",
+    ] {
+        assert!(wb_stdout.contains(expected), "neural_workbench missing `{expected}` in:\n{wb_stdout}");
+    }
+
+    // 2. Run Example 9B (vision_cnn: Image ops + pure-C11 PNG codec + 2D CNN)
+    let vis_src = root().join("examples/deep_learning/vision_cnn/main.strand");
+    let vis_exe = temp.join("vision_cnn.exe");
+    compile(&vis_src, &vis_exe);
+    let vis_out = Command::new(&vis_exe).current_dir(&temp).output().expect("run vision_cnn");
+    let vis_stdout = String::from_utf8_lossy(&vis_out.stdout).replace("\r\n", "\n");
+    assert!(vis_out.status.success(), "vision_cnn failed:\n{vis_stdout}");
+    for expected in [
+        "saved=true  reloaded=Image(64x64, RGBA)  pixel_match=true",
+        "edges_saved=true",
+        "rgb_tensor=1,3,32,32  gray_tensor=1,1,32,32  hist_sum=4096",
+        "Held-out Test Accuracy=1 (15/15)",
+        "All Vision & CNN benchmarks completed successfully!",
+    ] {
+        assert!(vis_stdout.contains(expected), "vision_cnn missing `{expected}` in:\n{vis_stdout}");
+    }
+
+    // 3. Run Example 9C (nlp_semantic_search: Tokenization + TF-IDF + BM25 + Vector Index + Neural Classifier)
+    let nlp_src = root().join("examples/deep_learning/nlp_semantic_search/main.strand");
+    let nlp_exe = temp.join("nlp_semantic_search.exe");
+    compile(&nlp_src, &nlp_exe);
+    let nlp_out = Command::new(&nlp_exe).current_dir(&temp).output().expect("run nlp_semantic_search");
+    let nlp_stdout = String::from_utf8_lossy(&nlp_out.stdout).replace("\r\n", "\n");
+    assert!(nlp_out.status.success(), "nlp_semantic_search failed:\n{nlp_stdout}");
+    for expected in [
+        "decoded='neural network transformer attention'",
+        "Top cosine match: doc_8",
+        "Top L2 match: doc_8",
+        "Unseen Test Acc=3/3",
+    ] {
+        assert!(nlp_stdout.contains(expected), "nlp_semantic_search missing `{expected}` in:\n{nlp_stdout}");
+    }
+
+    // 4. Focused verification of remaining ops: SGD+momentum, BCE/MAE losses, Dropout train/eval,
+    //    Conv2D finite-diff gradcheck, PPM save/load, flip_v/invert/brightness/contrast, custom leaf optimizer
+    let verify_src = temp.join("dl_verify.strand");
+    fs::write(
+        &verify_src,
+        r#"
+fn near(a: float, b: float, tol: float) -> bool {
+    return abs(a - b) <= tol
+}
+
+fn main() -> i32 {
+    nn.seed(55)
+    // A. Custom leaf tensor optimization with SGD + momentum on f(w) = mean((w - 3)^2)
+    w = nn.tensor("0.0, -2.0, 5.0", true)
+    tgt = nn.tensor("3.0, 3.0, 3.0", false)
+    opt = nn.sgd(0.1, 0.8, 0.0)
+    opt.add(w)
+    i = 0
+    while i < 80 {
+        opt.zero_grad()
+        loss = nn.mse_loss(w, tgt)
+        loss.backward()
+        opt.step()
+        nn.clear_graph()
+        i += 1
+    }
+    sgd_ok = near(w[0], 3.0, 1e-3) && near(w[1], 3.0, 1e-3) && near(w[2], 3.0, 1e-3)
+
+    // B. BCE + MAE + Activations (sigmoid, leaky_relu, silu, tanh, log_softmax, exp, log, sqrt)
+    p = nn.tensor("0.8, 0.2", true)
+    y = nn.tensor("1.0, 0.0", false)
+    bce = nn.bce_loss(p, y)
+    bce.backward()
+    gp = p.grad()
+    p.zero_grad()
+    mae = nn.mae_loss(p, y)
+    mae.backward()
+    gp2 = p.grad()
+    a = nn.tensor("-1.0, 2.0", true)
+    acts = (a.leaky_relu(0.1) + a.silu() + a.sigmoid() + a.tanh()).sum()
+    acts.backward()
+    ga = a.grad()
+    losses_ok = bce.item() < 0.25 && gp[0] < 0.0 && gp[1] > 0.0 && near(mae.item(), 0.2, 1e-9) && gp2[0] < 0.0 && ga.size() == 2
+    nn.clear_graph()
+
+    // C. Conv2D exact finite-difference gradient check on W[0, 0]
+    cx = nn.randn("1,1,4,4", 1.0, true)
+    conv = nn.conv2d(1, 2, 3, 1, 0)
+    closs = conv.forward(cx).pow(2.0).mean()
+    closs.backward()
+    cw = conv.weight()
+    cg = cw.grad()
+    ana = cg[0, 0]
+    eps = 1e-5
+    orig = cw[0, 0]
+    cw[0, 0] = orig + eps
+    lp = conv.forward(cx).pow(2.0).mean().item()
+    cw[0, 0] = orig - eps
+    lm = conv.forward(cx).pow(2.0).mean().item()
+    cw[0, 0] = orig
+    num = (lp - lm) / (2.0 * eps)
+    conv_grad_ok = abs(ana - num) < 1e-7
+    nn.clear_graph()
+
+    // D. Dropout train vs eval mode
+    drop = nn.dropout(0.5)
+    drop.train(false)
+    dx = nn.ones("20", false)
+    eval_sum = drop.forward(dx).sum().item()
+    drop_ok = near(eval_sum, 20.0, 1e-9)
+    nn.clear_graph()
+
+    // E. Image PPM round-trip + flip_v/invert/brightness/contrast + from_ndarray
+    im = img.new(8, 6, 100, 150, 200, 255)
+    im.set_pixel(1, 2, 10, 20, 30, 255)
+    ok_ppm = im.save_ppm("t.ppm")
+    im2 = img.load("t.ppm")
+    px = im2.get_pixel(1, 2)
+    inv = im2.invert()
+    px_inv = inv.get_pixel(1, 2)
+    fv = im2.flip_v()
+    px_fv = fv.get_pixel(1, 3)
+    br = im2.brightness(0.5)
+    ct = im2.contrast(1.5)
+    arr = im2.to_ndarray()
+    im3 = img.from_ndarray(arr)
+    img_extra_ok = ok_ppm && im2.width() == 8 && im2.height() == 6 && px.num(0) == 10.0 && px_inv.num(0) == 245.0 && px_fv.num(0) == 10.0 && br.width() == 8 && ct.height() == 6 && im3.width() == 8
+
+    print(format('SGD_OK={}', sgd_ok))
+    print(format('LOSSES_OK={}', losses_ok))
+    print(format('CONV_GRAD_OK={}', conv_grad_ok))
+    print(format('DROP_OK={}', drop_ok))
+    print(format('IMG_EXTRA_OK={}', img_extra_ok))
+    return 0
+}
+"#,
+    )
+    .unwrap();
+    let verify_exe = temp.join("dl_verify.exe");
+    compile(&verify_src, &verify_exe);
+    let verify_out = Command::new(&verify_exe).current_dir(&temp).output().expect("run dl_verify");
+    let verify_stdout = String::from_utf8_lossy(&verify_out.stdout).replace("\r\n", "\n");
+    assert!(verify_out.status.success(), "dl_verify failed:\n{verify_stdout}");
+    for expected in [
+        "SGD_OK=true",
+        "LOSSES_OK=true",
+        "CONV_GRAD_OK=true",
+        "DROP_OK=true",
+        "IMG_EXTRA_OK=true",
+    ] {
+        assert!(verify_stdout.contains(expected), "dl_verify missing `{expected}` in:\n{verify_stdout}");
+    }
+
+    let _ = fs::remove_dir_all(&temp);
+}
+
+#[test]
+fn native_etl_and_automation() {
+    let temp = std::env::temp_dir().join("strand_step10_etl_auto");
+    let _ = fs::remove_dir_all(&temp);
+    fs::create_dir_all(&temp).unwrap();
+
+    // 1. Example 4: Production ETL Orchestrator (DAG + Validation + Dedup + CDC + Parquet + HTML/XML + SQL)
+    let etl_dir = root().join("examples/data_engineering/etl_orchestrator");
+    let etl_exe = temp.join("etl_orchestrator.exe");
+    compile(&etl_dir.join("main.strand"), &etl_exe);
+    let etl_out = Command::new(&etl_exe).current_dir(&temp).output().expect("run etl_orchestrator");
+    let etl_stdout = String::from_utf8_lossy(&etl_out.stdout).replace("\r\n", "\n");
+    let etl_stderr = String::from_utf8_lossy(&etl_out.stderr).replace("\r\n", "\n");
+    assert!(etl_out.status.success(), "etl_orchestrator failed:\nSTDOUT:\n{etl_stdout}\nSTDERR:\n{etl_stderr}");
+    for expected in [
+        "Cycle check: false",
+        "Pipeline succeeded: true",
+        "5 tasks (5 ok, 0 failed, 0 skipped)",
+        "valid_magic : true",
+        "strand-parquet 1.0",
+        "INT64",
+        "DOUBLE",
+        "BYTE_ARRAY",
+        "INSERT",
+        "UPDATE",
+        "DELETE",
+        "html_task_attempts    : 2",
+        "clean_orders_staged   : 4",
+        "duplicates_removed    : 1",
+        "quarantined_rows      : 3",
+        "html_catalog_items    : 3",
+        "xml_suppliers         : 3",
+        "cdc_delta_events      : 3",
+        "warehouse_gold_orders : 2",
+    ] {
+        assert!(etl_stdout.contains(expected), "etl_orchestrator missing `{expected}` in:\n{etl_stdout}");
+    }
+
+    // 2. Automation Example: CLI Flags, Terminal UI & Native Test Runner
+    let cli_dir = root().join("examples/automation/cli_and_tests");
+    let cli_exe = temp.join("cli_and_tests.exe");
+    compile(&cli_dir.join("main.strand"), &cli_exe);
+    let cli_out = Command::new(&cli_exe).current_dir(&temp).output().expect("run cli_and_tests");
+    let cli_stdout = String::from_utf8_lossy(&cli_out.stdout).replace("\r\n", "\n");
+    let cli_stderr = String::from_utf8_lossy(&cli_out.stderr).replace("\r\n", "\n");
+    assert!(cli_out.status.success(), "cli_and_tests failed:\nSTDOUT:\n{cli_stdout}\nSTDERR:\n{cli_stderr}");
+    for expected in [
+        "Usage: strand-ops [OPTIONS] [ARGS...]",
+        "pipeline    : orders_sync",
+        "workers     : 8",
+        "ANSI styled -> plain stripped: 'ONLINE'",
+        "100.0% (100/100) Complete",
+        "SUMMARY: ok=true passed=18 failed=0 total=18",
+    ] {
+        assert!(cli_stdout.contains(expected), "cli_and_tests missing `{expected}` in:\n{cli_stdout}");
+    }
+
+    // 3. Edge-case Verification Suite:
+    //    Nullable Parquet, keep="last" dedup, apply_cdc roundtrip, DAG cycle & failure SKIPPED,
+    //    HTML table & CSS pseudo-selectors, real process argv parsing, suite failure diagnostics
+    let verify_src = temp.join("etl_verify.strand");
+    fs::write(
+        &verify_src,
+        r#"
+fn ok_branch(d: dag) -> bool {
+    d.set("ok_ran", "yes")
+    return true
+}
+
+fn failing_task(d: dag) -> bool {
+    return false
+}
+
+fn downstream_task(d: dag) -> bool {
+    d.set("downstream_ran", "yes")
+    return true
+}
+
+fn main() -> i32 {
+    // A. Nullable Parquet round-trip (INT64 + DOUBLE with nulls + BYTE_ARRAY)
+    src = "id,score,note\n1,9.5,alpha\n2,,beta\n3,7.25,\n"
+    t = table.parse(src)
+    pq_ok = parquet.write(t, "nullable.parquet")
+    t2 = parquet.read("nullable.parquet")
+    info = parquet.info("nullable.parquet")
+    pq_roundtrip_ok = pq_ok && info.get("valid_magic").eq("true") && t2.rows() == 4 && t2.cols() == 3 && t2[2, 1].eq("") && t2[3, 1].eq("7.25") && t2[1, 2].eq("alpha")
+
+    // B. Dedup keep="last" + unique schema rule
+    dsrc = "k,val\na,1\nb,2\na,9\n"
+    dt = table.parse(dsrc)
+    dlast = etl.dedup_keep(dt, "k", "last")
+    rules = map.new()
+    rules.set("k", "required|unique")
+    uniq_valid_before = etl.is_valid(dt, rules)
+    uniq_valid_after = etl.is_valid(dlast, rules)
+    dedup_last_ok = (!uniq_valid_before) && uniq_valid_after && dlast.rows() == 3 && dlast[2, 1].eq("9")
+
+    // C. apply_cdc round-trip: apply_cdc(old, cdc(old, new)) == new
+    old_t = table.parse("id,name,qty\n1,pen,10\n2,book,5\n3,lamp,2\n")
+    new_t = table.parse("id,name,qty\n1,pen,10\n2,book,8\n4,desk,1\n")
+    cdc = etl.cdc(old_t, new_t, "id")
+    mat = etl.apply_cdc(old_t, cdc, "id")
+    cdc_rt_ok = cdc.rows() == 4 && mat.rows() == 4 && mat[2, 2].eq("8") && mat[3, 1].eq("desk")
+
+    // D. DAG cycle detection
+    cyc = dag.new("cyclic")
+    cyc.task("a", ok_branch, "b", 0)
+    cyc.task("b", ok_branch, "a", 0)
+    cyc_ok = cyc.has_cycle() && (!cyc.run(2)) && cyc.order().len() == 0
+
+    // E. DAG failure propagation (upstream FAILED -> downstream SKIPPED, independent SUCCESS)
+    fp = dag.new("fail_prop")
+    fp.retry_delay(1)
+    fp.task("bad", failing_task, "", 1)
+    fp.task("child", downstream_task, "bad", 0)
+    fp.task("indep", ok_branch, "", 0)
+    fp_run = fp.run(2)
+    fail_prop_ok = (!fp_run) && fp.status("bad").eq("FAILED") && fp.attempts("bad") == 2 && fp.status("child").eq("SKIPPED") && fp.status("indep").eq("SUCCESS") && fp.get("ok_ran").eq("yes") && (!fp.has("downstream_ran"))
+
+    // F. HTML table extraction & CSS pseudo-selectors + attribute prefix/suffix
+    hdoc = html.parse("<html><body><table id='sales'><tr><th>Region</th><th>Rev</th></tr><tr><td>West</td><td>400</td></tr><tr><td>East</td><td>600</td></tr></table><nav><a href='https://a.io'>One</a><a href='http://b.io/x.png'>Two</a><a href='https://c.io'>Three</a></nav></body></html>")
+    htbl = hdoc.table("table#sales")
+    first_a = hdoc.select_one("nav a:first-child")
+    second_a = hdoc.select_one("nav a:nth-child(2)")
+    last_a = hdoc.select_one("nav a:last-child")
+    https_links = hdoc.select_attr("a[href^=https]", "href")
+    png_links = hdoc.select_attr("a[href$=.png]", "href")
+    dom_extra_ok = htbl.rows() == 3 && htbl[2, 1].eq("600") && first_a.eq("One") && second_a.eq("Two") && last_a.eq("Three") && https_links.len() == 2 && png_links.len() == 1
+
+    // G. Real OS process argv parsing via cli.parse_argv()
+    cp = cli.new("verify", "CLI argv test")
+    cp.flag("verbose", "v", "Verbose")
+    cp.option("mode", "m", "fast", "Mode")
+    argv_ok = cp.parse_argv() && cp.has("verbose") && cp.get("mode").eq("turbo") && cp.positionals().len() == 1 && cp.positionals().get(0).eq("data.parquet")
+
+    // H. Native test suite catches deliberate failures cleanly
+    s = testing.new("Failure Check")
+    s.assert_eq(2 + 2, 4, "math ok")
+    s.assert_eq(2 + 2, 5, "intentional mismatch")
+    suite_fail_ok = (!s.ok()) && s.passed() == 1 && s.failed() == 1 && s.total() == 2
+
+    print(format("PQ_ROUNDTRIP_OK={}", pq_roundtrip_ok))
+    print(format("DEDUP_LAST_OK={}", dedup_last_ok))
+    print(format("CDC_RT_OK={}", cdc_rt_ok))
+    print(format("CYC_OK={}", cyc_ok))
+    print(format("FAIL_PROP_OK={}", fail_prop_ok))
+    print(format("DOM_EXTRA_OK={}", dom_extra_ok))
+    print(format("ARGV_OK={}", argv_ok))
+    print(format("SUITE_FAIL_OK={}", suite_fail_ok))
+
+    remove_file("nullable.parquet")
+    return 0
+}
+"#,
+    )
+    .unwrap();
+    let verify_exe = temp.join("etl_verify.exe");
+    compile(&verify_src, &verify_exe);
+    let verify_out = Command::new(&verify_exe)
+        .current_dir(&temp)
+        .args(["-v", "--mode", "turbo", "data.parquet"])
+        .output()
+        .expect("run etl_verify");
+    let verify_stdout = String::from_utf8_lossy(&verify_out.stdout).replace("\r\n", "\n");
+    let verify_stderr = String::from_utf8_lossy(&verify_out.stderr).replace("\r\n", "\n");
+    assert!(verify_out.status.success(), "etl_verify failed:\nSTDOUT:\n{verify_stdout}\nSTDERR:\n{verify_stderr}");
+    for expected in [
+        "PQ_ROUNDTRIP_OK=true",
+        "DEDUP_LAST_OK=true",
+        "CDC_RT_OK=true",
+        "CYC_OK=true",
+        "FAIL_PROP_OK=true",
+        "DOM_EXTRA_OK=true",
+        "ARGV_OK=true",
+        "SUITE_FAIL_OK=true",
+    ] {
+        assert!(verify_stdout.contains(expected), "etl_verify missing `{expected}` in:\n{verify_stdout}");
+    }
+
+    let _ = fs::remove_dir_all(&temp);
+}
+
+
 
 
 

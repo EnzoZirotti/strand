@@ -438,3 +438,73 @@ extern "C" int strand_gpu_matmul(const float *a, const float *b, float *c, int64
     if (dc) cudaFree(dc);
     return ok;
 }
+
+#define DL_TILE 16
+
+__global__ void strand_dl_gemm_kernel(const double *A, const double *B, double *C,
+                                      int M, int K, int N, int transA, int transB, int accum) {
+    __shared__ double As[DL_TILE][DL_TILE];
+    __shared__ double Bs[DL_TILE][DL_TILE];
+    int row = blockIdx.y * DL_TILE + threadIdx.y;
+    int col = blockIdx.x * DL_TILE + threadIdx.x;
+    double sum = 0.0;
+    int tiles = (K + DL_TILE - 1) / DL_TILE;
+    for (int t = 0; t < tiles; t++) {
+        int ak = t * DL_TILE + threadIdx.x;
+        int bk = t * DL_TILE + threadIdx.y;
+        if (row < M && ak < K) {
+            As[threadIdx.y][threadIdx.x] = transA ? A[(int64_t)ak * M + row] : A[(int64_t)row * K + ak];
+        } else {
+            As[threadIdx.y][threadIdx.x] = 0.0;
+        }
+        if (bk < K && col < N) {
+            Bs[threadIdx.y][threadIdx.x] = transB ? B[(int64_t)col * K + bk] : B[(int64_t)bk * N + col];
+        } else {
+            Bs[threadIdx.y][threadIdx.x] = 0.0;
+        }
+        __syncthreads();
+        for (int i = 0; i < DL_TILE; i++) {
+            sum += As[threadIdx.y][i] * Bs[i][threadIdx.x];
+        }
+        __syncthreads();
+    }
+    if (row < M && col < N) {
+        int64_t idx = (int64_t)row * N + col;
+        C[idx] = accum ? (C[idx] + sum) : sum;
+    }
+}
+
+extern "C" int strand_gpu_dl_gemm(const double *A, const double *B, double *C,
+                                  int M, int K, int N, int transA, int transB, int accum) {
+    if (!A || !B || !C || M < 1 || K < 1 || N < 1 || strand_gpu_cores() <= 0) return 0;
+    size_t szA = (size_t)M * (size_t)K * sizeof(double);
+    size_t szB = (size_t)K * (size_t)N * sizeof(double);
+    size_t szC = (size_t)M * (size_t)N * sizeof(double);
+    double *dA = 0, *dB = 0, *dC = 0;
+    int ok = 0;
+    cudaEvent_t ev0, ev1;
+    if (cudaMalloc((void **)&dA, szA) == cudaSuccess &&
+        cudaMalloc((void **)&dB, szB) == cudaSuccess &&
+        cudaMalloc((void **)&dC, szC) == cudaSuccess &&
+        cudaMemcpy(dA, A, szA, cudaMemcpyHostToDevice) == cudaSuccess &&
+        cudaMemcpy(dB, B, szB, cudaMemcpyHostToDevice) == cudaSuccess &&
+        (!accum || cudaMemcpy(dC, C, szC, cudaMemcpyHostToDevice) == cudaSuccess) &&
+        cudaEventCreate(&ev0) == cudaSuccess && cudaEventCreate(&ev1) == cudaSuccess) {
+        dim3 block(DL_TILE, DL_TILE);
+        dim3 grid((N + DL_TILE - 1) / DL_TILE, (M + DL_TILE - 1) / DL_TILE);
+        cudaEventRecord(ev0);
+        strand_dl_gemm_kernel<<<grid, block>>>(dA, dB, dC, M, K, N, transA, transB, accum);
+        cudaEventRecord(ev1);
+        if (cudaMemcpy(C, dC, szC, cudaMemcpyDeviceToHost) == cudaSuccess &&
+            cudaDeviceSynchronize() == cudaSuccess) {
+            ok = 1;
+        }
+        charge_pair(ev0, ev1);
+        cudaEventDestroy(ev0);
+        cudaEventDestroy(ev1);
+    }
+    if (dA) cudaFree(dA);
+    if (dB) cudaFree(dB);
+    if (dC) cudaFree(dC);
+    return ok;
+}
