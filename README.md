@@ -50,7 +50,7 @@ Generated C is written beside the executable. A sibling `.cu` file is written wh
 compiler/target/release/strand-nav
 ```
 
-The app opens a browser. Projects are folders under `.strand/projects` in your home directory. A project holds `.strand` programs, `.snb` notebooks, and other source files. Programs do not import each other yet.
+The app opens a browser. Projects are folders under `.strand/projects` in your home directory. A project holds `.strand` programs, `.snb` notebooks, and other source files. Use `import 'helpers'` to share functions and types across `.strand` files.
 
 | Button | What it does |
 | --- | --- |
@@ -66,12 +66,12 @@ The gauge at the top is the program that just finished, and that process only. T
 
 ## The language
 
-A source file is the program. Statements at the top level are `main`. Nothing is imported. `fn` and `def` are the same keyword. `=` on a name that does not exist yet declares it.
+A source file is the program. Statements at the top level are `main`. `def` and `fn` are the same keyword. `=` on a name that does not exist yet declares it.
 
 ```strand
 print(42)
 
-fn add(a: int, b: int) -> int:
+def add(a: int, b: int) -> int:
   a + b
 
 print(add(20, 22))
@@ -79,7 +79,7 @@ print(add(20, 22))
 
 A function written with `->` returns the last expression that has no semicolon. `n;` throws that value away. `return` still returns from the middle of a function. A function with no `->`, including the program itself, does not do this, so a final `print` stays a print.
 
-`//` line comments and `/* */` block comments are whitespace. A colon introduces the next statement. `end` closes an `if`, `while`, `for`, `fn`, `match`, or `overlap`. Braces work too. Indentation does not create a block.
+`//` line comments and `/* */` block comments are whitespace. A colon introduces a single statement or a multi-statement block closed with `end`. `:` ... `end` blocks nest to arbitrary depth across `def`, `if`/`elif`/`else`, `while`, `for`, `parallel for`, `match`, `switch`, and `overlap` — with zero indentation or whitespace sensitivity and no braces required. `{ }` braces also work optionally.
 
 ### Types
 
@@ -121,7 +121,7 @@ enum Shape:
   Empty
 end
 
-fn area(s: Shape) -> float:
+def area(s: Shape) -> float:
   match s:
   case Circle(r):
     3.0 * r * r
@@ -156,7 +156,7 @@ A `.snb` file is a notebook, not a program. `%%` starts a code cell and `%% md` 
 ### Calling C
 
 ```strand
-extern fn puts(s: text) -> i32
+extern def puts(s: text) -> i32
 ```
 
 The generated C uses that name and those parameter types. The same C compiler that links Strand links the C function. Variadic C functions are not declared this way.

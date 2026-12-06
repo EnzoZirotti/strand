@@ -2,164 +2,159 @@
 // Combines web.app(), native SQL db, rich multi-series/statistical viz charts,
 // interactive dash layout, live SQL filters, CSV export, and live SVG/PNG endpoints.
 
-fn build_where_sql(region: text, category: text) -> text {
-    w = ' WHERE 1=1'
-    if region.len() > 0 && !region.eq('All') {
-        w = w + " AND region = '" + region.replace_all("'", "") + "'"
-    }
-    if category.len() > 0 && !category.eq('All') {
-        w = w + " AND category = '" + category.replace_all("'", "") + "'"
-    }
-    return w
-}
+def build_where_sql(region: text, category: text) -> text:
+  w = ' WHERE 1=1'
+  if region.len() > 0 and not region.eq('All'):
+    w = w + " AND region = '" + region.replace_all("'", '') + "'"
+  end
+  if category.len() > 0 and not category.eq('All'):
+    w = w + " AND category = '" + category.replace_all("'", '') + "'"
+  end
+  return w
+end
 
-fn build_quarter_chart(conn: db, where_sql: text) -> chart {
-    q_tbl = conn.query('SELECT quarter, SUM(revenue) AS total_rev, SUM(units) * 200 AS unit_index FROM sales' + where_sql + ' GROUP BY quarter ORDER BY quarter')
-    ch = viz.chart('line', 'Quarterly Revenue & Volume Index')
-    ch.theme('dark')
-    ch.size(720, 380)
-    ch.axis('Quarter', 'USD ($)')
-    ch.from_table(q_tbl, 'quarter', 'total_rev,unit_index')
-    q_tbl.free()
-    return ch
-}
+def build_quarter_chart(conn: db, where_sql: text) -> chart:
+  q_tbl = conn.query('SELECT quarter, SUM(revenue) AS total_rev, SUM(units) * 200 AS unit_index FROM sales' + where_sql + ' GROUP BY quarter ORDER BY quarter')
+  ch = viz.chart('line', 'Quarterly Revenue & Volume Index')
+  ch.theme('dark')
+  ch.size(720, 380)
+  ch.axis('Quarter', 'USD ($)')
+  ch.from_table(q_tbl, 'quarter', 'total_rev,unit_index')
+  q_tbl.free()
+  return ch
+end
 
-fn handle_dashboard(c: web) {
-    conn = c.db()
-    region = c.query_or('region', 'All')
-    category = c.query_or('category', 'All')
-    where_sql = build_where_sql(region, category)
+def handle_dashboard(c: web):
+  conn = c.db()
+  region = c.query_or('region', 'All')
+  category = c.query_or('category', 'All')
+  where_sql = build_where_sql(region, category)
 
-    // KPI aggregations via SQL
-    total_rev = conn.scalar('SELECT COALESCE(SUM(revenue), 0) FROM sales' + where_sql)
-    order_cnt = conn.scalar('SELECT COUNT(*) FROM sales' + where_sql)
-    avg_deal = conn.scalar('SELECT COALESCE(ROUND(AVG(revenue), 0), 0) FROM sales' + where_sql)
-    avg_margin = conn.scalar('SELECT COALESCE(ROUND(AVG(margin_pct), 1), 0) FROM sales' + where_sql)
+  // KPI aggregations via SQL
+  total_rev = conn.scalar('SELECT COALESCE(SUM(revenue), 0) FROM sales' + where_sql)
+  order_cnt = conn.scalar('SELECT COUNT(*) FROM sales' + where_sql)
+  avg_deal = conn.scalar('SELECT COALESCE(ROUND(AVG(revenue), 0), 0) FROM sales' + where_sql)
+  avg_margin = conn.scalar('SELECT COALESCE(ROUND(AVG(margin_pct), 1), 0) FROM sales' + where_sql)
 
-    // Charts backed by live SQL aggregations
-    q_chart = build_quarter_chart(conn, where_sql)
+  // Charts backed by live SQL aggregations
+  q_chart = build_quarter_chart(conn, where_sql)
 
-    reg_tbl = conn.query('SELECT region, SUM(revenue) AS revenue FROM sales' + where_sql + ' GROUP BY region ORDER BY revenue DESC')
-    reg_chart = viz.chart('bar', 'Revenue by Region')
-    reg_chart.theme('dark')
-    reg_chart.size(720, 380)
-    reg_chart.axis('Region', 'Revenue ($)')
-    reg_chart.from_table(reg_tbl, 'region', 'revenue')
-    reg_tbl.free()
+  reg_tbl = conn.query('SELECT region, SUM(revenue) AS revenue FROM sales' + where_sql + ' GROUP BY region ORDER BY revenue DESC')
+  reg_chart = viz.chart('bar', 'Revenue by Region')
+  reg_chart.theme('dark')
+  reg_chart.size(720, 380)
+  reg_chart.axis('Region', 'Revenue ($)')
+  reg_chart.from_table(reg_tbl, 'region', 'revenue')
+  reg_tbl.free()
 
-    cat_tbl = conn.query('SELECT category, SUM(revenue) AS revenue FROM sales' + where_sql + ' GROUP BY category ORDER BY revenue DESC')
-    cat_chart = viz.chart('donut', 'Revenue Share by Category')
-    cat_chart.theme('dark')
-    cat_chart.size(720, 380)
-    cat_chart.from_table(cat_tbl, 'category', 'revenue')
-    cat_tbl.free()
+  cat_tbl = conn.query('SELECT category, SUM(revenue) AS revenue FROM sales' + where_sql + ' GROUP BY category ORDER BY revenue DESC')
+  cat_chart = viz.chart('donut', 'Revenue Share by Category')
+  cat_chart.theme('dark')
+  cat_chart.size(720, 380)
+  cat_chart.from_table(cat_tbl, 'category', 'revenue')
+  cat_tbl.free()
 
-    rows_tbl = conn.query('SELECT order_id, quarter, region, category, revenue, units, margin_pct FROM sales' + where_sql + ' ORDER BY revenue DESC')
-    dist_chart = viz.chart('violin', 'Deal Size Distribution by Category')
-    dist_chart.theme('dark')
-    dist_chart.size(720, 380)
-    dist_chart.axis('Category', 'Order Revenue ($)')
-    dist_chart.from_table_groups(rows_tbl, 'category', 'revenue')
+  rows_tbl = conn.query('SELECT order_id, quarter, region, category, revenue, units, margin_pct FROM sales' + where_sql + ' ORDER BY revenue DESC')
+  dist_chart = viz.chart('violin', 'Deal Size Distribution by Category')
+  dist_chart.theme('dark')
+  dist_chart.size(720, 380)
+  dist_chart.axis('Category', 'Order Revenue ($)')
+  dist_chart.from_table_groups(rows_tbl, 'category', 'revenue')
 
-    export_link = '/api/export.csv?region=' + crypto.url_encode(region) + '&category=' + crypto.url_encode(category)
+  export_link = '/api/export.csv?region=' + crypto.url_encode(region) + '&category=' + crypto.url_encode(category)
 
-    board = dash.new('Strand Executive Sales Dashboard')
-    board.theme('dark')
-    board.subtitle('Live SQL-backed interactive analytics | Native C11 Web + Chart Engine')
-    board.export_url(export_link)
-    board.filter_select('region', 'Region', 'All,North,South,East,West', region)
-    board.filter_select('category', 'Category', 'All,Hardware,Software,Services', category)
+  board = dash.new('Strand Executive Sales Dashboard')
+  board.theme('dark')
+  board.subtitle('Live SQL-backed interactive analytics | Native C11 Web + Chart Engine')
+  board.export_url(export_link)
+  board.filter_select('region', 'Region', 'All,North,South,East,West', region)
+  board.filter_select('category', 'Category', 'All,Hardware,Software,Services', category)
 
-    board.kpi('Total Revenue', '$' + total_rev, 'Filtered SQL total', 'up')
-    board.kpi('Orders', order_cnt, 'Matching transactions', 'flat')
-    board.kpi('Avg Deal Size', '$' + avg_deal, 'Per order mean', 'up')
-    board.kpi('Avg Gross Margin', avg_margin + '%', 'Weighted category mix', 'up')
+  board.kpi('Total Revenue', '$' + total_rev, 'Filtered SQL total', 'up')
+  board.kpi('Orders', order_cnt, 'Matching transactions', 'flat')
+  board.kpi('Avg Deal Size', '$' + avg_deal, 'Per order mean', 'up')
+  board.kpi('Avg Gross Margin', avg_margin + '%', 'Weighted category mix', 'up')
 
-    board.add_chart(q_chart, 1)
-    board.add_chart(reg_chart, 1)
-    board.add_chart(cat_chart, 1)
-    board.add_chart(dist_chart, 1)
-    board.add_table('Filtered Orders Ledger', rows_tbl, export_link)
+  board.add_chart(q_chart, 1)
+  board.add_chart(reg_chart, 1)
+  board.add_chart(cat_chart, 1)
+  board.add_chart(dist_chart, 1)
+  board.add_table('Filtered Orders Ledger', rows_tbl, export_link)
 
-    page = board.html()
-    c.html(page)
+  page = board.html()
+  c.html(page)
 
-    board.free()
-    q_chart.free()
-    reg_chart.free()
-    cat_chart.free()
-    dist_chart.free()
-    rows_tbl.free()
-}
+  board.free()
+  q_chart.free()
+  reg_chart.free()
+  cat_chart.free()
+  dist_chart.free()
+  rows_tbl.free()
+end
 
-fn handle_export_csv(c: web) {
-    conn = c.db()
-    region = c.query_or('region', 'All')
-    category = c.query_or('category', 'All')
-    where_sql = build_where_sql(region, category)
-    tbl = conn.query('SELECT order_id, quarter, region, category, revenue, units, margin_pct FROM sales' + where_sql + ' ORDER BY order_id')
-    csv_data = tbl.csv()
-    tbl.free()
-    c.set_header('Content-Disposition', 'attachment; filename="sales_export.csv"')
-    c.send(200, 'text/csv; charset=utf-8', csv_data)
-}
+def handle_export_csv(c: web):
+  conn = c.db()
+  region = c.query_or('region', 'All')
+  category = c.query_or('category', 'All')
+  where_sql = build_where_sql(region, category)
+  tbl = conn.query('SELECT order_id, quarter, region, category, revenue, units, margin_pct FROM sales' + where_sql + ' ORDER BY order_id')
+  csv_data = tbl.csv()
+  tbl.free()
+  c.set_header('Content-Disposition', 'attachment; filename="sales_export.csv"')
+  c.send(200, 'text/csv; charset=utf-8', csv_data)
+end
 
-fn handle_chart_svg(c: web) {
-    conn = c.db()
-    where_sql = build_where_sql(c.query_or('region', 'All'), c.query_or('category', 'All'))
-    ch = build_quarter_chart(conn, where_sql)
-    svg = ch.svg()
-    ch.free()
-    c.send(200, 'image/svg+xml; charset=utf-8', svg)
-}
+def handle_chart_svg(c: web):
+  conn = c.db()
+  where_sql = build_where_sql(c.query_or('region', 'All'), c.query_or('category', 'All'))
+  ch = build_quarter_chart(conn, where_sql)
+  svg = ch.svg()
+  ch.free()
+  c.send(200, 'image/svg+xml; charset=utf-8', svg)
+end
 
-fn handle_chart_png(c: web) {
-    conn = c.db()
-    where_sql = build_where_sql(c.query_or('region', 'All'), c.query_or('category', 'All'))
-    ch = build_quarter_chart(conn, where_sql)
-    c.send_chart_png(ch)
-    ch.free()
-}
+def handle_chart_png(c: web):
+  conn = c.db()
+  where_sql = build_where_sql(c.query_or('region', 'All'), c.query_or('category', 'All'))
+  ch = build_quarter_chart(conn, where_sql)
+  c.send_chart_png(ch)
+  ch.free()
+end
 
-fn main() -> i32 {
-    conn = db.open(':memory:')
-    conn.load_csv('sales', 'sales_dashboard.csv')
+conn = db.open(':memory:')
+conn.load_csv('sales', 'sales_dashboard.csv')
 
-    server = web.app()
-    server.attach_db(conn)
-    server.get('/', handle_dashboard)
-    server.get('/api/export.csv', handle_export_csv)
-    server.get('/api/chart/revenue.svg', handle_chart_svg)
-    server.get('/api/chart/revenue.png', handle_chart_png)
+server = web.app()
+server.attach_db(conn)
+server.get('/', handle_dashboard)
+server.get('/api/export.csv', handle_export_csv)
+server.get('/api/chart/revenue.svg', handle_chart_svg)
+server.get('/api/chart/revenue.png', handle_chart_png)
 
-    if env('STRAND_DASH_TEST').eq('1') || env('STRAND_NAV').eq('1') {
-        port = server.start(0)
-        base = 'http://127.0.0.1:' + to_text(port)
+if env('STRAND_DASH_TEST').eq('1') or env('STRAND_NAV').eq('1'):
+  port = server.start(0)
+  base = 'http://127.0.0.1:' + to_text(port)
 
-        html_all = http_get(base + '/')
-        html_west = http_get(base + '/?region=West&category=Software')
-        csv_west = http_get(base + '/api/export.csv?region=West&category=Software')
-        svg_live = http_get(base + '/api/chart/revenue.svg?region=North')
+  html_all = http_get(base + '/')
+  html_west = http_get(base + '/?region=West&category=Software')
+  csv_west = http_get(base + '/api/export.csv?region=West&category=Software')
+  svg_live = http_get(base + '/api/chart/revenue.svg?region=North')
 
-        print(format('DASH_ALL_OK={}', html_all.contains('Strand Executive Sales Dashboard') && html_all.contains('Quarterly Revenue') && html_all.contains('sd-table')))
-        print(format('DASH_FILTER_OK={}', html_west.contains('value="West" selected') && html_west.contains('$69700')))
-        print(format('CSV_EXPORT_OK={}', csv_west.contains('order_id,quarter,region,category,revenue') && csv_west.contains('West,Software') && !csv_west.contains('North')))
-        print(format('SVG_LIVE_OK={}', svg_live.contains('<svg') && svg_live.contains('Quarterly Revenue')))
+  print(format('DASH_ALL_OK={}', html_all.contains('Strand Executive Sales Dashboard') and html_all.contains('Quarterly Revenue') and html_all.contains('sd-table')))
+  print(format('DASH_FILTER_OK={}', html_west.contains('value="West" selected') and html_west.contains('$69700')))
+  print(format('CSV_EXPORT_OK={}', csv_west.contains('order_id,quarter,region,category,revenue') and csv_west.contains('West,Software') and not csv_west.contains('North')))
+  print(format('SVG_LIVE_OK={}', svg_live.contains('<svg') and svg_live.contains('Quarterly Revenue')))
 
-        server.stop()
-        server.free()
-        conn.close()
-        return 0
-    }
+  server.stop()
+  server.free()
+  conn.close()
+  return 0
+end
 
-    port_str = env('PORT')
-    port = 8083
-    if port_str.len() > 0 {
-        port = to_int(port_str)
-    }
-    print(format('Strand Analytics Dashboard running on http://127.0.0.1:{}', port))
-    server.listen(port)
-    server.free()
-    conn.close()
-    return 0
-}
+port_str = env('PORT')
+port = 8083
+if port_str.len() > 0: port = to_int(port_str)
+print(format('Strand Analytics Dashboard running on http://127.0.0.1:{}', port))
+server.listen(port)
+server.free()
+conn.close()

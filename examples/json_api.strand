@@ -4,19 +4,19 @@ headers = 'Accept: application/json\nAccept-Encoding: identity'
 count_body = ''
 event_body = ''
 kind = 'live'
-if mode == null {
+if mode == None:
   count_body = http_call('GET', 'https://earthquake.usgs.gov/fdsnws/event/1/count?format=geojson&starttime=2026-12-01&endtime=2026-12-02&minmagnitude=2.5', '', headers)
   event_body = http_call('GET', 'https://earthquake.usgs.gov/fdsnws/event/1/query?format=geojson&eventid=us6000ufka', '', headers)
-  if not count_body.starts('{') or not event_body.starts('{') {
+  if not count_body.starts('{') or not event_body.starts('{'):
     count_body = open_text('count.json')
     event_body = open_text('event.json')
     kind = 'saved'
-  }
-} else {
+  end
+else:
   count_body = open_text('count.json')
   event_body = open_text('event.json')
   kind = 'saved'
-}
+end
 print(json_get(count_body, 'count'))
 print(json_get(event_body, 'properties.place'))
 print(json_get(event_body, 'id'))

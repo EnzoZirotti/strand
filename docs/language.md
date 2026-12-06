@@ -42,7 +42,7 @@ cargo build --release --manifest-path compiler/Cargo.toml --bin strand-nav
 compiler/target/release/strand-nav.exe
 ```
 
-It serves a page on `127.0.0.1` and opens a browser. Projects are folders under `.strand/projects` in the home directory. A project holds `.strand` programs and other source files. There is no import system yet.
+It serves a page on `127.0.0.1` and opens a browser. Projects are folders under `.strand/projects` in the home directory. A project holds `.strand` programs and other source files. Use `import 'helpers'` to share functions and types across `.strand` files.
 
 Function names are blue, keywords are green, and types are gold. Ctrl+Space completes a function, a method, a keyword, or a name defined with `fn` or `def`. A suggestion also opens while a name is being typed. The selected name, and a function the cursor is on, shows a small card. Scroll inside the card for every way that call can be written, with an example of each.
 
@@ -66,23 +66,32 @@ print(42)
 
 Those statements are `main`. It takes no parameters and returns `i32`. The runtime prelude is always in scope. Nothing is imported. A `main` that does not return on some path returns `0`.
 
-A colon introduces the next statement. Several statements on that colon are separated with `;`, or written on their own lines and closed with `end`. `end` closes that `if`, `while`, `for`, `def`, or `overlap`. A colon inside it still takes one statement. Indentation does not. `{ }` still works, and so do `fn`, `:=`, `&&`, `||`, `!`, `true`, `false`, and `null`.
+A colon introduces a block or a single statement. Multi-statement blocks are closed with `end`, and `:` ... `end` blocks nest to arbitrary depth across `def`, `if`/`elif`/`else`, `while`, `for`, `parallel for`, `match`, `switch`, and `overlap` — with zero indentation or whitespace sensitivity and no braces required. Single-statement `:` bodies still work without `end`, and `{ }` braces remain optional along with `fn`, `:=`, `&&`, `||`, `!`, `true`, `false`, and `null`.
 
 ```strand
-def add(a: int, b: int) -> int:
-  return a + b
+def sum_positive(limit: int) -> int:
+  total = 0
+  for i in range(limit):
+    if i % 2 == 0:
+      total += i
+    elif i == 5:
+      total += 10
+    end
+  end
+  return total
+end
+
+print(sum_positive(6))
+```
+
+Single-statement colons mix freely inside and outside `end` blocks, and indentation never affects parsing:
+
+```strand
+def add(a: int, b: int) -> int: return a + b
 
 n = add(20, 22)
 if n == 42: print(n)
 else: print(0)
-
-total = 0
-i = 0
-while i < 3:
-  total += i
-  i += 1
-end
-print(total)
 ```
 
 `name = value` declares a name the first time it is written and assigns it after that. You can also write the type yourself: `n: int = 1`, `note: text = 'hello'`, `sheet: table = open_file('scores.csv')`. `:=` still declares a new name even when an outer one exists. A function with no parameters may omit `()`. A return type may be written after the parameters, with or without `->`. Omitting it means `void`, except for `main`, which means `i32`.

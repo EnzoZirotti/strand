@@ -1,62 +1,55 @@
-gpu fn near(x: *f32, y: *f32, z: *f32, hits: *f32, n: int):
-  if gid < n {
+gpu def near(x: *f32, y: *f32, z: *f32, hits: *f32, n: int):
+  if gid < n:
     count: f32 = 0.0
     limit: f32 = 25.0
-    for j in range(n) {
-      if j != gid {
+    for j in range(n):
+      if j != gid:
         dx: f32 = x[gid] - x[j]
         dy: f32 = y[gid] - y[j]
         dz: f32 = z[gid] - z[j]
-        if sqrt(dx * dx + dy * dy + dz * dz) < limit {
+        if sqrt(dx * dx + dy * dy + dz * dz) < limit:
           count = count + 1.0
-        }
-      }
-    }
+        end
+      end
+    end
     hits[gid] = count
-  }
+  end
+end
 
 feed = env('STRAND_FEED')
 body = ''
 kind = 'live'
-if feed == null {
+if feed == None:
   body = http_get('https://earthquake.usgs.gov/earthquakes/feed/v1.0/summary/2.5_week.csv')
-  if body == null or not body.starts('time,') {
+  if body == None or not body.starts('time,'):
     body = open_text('usgs_week.csv')
     kind = 'saved'
-  }
-} else {
+  end
+else:
   body = open_text(feed)
   kind = 'saved'
-}
-if body == null {
-  return 1
-}
+end
+if body == None: return 1
 sheet = table.parse(body, 'csv')
-if sheet == null {
-  return 1
-}
+if sheet == None: return 1
 rows = sheet.rows()
 kept = 0
 lat_sum = 0.0
 lon_sum = 0.0
-i = 1
-while i < rows {
-  if kept == 2048 {
-    break
-  }
-  if sheet[i, 14].starts('earthquake') {
+for i in range(1, rows):
+  if kept == 2048: break
+  if sheet[i, 14].starts('earthquake'):
     lat_sum = lat_sum + sheet.num(i, 1)
     lon_sum = lon_sum + sheet.num(i, 2)
     kept = kept + 1
-  }
-  i = i + 1
-}
-if kept < 2 {
+  end
+end
+if kept < 2:
   print(kept)
   print(0)
   print(kind)
   return 0
-}
+end
 lat0 = lat_sum / (kept as float)
 lon0 = lon_sum / (kept as float)
 scale = cos(lat0 * pi / 180.0)
@@ -66,12 +59,9 @@ z = data.f32(kept)
 hits = data.f32(kept)
 row_of = data.int(kept)
 filled = 0
-i = 1
-while i < rows {
-  if filled == kept {
-    break
-  }
-  if sheet[i, 14].starts('earthquake') {
+for i in range(1, rows):
+  if filled == kept: break
+  if sheet[i, 14].starts('earthquake'):
     lat = sheet.num(i, 1)
     lon = sheet.num(i, 2)
     x[filled] = ((lon - lon0) * 111.32 * scale) as f32
@@ -79,24 +69,21 @@ while i < rows {
     z[filled] = sheet.num(i, 3) as f32
     row_of[filled] = i
     filled = filled + 1
-  }
-  i = i + 1
-}
+  end
+end
 near(x, y, z, hits, kept)
 total: f32 = 0.0
-parallel for k in range(kept) reduce total {
+parallel for k in range(kept) reduce total:
   total += hits[k]
-}
+end
 best = 0
 bestv: f32 = hits[0]
-k = 0
-while k < kept {
-  if hits[k] > bestv {
+for k in range(kept):
+  if hits[k] > bestv:
     bestv = hits[k]
     best = k
-  }
-  k = k + 1
-}
+  end
+end
 print(kept)
 print(total / 2.0)
 print(best)

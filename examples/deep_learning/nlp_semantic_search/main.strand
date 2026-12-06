@@ -9,200 +9,181 @@
 //      trained end-to-end on encoded vocabulary token IDs
 // ============================================================================
 
-fn r4(v: float) -> float {
-    return round(v * 10000.0) / 10000.0
-}
+def r4(v: float) -> float: return round(v * 10000.0) / 10000.0
 
-fn pad_tokens(ids: ndarray, seq_len: int, dst: tensor, row: int) {
-    n = ids.len()
-    j = 0
-    while j < seq_len {
-        if j < n {
-            dst[row, j] = ids[j]
-        } else {
-            dst[row, j] = 0.0
-        }
-        j += 1
-    }
-}
+def pad_tokens(ids: ndarray, seq_len: int, dst: tensor, row: int):
+  n = ids.len()
+  for j in range(seq_len):
+    if j < n: dst[row, j] = ids[j]
+    else: dst[row, j] = 0.0
+  end
+end
 
-fn main() {
-    print("Strand NLP, Semantic Vector Search & Neural Text Classifier (Pure C11)")
-    print("----------------------------------------------------------------------")
+print('Strand NLP, Semantic Vector Search & Neural Text Classifier (Pure C11)')
+print('----------------------------------------------------------------------')
 
-    docs = list.new()
-    // Topic 0: Systems & Compilers (docs 0..3)
-    docs.push("ahead of time compiler generates fast native c11 machine code")
-    docs.push("memory allocator register allocation and loop optimization in compilers")
-    docs.push("cuda gpu kernels accelerate parallel matrix multiplication workloads")
-    docs.push("low latency systems programming with deterministic native binaries")
-    // Topic 1: Machine Learning & Deep Learning (docs 4..7)
-    docs.push("neural network backpropagation with autograd tensors and adam optimizer")
-    docs.push("transformer multi head attention layers learn sequence representations")
-    docs.push("random forest gradient boosted trees and logistic regression models")
-    docs.push("convolutional neural networks classify images with pooling layers")
-    // Topic 2: Web APIs & SQL Databases (docs 8..11)
-    docs.push("rest api server handles http routes json payloads and jwt authentication")
-    docs.push("sql database executes joins transactions indexes and group by queries")
-    docs.push("websocket realtime messaging and background task queues in web apps")
-    docs.push("interactive html dashboard charts with csv export and sql queries")
+docs = list.new()
+// Topic 0: Systems & Compilers (docs 0..3)
+docs.push('ahead of time compiler generates fast native c11 machine code')
+docs.push('memory allocator register allocation and loop optimization in compilers')
+docs.push('cuda gpu kernels accelerate parallel matrix multiplication workloads')
+docs.push('low latency systems programming with deterministic native binaries')
+// Topic 1: Machine Learning & Deep Learning (docs 4..7)
+docs.push('neural network backpropagation with autograd tensors and adam optimizer')
+docs.push('transformer multi head attention layers learn sequence representations')
+docs.push('random forest gradient boosted trees and logistic regression models')
+docs.push('convolutional neural networks classify images with pooling layers')
+// Topic 2: Web APIs & SQL Databases (docs 8..11)
+docs.push('rest api server handles http routes json payloads and jwt authentication')
+docs.push('sql database executes joins transactions indexes and group by queries')
+docs.push('websocket realtime messaging and background task queues in web apps')
+docs.push('interactive html dashboard charts with csv export and sql queries')
 
-    // 1. Tokenization, Bigrams, Word Frequencies & Vocabulary
-    print("=== 1. TOKENIZATION, N-GRAMS & VOCABULARY ===")
-    sample = "Neural networks and CUDA GPU kernels accelerate machine learning!"
-    toks = nlp.tokenize(sample)
-    bg = nlp.ngrams(toks, 2)
-    wf = nlp.word_freq(sample)
-    print(format("  Tokens ({}): {}", toks.len(), toks))
-    print(format("  First bigram: {}  |  freq('neural')={}", bg.get(0), wf.num("neural")))
+// 1. Tokenization, Bigrams, Word Frequencies & Vocabulary
+print('=== 1. TOKENIZATION, N-GRAMS & VOCABULARY ===')
+sample = 'Neural networks and CUDA GPU kernels accelerate machine learning!'
+toks = nlp.tokenize(sample)
+bg = nlp.ngrams(toks, 2)
+wf = nlp.word_freq(sample)
+print(format('  Tokens ({}): {}', toks.len(), toks))
+print(format("  First bigram: {}  |  freq('neural')={}", bg.get(0), wf.num('neural')))
 
-    voc = nlp.vocab()
-    voc.fit(docs, 200)
-    enc = voc.encode("neural network transformer attention")
-    dec = voc.decode(enc)
-    print(format("  Vocab size={}  |  encoded={}  |  decoded='{}'", voc.size(), enc, dec))
+voc = nlp.vocab()
+voc.fit(docs, 200)
+enc = voc.encode('neural network transformer attention')
+dec = voc.decode(enc)
+print(format("  Vocab size={}  |  encoded={}  |  decoded='{}'", voc.size(), enc, dec))
 
-    // 2. TF-IDF & Okapi BM25 Ranked Search
-    print("")
-    print("=== 2. TF-IDF & OKAPI BM25 DOCUMENT RETRIEVAL ===")
-    tfidf_mat = voc.tfidf(docs)
-    q_vec = voc.tfidf_query("sql database joins and transactions")
-    d9 = tfidf_mat.slice("9, :")
-    d0 = tfidf_mat.slice("0, :")
-    print(format("  TF-IDF shape={}  |  cos(query, doc9_sql)={}  vs  cos(query, doc0_compiler)={}",
-        tfidf_mat.shape(), r4(nlp.cosine_sim(q_vec, d9)), r4(nlp.cosine_sim(q_vec, d0))))
+// 2. TF-IDF & Okapi BM25 Ranked Search
+print('')
+print('=== 2. TF-IDF & OKAPI BM25 DOCUMENT RETRIEVAL ===')
+tfidf_mat = voc.tfidf(docs)
+q_vec = voc.tfidf_query('sql database joins and transactions')
+d9 = tfidf_mat.slice('9, :')
+d0 = tfidf_mat.slice('0, :')
+print(format('  TF-IDF shape={}  |  cos(query, doc9_sql)={}  vs  cos(query, doc0_compiler)={}',
+  tfidf_mat.shape(), r4(nlp.cosine_sim(q_vec, d9)), r4(nlp.cosine_sim(q_vec, d0))))
 
-    bm25_res = nlp.bm25_search(docs, "transformer attention autograd neural network", 3)
-    print("  Top-3 BM25 results for 'transformer attention autograd neural network':")
-    r = 1
-    while r < bm25_res.rows() {
-        print(format("    #{} doc={} score={} | {}",
-            bm25_res[r, 0], bm25_res[r, 1], bm25_res[r, 2], bm25_res[r, 3]))
-        r += 1
-    }
+bm25_res = nlp.bm25_search(docs, 'transformer attention autograd neural network', 3)
+print("  Top-3 BM25 results for 'transformer attention autograd neural network':")
+for r in range(1, bm25_res.rows()):
+  print(format('    #{} doc={} score={} | {}',
+    bm25_res[r, 0], bm25_res[r, 1], bm25_res[r, 2], bm25_res[r, 3]))
+end
 
-    // 3. Dense Embeddings + Vector Similarity Index (.sidx Save/Reload)
-    print("")
-    print("=== 3. VECTOR SIMILARITY INDEX (Cosine + L2 + Binary Persistence) ===")
-    vidx = nlp.index(64)
-    i = 0
-    while i < docs.len() {
-        emb_v = voc.embed(docs.get(i), 64)
-        vidx.add(format("doc_{}", i), emb_v)
-        emb_v.free()
-        i += 1
-    }
-    ok_save = vidx.save("docs_vec.sidx")
-    vidx2 = nlp.load_index("docs_vec.sidx")
-    q_emb = voc.embed("http rest api jwt authentication web server", 64)
-    top_cos = vidx2.search(q_emb, 3)
-    top_l2 = vidx2.search_l2(q_emb, 2)
-    print(format("  Index size={} saved={} | Top cosine match: {} (score={}) | Top L2 match: {} (dist={})",
-        vidx2.len(), ok_save, top_cos[1, 1], top_cos[1, 2], top_l2[1, 1], top_l2[1, 2]))
-    remove_file("docs_vec.sidx")
+// 3. Dense Embeddings + Vector Similarity Index (.sidx Save/Reload)
+print('')
+print('=== 3. VECTOR SIMILARITY INDEX (Cosine + L2 + Binary Persistence) ===')
+vidx = nlp.index(64)
+for i in range(docs.len()):
+  emb_v = voc.embed(docs.get(i), 64)
+  vidx.add(format('doc_{}', i), emb_v)
+  emb_v.free()
+end
+ok_save = vidx.save('docs_vec.sidx')
+vidx2 = nlp.load_index('docs_vec.sidx')
+q_emb = voc.embed('http rest api jwt authentication web server', 64)
+top_cos = vidx2.search(q_emb, 3)
+top_l2 = vidx2.search_l2(q_emb, 2)
+print(format('  Index size={} saved={} | Top cosine match: {} (score={}) | Top L2 match: {} (dist={})',
+  vidx2.len(), ok_save, top_cos[1, 1], top_cos[1, 2], top_l2[1, 1], top_l2[1, 2]))
+remove_file('docs_vec.sidx')
 
-    // 4. Neural Text Topic Classifier (Embedding + Multi-Head Attention + Linear)
-    print("")
-    print("=== 4. NEURAL TEXT CLASSIFIER (Embedding + Attention + Linear -> 3 Topics) ===")
-    nn.seed(42)
-    seq_len = 10
-    X_ids = nn.zeros("12,10", false)
-    y_lbl = nn.zeros("12", false)
-    i = 0
-    while i < 12 {
-        e = voc.encode(docs.get(i))
-        pad_tokens(e, seq_len, X_ids, i)
-        y_lbl[i] = (i / 4) as float
-        e.free()
-        i += 1
-    }
+// 4. Neural Text Topic Classifier (Embedding + Multi-Head Attention + Linear)
+print('')
+print('=== 4. NEURAL TEXT CLASSIFIER (Embedding + Attention + Linear -> 3 Topics) ===')
+nn.seed(42)
+seq_len = 10
+X_ids = nn.zeros('12,10', False)
+y_lbl = nn.zeros('12', False)
+for i in range(12):
+  e = voc.encode(docs.get(i))
+  pad_tokens(e, seq_len, X_ids, i)
+  y_lbl[i] = (i / 4) as float
+  e.free()
+end
 
-    emb_l = nn.embedding(voc.size(), 16)
-    attn_l = nn.attention(16, 4)
-    ln_l = nn.layernorm(16)
-    fc_l = nn.linear(16, 3)
+emb_l = nn.embedding(voc.size(), 16)
+attn_l = nn.attention(16, 4)
+ln_l = nn.layernorm(16)
+fc_l = nn.linear(16, 3)
 
-    opt = nn.adam(0.025)
-    opt.add(emb_l)
-    opt.add(attn_l)
-    opt.add(ln_l)
-    opt.add(fc_l)
+opt = nn.adam(0.025)
+opt.add(emb_l)
+opt.add(attn_l)
+opt.add(ln_l)
+opt.add(fc_l)
 
-    ep = 0
-    l0 = 0.0
-    lf = 0.0
-    while ep < 65 {
-        opt.zero_grad()
-        x = emb_l.forward(X_ids)
-        h = ln_l.forward(x + attn_l.forward(x))
-        pooled = h.mean_axis(1)
-        logits = fc_l.forward(pooled)
-        loss = nn.cross_entropy(logits, y_lbl)
-        if ep == 0 { l0 = loss.item() }
-        lf = loss.item()
-        loss.backward()
-        opt.clip_grad(2.0)
-        opt.step()
-        nn.clear_graph()
-        ep += 1
-    }
+l0 = 0.0
+lf = 0.0
+for ep in range(65):
+  opt.zero_grad()
+  x = emb_l.forward(X_ids)
+  h = ln_l.forward(x + attn_l.forward(x))
+  pooled = h.mean_axis(1)
+  logits = fc_l.forward(pooled)
+  loss = nn.cross_entropy(logits, y_lbl)
+  if ep == 0: l0 = loss.item()
+  lf = loss.item()
+  loss.backward()
+  opt.clip_grad(2.0)
+  opt.step()
+  nn.clear_graph()
+end
 
-    // Score unseen test sentences!
-    nn.set_grad(false)
-    test_X = nn.zeros("3,10", false)
-    t0 = voc.encode("native compiler machine code gpu kernels")
-    t1 = voc.encode("neural network attention autograd adam optimizer")
-    t2 = voc.encode("sql database queries rest api json web")
-    pad_tokens(t0, seq_len, test_X, 0)
-    pad_tokens(t1, seq_len, test_X, 1)
-    pad_tokens(t2, seq_len, test_X, 2)
+// Score unseen test sentences!
+nn.set_grad(False)
+test_X = nn.zeros('3,10', False)
+t0 = voc.encode('native compiler machine code gpu kernels')
+t1 = voc.encode('neural network attention autograd adam optimizer')
+t2 = voc.encode('sql database queries rest api json web')
+pad_tokens(t0, seq_len, test_X, 0)
+pad_tokens(t1, seq_len, test_X, 1)
+pad_tokens(t2, seq_len, test_X, 2)
 
-    xt = emb_l.forward(test_X)
-    ht = ln_l.forward(xt + attn_l.forward(xt))
-    pr = fc_l.forward(ht.mean_axis(1)).softmax().to_ndarray()
-    nn.clear_graph()
-    nn.set_grad(true)
+xt = emb_l.forward(test_X)
+ht = ln_l.forward(xt + attn_l.forward(xt))
+pr = fc_l.forward(ht.mean_axis(1)).softmax().to_ndarray()
+nn.clear_graph()
+nn.set_grad(True)
 
-    correct = 0
-    i = 0
-    while i < 3 {
-        best = 0
-        if pr[i, 1] > pr[i, best] { best = 1 }
-        if pr[i, 2] > pr[i, best] { best = 2 }
-        if best == i { correct += 1 }
-        print(format("  Test query {} -> predicted_topic={} (expected={}, confidence={})",
-            i, best, i, r4(pr[i, best])))
-        i += 1
-    }
-    print(format("  Neural Text Classifier | Loss: {} -> {}  |  Unseen Test Acc={}/3",
-        r4(l0), r4(lf), correct))
+correct = 0
+for i in range(3):
+  best = 0
+  if pr[i, 1] > pr[i, best]: best = 1
+  if pr[i, 2] > pr[i, best]: best = 2
+  if best == i: correct += 1
+  print(format('  Test query {} -> predicted_topic={} (expected={}, confidence={})',
+    i, best, i, r4(pr[i, best])))
+end
+print(format('  Neural Text Classifier | Loss: {} -> {}  |  Unseen Test Acc={}/3',
+  r4(l0), r4(lf), correct))
 
-    docs.free()
-    toks.free()
-    bg.free()
-    wf.free()
-    enc.free()
-    tfidf_mat.free()
-    q_vec.free()
-    d9.free()
-    d0.free()
-    bm25_res.free()
-    vidx.free()
-    vidx2.free()
-    q_emb.free()
-    top_cos.free()
-    top_l2.free()
-    voc.free()
-    X_ids.free()
-    y_lbl.free()
-    test_X.free()
-    t0.free()
-    t1.free()
-    t2.free()
-    pr.free()
-    opt.free()
-    emb_l.free()
-    attn_l.free()
-    ln_l.free()
-    fc_l.free()
-}
+docs.free()
+toks.free()
+bg.free()
+wf.free()
+enc.free()
+tfidf_mat.free()
+q_vec.free()
+d9.free()
+d0.free()
+bm25_res.free()
+vidx.free()
+vidx2.free()
+q_emb.free()
+top_cos.free()
+top_l2.free()
+voc.free()
+X_ids.free()
+y_lbl.free()
+test_X.free()
+t0.free()
+t1.free()
+t2.free()
+pr.free()
+opt.free()
+emb_l.free()
+attn_l.free()
+ln_l.free()
+fc_l.free()

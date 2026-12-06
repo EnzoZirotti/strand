@@ -1,30 +1,29 @@
-gpu fn near(x: *f32, y: *f32, out: *f32, n: int):
-  if gid < n {
+gpu def near(x: *f32, y: *f32, out: *f32, n: int):
+  if gid < n:
     count: f32 = 0.0
     limit: f32 = sqrt(2.0)
-    for j in range(n) {
-      if j != gid {
+    for j in range(n):
+      if j != gid:
         dx: f32 = x[gid] - x[j]
         dy: f32 = y[gid] - y[j]
-        if hypot(dx, dy) < limit {
-          count = count + 1.0
-        }
-      }
-    }
+        if hypot(dx, dy) < limit: count = count + 1.0
+      end
+    end
     out[gid] = count
-  }
+  end
+end
 
-fn busiest(hits: *f32, n: int, slot: *int): {
+def busiest(hits: *f32, n: int, slot: *int):
   best = 0
   bestv: f32 = hits[0]
-  for i in range(n) {
-    if hits[i] > bestv {
+  for i in range(n):
+    if hits[i] > bestv:
       bestv = hits[i]
       best = i
-    }
-  }
+    end
+  end
   slot[0] = best
-}
+end
 
 n = 2048
 x = data.f32(n)
@@ -32,34 +31,32 @@ y = data.f32(n)
 vx = data.f32(n)
 vy = data.f32(n)
 hits = data.f32(n)
-parallel for i in range(n) {
+parallel for i in range(n):
   x[i] = (i % 46) as f32
   y[i] = (i / 46) as f32
   vx[i] = (i % 3 - 1) as f32
   vy[i] = ((i / 5) % 3 - 1) as f32
-}
-tick = 0
-while tick < 8 {
+end
+for tick in range(8):
   near(x, y, hits, n)
-  parallel for i in range(n) {
+  parallel for i in range(n):
     x[i] = x[i] + vx[i]
     y[i] = y[i] + vy[i]
-  }
-  tick = tick + 1
-}
+  end
+end
 total: f32 = 0.0
-parallel for i in range(n) reduce total {
+parallel for i in range(n) reduce total:
   total += hits[i]
-}
+end
 slot = data.int(1)
 worker = thread.spawn(busiest, hits, n, slot)
 header = 'id,hits\n'
 fd = file.open('swarm.csv', 'w')
 file.write(fd, header, header.len())
-for i in range(8) {
+for i in range(8):
   line = format('{},{}\n', i, hits[i])
   file.write(fd, line, line.len())
-}
+end
 file.close(fd)
 thread.join(worker)
 print(total / 2.0)

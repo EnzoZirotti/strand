@@ -9,206 +9,194 @@
 //      (Class 0: Circle, Class 1: Square, Class 2: Horizontal Bar)
 // ============================================================================
 
-fn r4(v: float) -> float {
-    return round(v * 10000.0) / 10000.0
-}
+def r4(v: float) -> float: return round(v * 10000.0) / 10000.0
 
-fn make_shape_image(cls: int, dx: int, dy: int) -> image {
-    im = img.new(16, 16, 15, 18, 28, 255)
-    if cls == 0 {
-        im.draw_circle(8 + dx, 8 + dy, 4, 240, 220, 90, 255)
-    } else if cls == 1 {
-        im.fill_rect(4 + dx, 4 + dy, 8, 8, 90, 220, 240, 255)
-    } else {
-        im.fill_rect(2 + dx, 6 + dy, 12, 3, 240, 110, 140, 255)
-    }
-    return im
-}
+def make_shape_image(cls: int, dx: int, dy: int) -> image:
+  im = img.new(16, 16, 15, 18, 28, 255)
+  if cls == 0:
+    im.draw_circle(8 + dx, 8 + dy, 4, 240, 220, 90, 255)
+  elif cls == 1:
+    im.fill_rect(4 + dx, 4 + dy, 8, 8, 90, 220, 240, 255)
+  else:
+    im.fill_rect(2 + dx, 6 + dy, 12, 3, 240, 110, 140, 255)
+  end
+  return im
+end
 
-fn demo_image_ops() {
-    print("=== 1. NATIVE IMAGE PROCESSING & PURE-C11 PNG CODEC ===")
-    canvas = img.new(64, 64, 20, 24, 38, 255)
-    canvas.fill_rect(6, 6, 22, 22, 60, 180, 240, 255)
-    canvas.draw_circle(44, 42, 14, 245, 190, 60, 255)
+def demo_image_ops():
+  print('=== 1. NATIVE IMAGE PROCESSING & PURE-C11 PNG CODEC ===')
+  canvas = img.new(64, 64, 20, 24, 38, 255)
+  canvas.fill_rect(6, 6, 22, 22, 60, 180, 240, 255)
+  canvas.draw_circle(44, 42, 14, 245, 190, 60, 255)
 
-    ok_png = canvas.save_png("vision_sample.png")
-    loaded = img.load("vision_sample.png")
-    px_orig = canvas.get_pixel(44, 42)
-    px_load = loaded.get_pixel(44, 42)
+  ok_png = canvas.save_png('vision_sample.png')
+  loaded = img.load('vision_sample.png')
+  px_orig = canvas.get_pixel(44, 42)
+  px_load = loaded.get_pixel(44, 42)
 
-    resized = loaded.resize(32, 32)
-    cropped = loaded.crop(30, 28, 28, 28)
-    rot = cropped.rotate90()
-    fh = loaded.flip_h()
-    gray = loaded.grayscale()
-    blurred = loaded.blur(2)
-    sharp = blurred.sharpen()
-    edge_img = loaded.edges()
-    ok_edge = edge_img.save_png("vision_edges.png")
-    thresh = gray.threshold(120)
-    hist = gray.histogram()
+  resized = loaded.resize(32, 32)
+  cropped = loaded.crop(30, 28, 28, 28)
+  rot = cropped.rotate90()
+  fh = loaded.flip_h()
+  gray = loaded.grayscale()
+  blurred = loaded.blur(2)
+  sharp = blurred.sharpen()
+  edge_img = loaded.edges()
+  ok_edge = edge_img.save_png('vision_edges.png')
+  thresh = gray.threshold(120)
+  hist = gray.histogram()
 
-    // Custom 3x3 emboss convolution kernel
-    emb_ker = np.array("-2, -1, 0; -1, 1, 1; 0, 1, 2")
-    embossed = loaded.convolve(emb_ker)
+  // Custom 3x3 emboss convolution kernel
+  emb_ker = np.array('-2, -1, 0; -1, 1, 1; 0, 1, 2')
+  embossed = loaded.convolve(emb_ker)
 
-    // Convert directly to ndarray (H,W,3) and NCHW tensor (1,3,H,W)
-    arr = resized.to_ndarray()
-    t_rgb = resized.to_tensor()
-    t_gray = resized.to_gray_tensor()
+  // Convert directly to ndarray (H,W,3) and NCHW tensor (1,3,H,W)
+  arr = resized.to_ndarray()
+  t_rgb = resized.to_tensor()
+  t_gray = resized.to_gray_tensor()
 
-    print(format("  PNG round-trip | saved={}  reloaded={}  pixel_match={}",
-        ok_png, loaded, px_orig.num(0) == px_load.num(0) && px_orig.num(1) == px_load.num(1)))
-    print(format("  Transforms     | resize={}  crop={}  rot90={}  edges_saved={}",
-        resized, cropped, rot, ok_edge))
-    print(format("  Conversions    | ndarray={}  rgb_tensor={}  gray_tensor={}  hist_sum={}",
-        arr.shape(), t_rgb.shape(), t_gray.shape(), hist.sum()))
+  print(format('  PNG round-trip | saved={}  reloaded={}  pixel_match={}',
+    ok_png, loaded, px_orig.num(0) == px_load.num(0) and px_orig.num(1) == px_load.num(1)))
+  print(format('  Transforms     | resize={}  crop={}  rot90={}  edges_saved={}',
+    resized, cropped, rot, ok_edge))
+  print(format('  Conversions    | ndarray={}  rgb_tensor={}  gray_tensor={}  hist_sum={}',
+    arr.shape(), t_rgb.shape(), t_gray.shape(), hist.sum()))
 
-    remove_file("vision_sample.png")
-    remove_file("vision_edges.png")
+  remove_file('vision_sample.png')
+  remove_file('vision_edges.png')
 
-    canvas.free()
-    loaded.free()
-    px_orig.free()
-    px_load.free()
-    resized.free()
-    cropped.free()
-    rot.free()
-    fh.free()
-    gray.free()
-    blurred.free()
-    sharp.free()
-    edge_img.free()
-    thresh.free()
-    hist.free()
-    emb_ker.free()
-    embossed.free()
-    arr.free()
-    t_rgb.free()
-    t_gray.free()
-}
+  canvas.free()
+  loaded.free()
+  px_orig.free()
+  px_load.free()
+  resized.free()
+  cropped.free()
+  rot.free()
+  fh.free()
+  gray.free()
+  blurred.free()
+  sharp.free()
+  edge_img.free()
+  thresh.free()
+  hist.free()
+  emb_ker.free()
+  embossed.free()
+  arr.free()
+  t_rgb.free()
+  t_gray.free()
+end
 
-fn fill_batch_from_images(start_idx: int, n_samples: int, noise_std: float, dst: tensor, labels: tensor) {
-    i = 0
-    while i < n_samples {
-        cls = i % 3
-        k = (start_idx + i) / 3
-        dx = (k % 3) - 1
-        dy = ((k / 3) % 3) - 1
-        im = make_shape_image(cls, dx, dy)
-        gt = im.to_gray_tensor() // (1, 1, 16, 16)
-        p = 0
-        while p < 256 {
-            v = gt[p] + random.normal(0.0, noise_std)
-            if v < 0.0 { v = 0.0 }
-            if v > 1.0 { v = 1.0 }
-            dst[i * 256 + p] = v
-            p += 1
-        }
-        labels[i] = cls as float
-        gt.free()
-        im.free()
-        i += 1
-    }
-}
+def fill_batch_from_images(start_idx: int, n_samples: int, noise_std: float, dst: tensor, labels: tensor):
+  for i in range(n_samples):
+    cls = i % 3
+    k = (start_idx + i) / 3
+    dx = (k % 3) - 1
+    dy = ((k / 3) % 3) - 1
+    im = make_shape_image(cls, dx, dy)
+    gt = im.to_gray_tensor() // (1, 1, 16, 16)
+    for p in range(256):
+      v = gt[p] + random.normal(0.0, noise_std)
+      if v < 0.0: v = 0.0
+      if v > 1.0: v = 1.0
+      dst[i * 256 + p] = v
+    end
+    labels[i] = cls as float
+    gt.free()
+    im.free()
+  end
+end
 
-fn demo_cnn_training() {
-    print("")
-    print("=== 2. 2D CONVOLUTIONAL NEURAL NETWORK (16x16 3-Class Shape Classifier) ===")
-    nn.seed(42)
+def demo_cnn_training():
+  print('')
+  print('=== 2. 2D CONVOLUTIONAL NEURAL NETWORK (16x16 3-Class Shape Classifier) ===')
+  nn.seed(42)
 
-    n_train = 36
-    n_test = 15
-    X_tr = nn.zeros("36,1,16,16", false)
-    y_tr = nn.zeros("36", false)
-    X_te = nn.zeros("15,1,16,16", false)
-    y_te = nn.zeros("15", false)
-    random.seed(42)
-    fill_batch_from_images(0, n_train, 0.03, X_tr, y_tr)
-    fill_batch_from_images(100, n_test, 0.06, X_te, y_te)
+  n_train = 36
+  n_test = 15
+  X_tr = nn.zeros('36,1,16,16', False)
+  y_tr = nn.zeros('36', False)
+  X_te = nn.zeros('15,1,16,16', False)
+  y_te = nn.zeros('15', False)
+  random.seed(42)
+  fill_batch_from_images(0, n_train, 0.03, X_tr, y_tr)
+  fill_batch_from_images(100, n_test, 0.06, X_te, y_te)
 
-    // Architecture: Conv2D(1->6,3,pad=1) -> ReLU -> MaxPool2D(2) ->
-    //               Conv2D(6->12,3,pad=1) -> ReLU -> MaxPool2D(2) ->
-    //               Flatten -> Linear(12*4*4 = 192 -> 3)
-    cnn = nn.sequential()
-    c1 = nn.conv2d(1, 6, 3, 1, 1)
-    r1 = nn.relu()
-    p1 = nn.maxpool2d(2, 2)
-    c2 = nn.conv2d(6, 12, 3, 1, 1)
-    r2 = nn.relu()
-    p2 = nn.maxpool2d(2, 2)
-    fl = nn.flatten()
-    fc = nn.linear(192, 3)
+  // Architecture: Conv2D(1->6,3,pad=1) -> ReLU -> MaxPool2D(2) ->
+  //               Conv2D(6->12,3,pad=1) -> ReLU -> MaxPool2D(2) ->
+  //               Flatten -> Linear(12*4*4 = 192 -> 3)
+  cnn = nn.sequential()
+  c1 = nn.conv2d(1, 6, 3, 1, 1)
+  r1 = nn.relu()
+  p1 = nn.maxpool2d(2, 2)
+  c2 = nn.conv2d(6, 12, 3, 1, 1)
+  r2 = nn.relu()
+  p2 = nn.maxpool2d(2, 2)
+  fl = nn.flatten()
+  fc = nn.linear(192, 3)
 
-    cnn.add(c1)
-    cnn.add(r1)
-    cnn.add(p1)
-    cnn.add(c2)
-    cnn.add(r2)
-    cnn.add(p2)
-    cnn.add(fl)
-    cnn.add(fc)
+  cnn.add(c1)
+  cnn.add(r1)
+  cnn.add(p1)
+  cnn.add(c2)
+  cnn.add(r2)
+  cnn.add(p2)
+  cnn.add(fl)
+  cnn.add(fc)
 
-    opt = nn.adam(0.015)
-    opt.add(cnn)
-    print(format("  CNN Architecture: {}  total_params={}", cnn, cnn.param_count()))
+  opt = nn.adam(0.015)
+  opt.add(cnn)
+  print(format('  CNN Architecture: {}  total_params={}', cnn, cnn.param_count()))
 
-    ep = 0
-    l0 = 0.0
-    lf = 0.0
-    while ep < 45 {
-        opt.zero_grad()
-        logits = cnn.forward(X_tr)
-        loss = nn.cross_entropy(logits, y_tr)
-        if ep == 0 { l0 = loss.item() }
-        lf = loss.item()
-        loss.backward()
-        opt.step()
-        nn.clear_graph()
-        ep += 1
-    }
-
-    // Evaluate on held-out shifted test images
-    nn.set_grad(false)
-    pr_te = cnn.forward(X_te).softmax().to_ndarray()
-    correct = 0
-    i = 0
-    while i < n_test {
-        best = 0
-        if pr_te[i, 1] > pr_te[i, best] { best = 1 }
-        if pr_te[i, 2] > pr_te[i, best] { best = 2 }
-        if best == (y_te[i] as int) { correct += 1 }
-        i += 1
-    }
-    test_acc = (correct as float) / (n_test as float)
+  l0 = 0.0
+  lf = 0.0
+  for ep in range(45):
+    opt.zero_grad()
+    logits = cnn.forward(X_tr)
+    loss = nn.cross_entropy(logits, y_tr)
+    if ep == 0: l0 = loss.item()
+    lf = loss.item()
+    loss.backward()
+    opt.step()
     nn.clear_graph()
-    nn.set_grad(true)
+  end
 
-    print(format("  Training Loss: {} -> {}  |  Held-out Test Accuracy={} ({}/{})",
-        r4(l0), r4(lf), r4(test_acc), correct, n_test))
+  // Evaluate on held-out shifted test images
+  nn.set_grad(False)
+  pr_te = cnn.forward(X_te).softmax().to_ndarray()
+  correct = 0
+  for i in range(n_test):
+    best = 0
+    if pr_te[i, 1] > pr_te[i, best]: best = 1
+    if pr_te[i, 2] > pr_te[i, best]: best = 2
+    if best == (y_te[i] as int): correct += 1
+  end
+  test_acc = (correct as float) / (n_test as float)
+  nn.clear_graph()
+  nn.set_grad(True)
 
-    X_tr.free()
-    y_tr.free()
-    X_te.free()
-    y_te.free()
-    pr_te.free()
-    opt.free()
-    c1.free()
-    r1.free()
-    p1.free()
-    c2.free()
-    r2.free()
-    p2.free()
-    fl.free()
-    fc.free()
-    cnn.free()
-}
+  print(format('  Training Loss: {} -> {}  |  Held-out Test Accuracy={} ({}/{})',
+    r4(l0), r4(lf), r4(test_acc), correct, n_test))
 
-fn main() {
-    print("Strand Computer Vision & 2D CNN Showcase (Zero Python, Pure Native C11)")
-    print("-----------------------------------------------------------------------")
-    demo_image_ops()
-    demo_cnn_training()
-    print("")
-    print("All Vision & CNN benchmarks completed successfully!")
-}
+  X_tr.free()
+  y_tr.free()
+  X_te.free()
+  y_te.free()
+  pr_te.free()
+  opt.free()
+  c1.free()
+  r1.free()
+  p1.free()
+  c2.free()
+  r2.free()
+  p2.free()
+  fl.free()
+  fc.free()
+  cnn.free()
+end
+
+print('Strand Computer Vision & 2D CNN Showcase (Zero Python, Pure Native C11)')
+print('-----------------------------------------------------------------------')
+demo_image_ops()
+demo_cnn_training()
+print('')
+print('All Vision & CNN benchmarks completed successfully!')

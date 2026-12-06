@@ -3,90 +3,85 @@
 // (commit + rollback), parameterized queries, multi-table JOINs, GROUP BY /
 // HAVING / CASE / ORDER BY, schema introspection, SQL dump, and persistence.
 
-fn main() -> i32 {
-    db_file = 'analytics_warehouse.sdb'
-    if file_exists(db_file) {
-        remove_file(db_file)
-    }
+db_file = 'analytics_warehouse.sdb'
+if file_exists(db_file): remove_file(db_file)
 
-    conn = db.open(db_file)
+conn = db.open(db_file)
 
-    // 1. Define warehouse schema with constraints
-    conn.exec('CREATE TABLE customers (customer_id INTEGER PRIMARY KEY, name TEXT NOT NULL, email TEXT UNIQUE, region TEXT NOT NULL, tier TEXT DEFAULT \'Starter\'); CREATE TABLE orders (order_id INTEGER PRIMARY KEY, customer_id INTEGER NOT NULL, product TEXT NOT NULL, qty INTEGER NOT NULL, unit_price REAL NOT NULL, status TEXT NOT NULL, order_date TEXT NOT NULL); CREATE TABLE etl_runs (run_id INTEGER PRIMARY KEY AUTOINCREMENT, pipeline TEXT NOT NULL, rows_loaded INTEGER NOT NULL, status TEXT NOT NULL); CREATE UNIQUE INDEX idx_customer_email ON customers (email);')
+// 1. Define warehouse schema with constraints
+conn.exec("CREATE TABLE customers (customer_id INTEGER PRIMARY KEY, name TEXT NOT NULL, email TEXT UNIQUE, region TEXT NOT NULL, tier TEXT DEFAULT 'Starter'); CREATE TABLE orders (order_id INTEGER PRIMARY KEY, customer_id INTEGER NOT NULL, product TEXT NOT NULL, qty INTEGER NOT NULL, unit_price REAL NOT NULL, status TEXT NOT NULL, order_date TEXT NOT NULL); CREATE TABLE etl_runs (run_id INTEGER PRIMARY KEY AUTOINCREMENT, pipeline TEXT NOT NULL, rows_loaded INTEGER NOT NULL, status TEXT NOT NULL); CREATE UNIQUE INDEX idx_customer_email ON customers (email);")
 
-    // 2. Bulk load raw CSV files inside an ACID transaction
-    conn.begin()
-    loaded_customers = conn.load_csv('customers', 'raw_customers.csv')
-    loaded_orders = conn.load_csv('orders', 'raw_orders.csv')
+// 2. Bulk load raw CSV files inside an ACID transaction
+conn.begin()
+loaded_customers = conn.load_csv('customers', 'raw_customers.csv')
+loaded_orders = conn.load_csv('orders', 'raw_orders.csv')
 
-    // Record ETL run using prepared parameters
-    run_params = list.new()
-    run_params.push('daily_revenue_warehouse')
-    run_params.push(loaded_customers + loaded_orders)
-    run_params.push('committed')
-    conn.exec_params('INSERT INTO etl_runs (pipeline, rows_loaded, status) VALUES (?, ?, ?)', run_params)
-    list.free(run_params)
-    conn.commit()
+// Record ETL run using prepared parameters
+run_params = list.new()
+run_params.push('daily_revenue_warehouse')
+run_params.push(loaded_customers + loaded_orders)
+run_params.push('committed')
+conn.exec_params('INSERT INTO etl_runs (pipeline, rows_loaded, status) VALUES (?, ?, ?)', run_params)
+list.free(run_params)
+conn.commit()
 
-    print('LOADED_CUSTOMERS')
-    print(loaded_customers)
-    print('LOADED_ORDERS')
-    print(loaded_orders)
+print('LOADED_CUSTOMERS')
+print(loaded_customers)
+print('LOADED_ORDERS')
+print(loaded_orders)
 
-    // 3. Verify ACID rollback restores pre-transaction state cleanly
-    conn.begin()
-    conn.exec('DELETE FROM orders WHERE status = \'cancelled\'')
-    mid_count = conn.scalar('SELECT COUNT(*) FROM orders')
-    conn.rollback()
-    after_rollback = conn.scalar('SELECT COUNT(*) FROM orders')
-    print(format('ROLLBACK_CHECK mid={} restored={}', mid_count, after_rollback))
+// 3. Verify ACID rollback restores pre-transaction state cleanly
+conn.begin()
+conn.exec("DELETE FROM orders WHERE status = 'cancelled'")
+mid_count = conn.scalar('SELECT COUNT(*) FROM orders')
+conn.rollback()
+after_rollback = conn.scalar('SELECT COUNT(*) FROM orders')
+print(format('ROLLBACK_CHECK mid={} restored={}', mid_count, after_rollback))
 
-    // 4. Clean out non-completed orders in a committed update/delete step
-    removed = conn.exec('DELETE FROM orders WHERE status IN (\'cancelled\', \'refunded\')')
-    print('CLEANED_NON_COMPLETED')
-    print(removed)
+// 4. Clean out non-completed orders in a committed update/delete step
+removed = conn.exec("DELETE FROM orders WHERE status IN ('cancelled', 'refunded')")
+print('CLEANED_NON_COMPLETED')
+print(removed)
 
-    // 5. Multi-table JOIN + GROUP BY + HAVING + ORDER BY analytical query
-    by_region = conn.query('SELECT c.region AS region, COUNT(DISTINCT c.customer_id) AS active_customers, COUNT(*) AS order_count, ROUND(SUM(o.qty * o.unit_price), 2) AS revenue FROM orders o INNER JOIN customers c ON o.customer_id = c.customer_id GROUP BY c.region HAVING SUM(o.qty * o.unit_price) > 500 ORDER BY revenue DESC')
-    print('REVENUE_BY_REGION')
-    print(by_region)
-    write_csv('region_summary.csv', by_region)
+// 5. Multi-table JOIN + GROUP BY + HAVING + ORDER BY analytical query
+by_region = conn.query('SELECT c.region AS region, COUNT(DISTINCT c.customer_id) AS active_customers, COUNT(*) AS order_count, ROUND(SUM(o.qty * o.unit_price), 2) AS revenue FROM orders o INNER JOIN customers c ON o.customer_id = c.customer_id GROUP BY c.region HAVING SUM(o.qty * o.unit_price) > 500 ORDER BY revenue DESC')
+print('REVENUE_BY_REGION')
+print(by_region)
+write_csv('region_summary.csv', by_region)
 
-    // 6. LEFT JOIN to find customers with zero completed orders
-    dormant = conn.query('SELECT c.name, c.region, COALESCE(COUNT(o.order_id), 0) AS orders_placed FROM customers c LEFT JOIN orders o ON c.customer_id = o.customer_id GROUP BY c.customer_id, c.name, c.region HAVING COUNT(o.order_id) = 0 ORDER BY c.name ASC')
-    print('DORMANT_CUSTOMERS')
-    print(dormant)
+// 6. LEFT JOIN to find customers with zero completed orders
+dormant = conn.query('SELECT c.name, c.region, COALESCE(COUNT(o.order_id), 0) AS orders_placed FROM customers c LEFT JOIN orders o ON c.customer_id = o.customer_id GROUP BY c.customer_id, c.name, c.region HAVING COUNT(o.order_id) = 0 ORDER BY c.name ASC')
+print('DORMANT_CUSTOMERS')
+print(dormant)
 
-    // 7. Parameterized single-row lookup & scalar check
-    qparams = list.new()
-    qparams.push('Enterprise')
-    qparams.push(2000)
-    top_ent = conn.query_one_params('SELECT c.name, ROUND(SUM(o.qty * o.unit_price), 2) AS spend FROM orders o INNER JOIN customers c ON o.customer_id = c.customer_id WHERE c.tier = ? GROUP BY c.name HAVING SUM(o.qty * o.unit_price) >= ? ORDER BY spend DESC LIMIT 1', qparams)
-    list.free(qparams)
-    print(format('TOP_ENTERPRISE name={} spend={}', top_ent['name'], top_ent['spend']))
+// 7. Parameterized single-row lookup & scalar check
+qparams = list.new()
+qparams.push('Enterprise')
+qparams.push(2000)
+top_ent = conn.query_one_params('SELECT c.name, ROUND(SUM(o.qty * o.unit_price), 2) AS spend FROM orders o INNER JOIN customers c ON o.customer_id = c.customer_id WHERE c.tier = ? GROUP BY c.name HAVING SUM(o.qty * o.unit_price) >= ? ORDER BY spend DESC LIMIT 1', qparams)
+list.free(qparams)
+print(format('TOP_ENTERPRISE name={} spend={}', top_ent['name'], top_ent['spend']))
 
-    // 8. Schema introspection & SQL dump export
-    tbls = conn.tables()
-    sch = conn.schema('customers')
-    print('SCHEMA_TABLES')
-    print(tbls)
-    print('CUSTOMERS_SCHEMA_COLS')
-    print(sch.rows() - 1)
+// 8. Schema introspection & SQL dump export
+tbls = conn.tables()
+sch = conn.schema('customers')
+print('SCHEMA_TABLES')
+print(tbls)
+print('CUSTOMERS_SCHEMA_COLS')
+print(sch.rows() - 1)
 
-    sql_dump = conn.dump_sql()
-    write_text('warehouse_backup.sql', sql_dump)
-    conn.close()
+sql_dump = conn.dump_sql()
+write_text('warehouse_backup.sql', sql_dump)
+conn.close()
 
-    // 9. Reopen persisted database file + verify zero-Python query_sqlite compatibility
-    check_tbl = query_sqlite(db_file, 'SELECT COUNT(*) AS total_orders, ROUND(SUM(qty * unit_price), 2) AS total_revenue FROM orders')
-    print('PERSISTED_CHECK')
-    print(check_tbl)
+// 9. Reopen persisted database file + verify zero-Python query_sqlite compatibility
+check_tbl = query_sqlite(db_file, 'SELECT COUNT(*) AS total_orders, ROUND(SUM(qty * unit_price), 2) AS total_revenue FROM orders')
+print('PERSISTED_CHECK')
+print(check_tbl)
 
-    by_region.free()
-    dormant.free()
-    tbls.free()
-    sch.free()
-    check_tbl.free()
-    top_ent.free()
-    return 0
-}
+by_region.free()
+dormant.free()
+tbls.free()
+sch.free()
+check_tbl.free()
+top_ent.free()

@@ -9,248 +9,246 @@
 //   - Native HTML5 & XML DOM + CSS-selector scraping (html.* / xml.*)
 //   - Warehouse loading into Strand native SQL engine (db.*) & Terminal tables (term.*)
 
-fn ingest_orders(pipe: dag) -> bool {
-    pipe.log("Stage 1: Extracting raw orders, validating schema & deduplicating")
+def ingest_orders(pipe: dag) -> bool:
+  pipe.log('Stage 1: Extracting raw orders, validating schema & deduplicating')
 
-    raw_csv = "id,email,amount,tier,code,updated_at\n"
-    raw_csv = raw_csv + "101,alice@acme.io,249.50,gold,US-1001,2026-12-01\n"
-    raw_csv = raw_csv + "102,bob@acme.io,89.00,silver,EU-2044,2026-12-02\n"
-    raw_csv = raw_csv + "102,bob@acme.io,89.00,silver,EU-2044,2026-12-02\n"
-    raw_csv = raw_csv + "103,not-an-email,45.00,bronze,US-3002,2026-12-02\n"
-    raw_csv = raw_csv + "104,carol@acme.io,-15.00,gold,US-4010,2026-12-03\n"
-    raw_csv = raw_csv + "105,dave@acme.io,510.00,gold,AP-5099,2026-12-04\n"
-    raw_csv = raw_csv + "106,erin@acme.io,175.25,bronze,BADCODE,2026-12-04\n"
-    raw_csv = raw_csv + "107,frank@acme.io,320.00,silver,US-7007,2026-12-05\n"
+  raw_csv = 'id,email,amount,tier,code,updated_at\n'
+  raw_csv = raw_csv + '101,alice@acme.io,249.50,gold,US-1001,2026-12-01\n'
+  raw_csv = raw_csv + '102,bob@acme.io,89.00,silver,EU-2044,2026-12-02\n'
+  raw_csv = raw_csv + '102,bob@acme.io,89.00,silver,EU-2044,2026-12-02\n'
+  raw_csv = raw_csv + '103,not-an-email,45.00,bronze,US-3002,2026-12-02\n'
+  raw_csv = raw_csv + '104,carol@acme.io,-15.00,gold,US-4010,2026-12-03\n'
+  raw_csv = raw_csv + '105,dave@acme.io,510.00,gold,AP-5099,2026-12-04\n'
+  raw_csv = raw_csv + '106,erin@acme.io,175.25,bronze,BADCODE,2026-12-04\n'
+  raw_csv = raw_csv + '107,frank@acme.io,320.00,silver,US-7007,2026-12-05\n'
 
-    raw = table.parse(raw_csv)
+  raw = table.parse(raw_csv)
 
-    rules = map.new()
-    rules.set("id", "required|int|min:1")
-    rules.set("email", "required|email")
-    rules.set("amount", "required|float|min:0|max:50000")
-    rules.set("tier", "required|in:gold,silver,bronze")
-    rules.set("code", "required|regex:^[A-Z]{2}-[0-9]+$")
+  rules = map.new()
+  rules.set('id', 'required|int|min:1')
+  rules.set('email', 'required|email')
+  rules.set('amount', 'required|float|min:0|max:50000')
+  rules.set('tier', 'required|in:gold,silver,bronze')
+  rules.set('code', 'required|regex:^[A-Z]{2}-[0-9]+$')
 
-    violations = etl.validate(raw, rules)
-    valid = etl.valid_rows(raw, rules)
-    invalid = etl.invalid_rows(raw, rules)
+  violations = etl.validate(raw, rules)
+  valid = etl.valid_rows(raw, rules)
+  invalid = etl.invalid_rows(raw, rules)
 
-    // Deduplicate clean rows by primary key "id"
-    clean = etl.dedup(valid, "id")
-    dups = etl.duplicates(valid, "id")
+  // Deduplicate clean rows by primary key 'id'
+  clean = etl.dedup(valid, 'id')
+  dups = etl.duplicates(valid, 'id')
 
-    // Stage to real binary Apache Parquet file
-    wrote = parquet.write(clean, "etl_orders_staged.parquet")
+  // Stage to real binary Apache Parquet file
+  wrote = parquet.write(clean, 'etl_orders_staged.parquet')
 
-    pipe.set("raw_rows", to_text(raw.rows() - 1))
-    pipe.set("violation_count", to_text(violations.rows() - 1))
-    pipe.set("quarantine_rows", to_text(invalid.rows() - 1))
-    pipe.set("dup_rows", to_text(dups.rows() - 1))
-    pipe.set("clean_rows", to_text(clean.rows() - 1))
-    pipe.set("orders_parquet", "etl_orders_staged.parquet")
+  pipe.set('raw_rows', to_text(raw.rows() - 1))
+  pipe.set('violation_count', to_text(violations.rows() - 1))
+  pipe.set('quarantine_rows', to_text(invalid.rows() - 1))
+  pipe.set('dup_rows', to_text(dups.rows() - 1))
+  pipe.set('clean_rows', to_text(clean.rows() - 1))
+  pipe.set('orders_parquet', 'etl_orders_staged.parquet')
 
-    raw.free()
-    rules.free()
-    violations.free()
-    valid.free()
-    invalid.free()
-    clean.free()
-    dups.free()
-    return wrote
-}
+  raw.free()
+  rules.free()
+  violations.free()
+  valid.free()
+  invalid.free()
+  clean.free()
+  dups.free()
+  return wrote
+end
 
-fn ingest_html_catalog(pipe: dag) -> bool {
-    // Simulate a transient network glitch on attempt 1 so DAG retry backoff activates
-    att = pipe.attempts("ingest_html_catalog")
-    if att == 1 {
-        pipe.log("Stage 1b: HTML catalog feed returned transient 503 on attempt 1 (will retry)")
-        return false
-    }
-    pipe.log("Stage 1b: Scraping HTML5 product catalog with CSS selectors (attempt 2)")
+def ingest_html_catalog(pipe: dag) -> bool:
+  // Simulate a transient network glitch on attempt 1 so DAG retry backoff activates
+  att = pipe.attempts('ingest_html_catalog')
+  if att == 1:
+    pipe.log('Stage 1b: HTML catalog feed returned transient 503 on attempt 1 (will retry)')
+    return False
+  end
+  pipe.log('Stage 1b: Scraping HTML5 product catalog with CSS selectors (attempt 2)')
 
-    page = "<!DOCTYPE html><html><body>"
-    page = page + "<section id='catalog'>"
-    page = page + "<article class='card' data-sku='SKU-10'><h2 class='title'>GPU Node X1</h2><span class='price'>1299.00</span><a href='/p/x1'>View</a></article>"
-    page = page + "<article class='card' data-sku='SKU-20'><h2 class='title'>NVMe Array 8TB</h2><span class='price'>449.50</span><a href='/p/nvme'>View</a></article>"
-    page = page + "<article class='card' data-sku='SKU-30'><h2 class='title'>100G NIC Dual</h2><span class='price'>289.00</span><a href='/p/nic'>View</a></article>"
-    page = page + "</section></body></html>"
+  page = '<!DOCTYPE html><html><body>'
+  page = page + "<section id='catalog'>"
+  page = page + "<article class='card' data-sku='SKU-10'><h2 class='title'>GPU Node X1</h2><span class='price'>1299.00</span><a href='/p/x1'>View</a></article>"
+  page = page + "<article class='card' data-sku='SKU-20'><h2 class='title'>NVMe Array 8TB</h2><span class='price'>449.50</span><a href='/p/nvme'>View</a></article>"
+  page = page + "<article class='card' data-sku='SKU-30'><h2 class='title'>100G NIC Dual</h2><span class='price'>289.00</span><a href='/p/nic'>View</a></article>"
+  page = page + '</section></body></html>'
 
-    doc = html.parse(page)
-    fields = map.new()
-    fields.set("sku", "@data-sku")
-    fields.set("title", "h2.title")
-    fields.set("price", ".price")
-    fields.set("url", "a@href")
+  doc = html.parse(page)
+  fields = map.new()
+  fields.set('sku', '@data-sku')
+  fields.set('title', 'h2.title')
+  fields.set('price', '.price')
+  fields.set('url', 'a@href')
 
-    catalog_tbl = doc.extract("section#catalog > article.card", fields)
-    wrote = parquet.write(catalog_tbl, "etl_catalog_staged.parquet")
-    pipe.set("catalog_rows", to_text(catalog_tbl.rows() - 1))
+  catalog_tbl = doc.extract('section#catalog > article.card', fields)
+  wrote = parquet.write(catalog_tbl, 'etl_catalog_staged.parquet')
+  pipe.set('catalog_rows', to_text(catalog_tbl.rows() - 1))
 
-    catalog_tbl.free()
-    fields.free()
-    doc.free()
-    return wrote
-}
+  catalog_tbl.free()
+  fields.free()
+  doc.free()
+  return wrote
+end
 
-fn ingest_xml_suppliers(pipe: dag) -> bool {
-    pipe.log("Stage 1c: Parsing XML supplier manifest")
-    feed = "<?xml version='1.0'?>"
-    feed = feed + "<suppliers>"
-    feed = feed + "  <supplier id='SUP-1' region='US'><name>Helios Silicon</name><sla_days>2</sla_days></supplier>"
-    feed = feed + "  <supplier id='SUP-2' region='EU'><name>Nordic Storage</name><sla_days>3</sla_days></supplier>"
-    feed = feed + "  <supplier id='SUP-3' region='AP'><name>Pacific Optics</name><sla_days>4</sla_days></supplier>"
-    feed = feed + "</suppliers>"
+def ingest_xml_suppliers(pipe: dag) -> bool:
+  pipe.log('Stage 1c: Parsing XML supplier manifest')
+  feed = "<?xml version='1.0'?>"
+  feed = feed + '<suppliers>'
+  feed = feed + "  <supplier id='SUP-1' region='US'><name>Helios Silicon</name><sla_days>2</sla_days></supplier>"
+  feed = feed + "  <supplier id='SUP-2' region='EU'><name>Nordic Storage</name><sla_days>3</sla_days></supplier>"
+  feed = feed + "  <supplier id='SUP-3' region='AP'><name>Pacific Optics</name><sla_days>4</sla_days></supplier>"
+  feed = feed + '</suppliers>'
 
-    xdoc = xml.parse(feed)
-    xfields = map.new()
-    xfields.set("supplier_id", "@id")
-    xfields.set("region", "@region")
-    xfields.set("name", "name")
-    xfields.set("sla_days", "sla_days")
+  xdoc = xml.parse(feed)
+  xfields = map.new()
+  xfields.set('supplier_id', '@id')
+  xfields.set('region', '@region')
+  xfields.set('name', 'name')
+  xfields.set('sla_days', 'sla_days')
 
-    sup_tbl = xdoc.extract("suppliers > supplier", xfields)
-    wrote = parquet.write(sup_tbl, "etl_suppliers_staged.parquet")
-    pipe.set("supplier_rows", to_text(sup_tbl.rows() - 1))
+  sup_tbl = xdoc.extract('suppliers > supplier', xfields)
+  wrote = parquet.write(sup_tbl, 'etl_suppliers_staged.parquet')
+  pipe.set('supplier_rows', to_text(sup_tbl.rows() - 1))
 
-    sup_tbl.free()
-    xfields.free()
-    xdoc.free()
-    return wrote
-}
+  sup_tbl.free()
+  xfields.free()
+  xdoc.free()
+  return wrote
+end
 
-fn incremental_cdc(pipe: dag) -> bool {
-    pipe.log("Stage 2: Running Incremental CDC diff & advancing watermark")
+def incremental_cdc(pipe: dag) -> bool:
+  pipe.log('Stage 2: Running Incremental CDC diff & advancing watermark')
 
-    // Previous day's snapshot (101 same, 102 price changed, 105 same, 108 cancelled/deleted)
-    prev_csv = "id,email,amount,tier,code,updated_at\n"
-    prev_csv = prev_csv + "101,alice@acme.io,249.50,gold,US-1001,2026-12-01\n"
-    prev_csv = prev_csv + "102,bob@acme.io,75.00,silver,EU-2044,2026-12-01\n"
-    prev_csv = prev_csv + "105,dave@acme.io,510.00,gold,AP-5099,2026-12-04\n"
-    prev_csv = prev_csv + "108,old@acme.io,60.00,bronze,US-8001,2026-11-30\n"
-    prev_tbl = table.parse(prev_csv)
+  // Previous day's snapshot (101 same, 102 price changed, 105 same, 108 cancelled/deleted)
+  prev_csv = 'id,email,amount,tier,code,updated_at\n'
+  prev_csv = prev_csv + '101,alice@acme.io,249.50,gold,US-1001,2026-12-01\n'
+  prev_csv = prev_csv + '102,bob@acme.io,75.00,silver,EU-2044,2026-12-01\n'
+  prev_csv = prev_csv + '105,dave@acme.io,510.00,gold,AP-5099,2026-12-04\n'
+  prev_csv = prev_csv + '108,old@acme.io,60.00,bronze,US-8001,2026-11-30\n'
+  prev_tbl = table.parse(prev_csv)
 
-    // Read today's clean orders directly from native Parquet staging file!
-    curr_tbl = parquet.read(pipe.get("orders_parquet"))
+  // Read today's clean orders directly from native Parquet staging file!
+  curr_tbl = parquet.read(pipe.get('orders_parquet'))
 
-    delta = etl.cdc(prev_tbl, curr_tbl, "id")
-    materialized = etl.apply_cdc(prev_tbl, delta, "id")
+  delta = etl.cdc(prev_tbl, curr_tbl, 'id')
+  materialized = etl.apply_cdc(prev_tbl, delta, 'id')
 
-    // Watermark incremental filter
-    etl.watermark_set("etl_watermarks.json", "orders_daily", "2026-12-02")
-    wm = etl.watermark_get("etl_watermarks.json", "orders_daily")
-    inc_rows = etl.filter_since(curr_tbl, "updated_at", wm)
-    etl.watermark_set("etl_watermarks.json", "orders_daily", "2026-12-05")
+  // Watermark incremental filter
+  etl.watermark_set('etl_watermarks.json', 'orders_daily', '2026-12-02')
+  wm = etl.watermark_get('etl_watermarks.json', 'orders_daily')
+  inc_rows = etl.filter_since(curr_tbl, 'updated_at', wm)
+  etl.watermark_set('etl_watermarks.json', 'orders_daily', '2026-12-05')
 
-    parquet.write(delta, "etl_cdc_delta.parquet")
+  parquet.write(delta, 'etl_cdc_delta.parquet')
 
-    pipe.set("cdc_events", to_text(delta.rows() - 1))
-    pipe.set("materialized_rows", to_text(materialized.rows() - 1))
-    pipe.set("incremental_since_wm", to_text(inc_rows.rows() - 1))
+  pipe.set('cdc_events', to_text(delta.rows() - 1))
+  pipe.set('materialized_rows', to_text(materialized.rows() - 1))
+  pipe.set('incremental_since_wm', to_text(inc_rows.rows() - 1))
 
-    prev_tbl.free()
-    curr_tbl.free()
-    delta.free()
-    materialized.free()
-    inc_rows.free()
-    return true
-}
+  prev_tbl.free()
+  curr_tbl.free()
+  delta.free()
+  materialized.free()
+  inc_rows.free()
+  return True
+end
 
-fn load_warehouse(pipe: dag) -> bool {
-    pipe.log("Stage 3: Loading staged Parquet datasets into native Strand SQL warehouse")
+def load_warehouse(pipe: dag) -> bool:
+  pipe.log('Stage 3: Loading staged Parquet datasets into native Strand SQL warehouse')
 
-    orders = parquet.read("etl_orders_staged.parquet")
-    catalog = parquet.read("etl_catalog_staged.parquet")
-    suppliers = parquet.read("etl_suppliers_staged.parquet")
+  orders = parquet.read('etl_orders_staged.parquet')
+  catalog = parquet.read('etl_catalog_staged.parquet')
+  suppliers = parquet.read('etl_suppliers_staged.parquet')
 
-    conn = db.open("etl_warehouse.sdb")
-    conn.load_table("orders", orders)
-    conn.load_table("catalog", catalog)
-    conn.load_table("suppliers", suppliers)
+  conn = db.open('etl_warehouse.sdb')
+  conn.load_table('orders', orders)
+  conn.load_table('catalog', catalog)
+  conn.load_table('suppliers', suppliers)
 
-    tot_rev = conn.scalar("SELECT SUM(amount) FROM orders")
-    gold_cnt = conn.scalar("SELECT COUNT(*) FROM orders WHERE tier = 'gold'")
-    cat_avg = conn.scalar("SELECT AVG(price) FROM catalog")
+  tot_rev = conn.scalar('SELECT SUM(amount) FROM orders')
+  gold_cnt = conn.scalar("SELECT COUNT(*) FROM orders WHERE tier = 'gold'")
+  cat_avg = conn.scalar('SELECT AVG(price) FROM catalog')
 
-    pipe.set("warehouse_revenue", tot_rev)
-    pipe.set("warehouse_gold_orders", gold_cnt)
-    pipe.set("warehouse_avg_price", cat_avg)
+  pipe.set('warehouse_revenue', tot_rev)
+  pipe.set('warehouse_gold_orders', gold_cnt)
+  pipe.set('warehouse_avg_price', cat_avg)
 
-    conn.close()
-    orders.free()
-    catalog.free()
-    suppliers.free()
-    return true
-}
+  conn.close()
+  orders.free()
+  catalog.free()
+  suppliers.free()
+  return True
+end
 
-fn main() {
-    term.set_color(false)
-    print(term.box("STRAND ETL ORCHESTRATOR (STEP 10)", "Multi-threaded DAG + Validation + CDC + Native Parquet + HTML/XML + SQL", 76))
-    print("")
+term.set_color(False)
+print(term.box('STRAND ETL ORCHESTRATOR (STEP 10)', 'Multi-threaded DAG + Validation + CDC + Native Parquet + HTML/XML + SQL', 76))
+print('')
 
-    pipe = dag.new("ecommerce_etl")
-    pipe.retry_delay(5)
-    pipe.task("ingest_orders", ingest_orders, "", 0)
-    pipe.task("ingest_html_catalog", ingest_html_catalog, "", 2)
-    pipe.task("ingest_xml_suppliers", ingest_xml_suppliers, "", 0)
-    pipe.task("incremental_cdc", incremental_cdc, "ingest_orders", 0)
-    pipe.task("load_warehouse", load_warehouse, "incremental_cdc,ingest_html_catalog,ingest_xml_suppliers", 0)
+pipe = dag.new('ecommerce_etl')
+pipe.retry_delay(5)
+pipe.task('ingest_orders', ingest_orders, '', 0)
+pipe.task('ingest_html_catalog', ingest_html_catalog, '', 2)
+pipe.task('ingest_xml_suppliers', ingest_xml_suppliers, '', 0)
+pipe.task('incremental_cdc', incremental_cdc, 'ingest_orders', 0)
+pipe.task('load_warehouse', load_warehouse, 'incremental_cdc,ingest_html_catalog,ingest_xml_suppliers', 0)
 
-    print(format("Cycle check: {} | Topological order: {}", pipe.has_cycle(), pipe.order()))
+print(format('Cycle check: {} | Topological order: {}', pipe.has_cycle(), pipe.order()))
 
-    // Execute across 4 native OS worker threads
-    ok = pipe.run(4)
-    print(format("Pipeline succeeded: {}", ok))
-    print(pipe.summary())
-    print("")
+// Execute across 4 native OS worker threads
+ok = pipe.run(4)
+print(format('Pipeline succeeded: {}', ok))
+print(pipe.summary())
+print('')
 
-    print(term.rule("DAG Execution Report", 76))
-    rep = pipe.report()
-    print(term.table(rep))
-    rep.free()
+print(term.rule('DAG Execution Report', 76))
+rep = pipe.report()
+print(term.table(rep))
+rep.free()
 
-    print(term.rule("Parquet Metadata & Schema (etl_orders_staged.parquet)", 76))
-    pinfo = parquet.info("etl_orders_staged.parquet")
-    print(term.kv(pinfo))
-    pschema = parquet.schema("etl_orders_staged.parquet")
-    print(term.table(pschema))
-    pinfo.free()
-    pschema.free()
+print(term.rule('Parquet Metadata & Schema (etl_orders_staged.parquet)', 76))
+pinfo = parquet.info('etl_orders_staged.parquet')
+print(term.kv(pinfo))
+pschema = parquet.schema('etl_orders_staged.parquet')
+print(term.table(pschema))
+pinfo.free()
+pschema.free()
 
-    print(term.rule("Incremental CDC Events", 76))
-    cdc_tbl = parquet.read("etl_cdc_delta.parquet")
-    print(term.table(cdc_tbl))
-    cdc_tbl.free()
+print(term.rule('Incremental CDC Events', 76))
+cdc_tbl = parquet.read('etl_cdc_delta.parquet')
+print(term.table(cdc_tbl))
+cdc_tbl.free()
 
-    print(term.rule("Data Quality Profile (Clean Orders)", 76))
-    orders_pq = parquet.read("etl_orders_staged.parquet")
-    prof = etl.profile(orders_pq)
-    print(term.table(prof))
-    orders_pq.free()
-    prof.free()
+print(term.rule('Data Quality Profile (Clean Orders)', 76))
+orders_pq = parquet.read('etl_orders_staged.parquet')
+prof = etl.profile(orders_pq)
+print(term.table(prof))
+orders_pq.free()
+prof.free()
 
-    print(term.rule("Warehouse Metrics", 76))
-    metrics = map.new()
-    metrics.set("raw_input_rows", pipe.get("raw_rows"))
-    metrics.set("schema_violations", pipe.get("violation_count"))
-    metrics.set("quarantined_rows", pipe.get("quarantine_rows"))
-    metrics.set("duplicates_removed", pipe.get("dup_rows"))
-    metrics.set("clean_orders_staged", pipe.get("clean_rows"))
-    metrics.set("html_catalog_items", pipe.get("catalog_rows"))
-    metrics.set("html_task_attempts", to_text(pipe.attempts("ingest_html_catalog")))
-    metrics.set("xml_suppliers", pipe.get("supplier_rows"))
-    metrics.set("cdc_delta_events", pipe.get("cdc_events"))
-    metrics.set("incremental_since_wm", pipe.get("incremental_since_wm"))
-    metrics.set("warehouse_revenue", pipe.get("warehouse_revenue"))
-    metrics.set("warehouse_gold_orders", pipe.get("warehouse_gold_orders"))
-    print(term.kv(metrics))
-    metrics.free()
+print(term.rule('Warehouse Metrics', 76))
+metrics = map.new()
+metrics.set('raw_input_rows', pipe.get('raw_rows'))
+metrics.set('schema_violations', pipe.get('violation_count'))
+metrics.set('quarantined_rows', pipe.get('quarantine_rows'))
+metrics.set('duplicates_removed', pipe.get('dup_rows'))
+metrics.set('clean_orders_staged', pipe.get('clean_rows'))
+metrics.set('html_catalog_items', pipe.get('catalog_rows'))
+metrics.set('html_task_attempts', to_text(pipe.attempts('ingest_html_catalog')))
+metrics.set('xml_suppliers', pipe.get('supplier_rows'))
+metrics.set('cdc_delta_events', pipe.get('cdc_events'))
+metrics.set('incremental_since_wm', pipe.get('incremental_since_wm'))
+metrics.set('warehouse_revenue', pipe.get('warehouse_revenue'))
+metrics.set('warehouse_gold_orders', pipe.get('warehouse_gold_orders'))
+print(term.kv(metrics))
+metrics.free()
 
-    // Cleanup temporary staging artifacts
-    remove_file("etl_orders_staged.parquet")
-    remove_file("etl_catalog_staged.parquet")
-    remove_file("etl_suppliers_staged.parquet")
-    remove_file("etl_cdc_delta.parquet")
-    remove_file("etl_watermarks.json")
-    remove_file("etl_warehouse.sdb")
-    pipe.free()
-}
+// Cleanup temporary staging artifacts
+remove_file('etl_orders_staged.parquet')
+remove_file('etl_catalog_staged.parquet')
+remove_file('etl_suppliers_staged.parquet')
+remove_file('etl_cdc_delta.parquet')
+remove_file('etl_watermarks.json')
+remove_file('etl_warehouse.sdb')
+pipe.free()

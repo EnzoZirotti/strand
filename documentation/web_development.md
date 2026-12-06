@@ -7,29 +7,26 @@ Strand provides a built-in, Flask-style HTTP/1.1 web framework (`web` module, `a
 ## 1. Quick Start
 
 ```strand
-fn home(c: web) {
-    c.html('<h1>Hello from Strand!</h1>')
-}
+def home(c: web):
+  c.html('<h1>Hello from Strand!</h1>')
+end
 
-fn greet(c: web) {
-    name = c.param('name')
-    shout = c.query_or('shout', '0')
-    msg = 'Hello, ' + name + '!'
-    if shout.eq('1') { msg = msg.upper() }
-    c.text(msg)
-}
+def greet(c: web):
+  name = c.param('name')
+  shout = c.query_or('shout', '0')
+  msg = 'Hello, ' + name + '!'
+  if shout.eq('1'): msg = msg.upper()
+  c.text(msg)
+end
 
-fn main() -> i32 {
-    server = web.app()
-    server.get('/', home)
-    server.get('/hello/:name', greet)
-    server.listen(8080)
-    server.free()
-    return 0
-}
+server = web.app()
+server.get('/', home)
+server.get('/hello/:name', greet)
+server.listen(8080)
+server.free()
 ```
 
-Every route handler, middleware, and error handler has the clean signature `fn handler_name(c: web)`.
+Every route handler, middleware, and error handler has the clean signature `def handler_name(c: web): ... end`.
 
 ---
 
@@ -133,11 +130,11 @@ rules['price'] = 'float:required:min=0.01:max=100000'
 rules['stock'] = 'int:optional:min=0:default=0'
 
 body = c.validate(rules)
-if c.is_aborted() {
-    map.free(rules)
-    map.free(body)
-    return
-}
+if c.is_aborted():
+  map.free(rules)
+  map.free(body)
+  return
+end
 ```
 
 - `c.validate(rules)` parses `c.json_body()`, populates any `default=...` values, and automatically responds `422 Unprocessable Entity` with `{"detail":[...]}` on invalid payloads (`c.is_aborted() == true`).
@@ -190,7 +187,7 @@ c.json_row(tbl, 0)
 ```strand
 server.api_info('Strand Products API', '1.0.0', 'Native CRUD REST API')
 server.enable_docs('/openapi.json', '/docs')
-server.doc_route('POST', '/api/products', 'Create product', 'products', true, product_rules)
+server.doc_route('POST', '/api/products', 'Create product', 'products', True, product_rules)
 ```
 
 - `GET /openapi.json` (or `server.openapi_json()`) returns a complete OpenAPI 3.0.3 document including path parameters (`:id` / `<int:id>` -> `{id}`), request schemas derived from `rules_map`, and `components.securitySchemes.bearerAuth`.
@@ -203,39 +200,39 @@ server.doc_route('POST', '/api/products', 'Create product', 'products', true, pr
 Offload async work from HTTP handlers without delaying responses:
 
 ```strand
-fn job_report(t: task) {
-    count = t.db().scalar('SELECT COUNT(*) FROM products')
-    t.set_result('count=' + count + ',tag=' + t.payload())
-}
+def job_report(t: task):
+  count = t.db().scalar('SELECT COUNT(*) FROM products')
+  t.set_result('count=' + count + ',tag=' + t.payload())
+end
 
-fn handle_export(c: web) {
-    tid = c.background('export', job_report, 'nightly')
-    c.status(202)
-    c.text(tid)
-}
+def handle_export(c: web):
+  tid = c.background('export', job_report, 'nightly')
+  c.status(202)
+  c.text(tid)
+end
 ```
 
 - `c.background(name, fn_ref, payload)` / `server.background(name, fn_ref, payload)` -> `task_id` (`text`).
 - `server.task_status(task_id)` -> `'queued'`, `'running'`, or `'done'`.
 - `server.task_result(task_id)` -> value set via `t.set_result(val)`.
 - `server.wait_tasks()` -> blocks until all queued/running tasks complete (also drained cleanly on `server.free()`).
-- Inside `fn my_job(t: task)`: `t.id()`, `t.name()`, `t.payload()`, `t.db()`, `t.config(key)`, `t.set_result(val)`.
+- Inside `def my_job(t: task): ... end`: `t.id()`, `t.name()`, `t.payload()`, `t.db()`, `t.config(key)`, `t.set_result(val)`.
 
 ---
 
 ## 10. Native RFC 6455 WebSockets (`ws`)
 
 ```strand
-fn handle_chat(sock: ws) {
-    room = sock.param('room')
-    sock.join(room)
-    sock.send('welcome:' + room)
-    while sock.is_open() {
-        msg = sock.recv()
-        if !sock.is_open() { return }
-        sock.broadcast(room, room + ':' + msg)
-    }
-}
+def handle_chat(sock: ws):
+  room = sock.param('room')
+  sock.join(room)
+  sock.send('welcome:' + room)
+  while sock.is_open():
+    msg = sock.recv()
+    if not sock.is_open(): return
+    sock.broadcast(room, room + ':' + msg)
+  end
+end
 
 server.ws('/ws/chat/:room', handle_chat)
 ```

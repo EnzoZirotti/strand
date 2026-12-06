@@ -524,7 +524,7 @@
   <section id="page-projects" hidden>
     <div class="wrap">
       <h1>Projects</h1>
-      <p class="lede">A parallel for uses the CPU and the GPU together when nvcc is installed. Programs do not import each other yet. Files live in <span id="project-root" class="mono"></span></p>
+      <p class="lede">A parallel for uses the CPU and the GPU together when nvcc is installed. Use <code>import 'helpers'</code> to share code across files. Files live in <span id="project-root" class="mono"></span></p>
       <button type="button" class="primary" id="projects-new">New project</button>
       <div class="envs" id="project-list" style="margin-top:16px"></div>
     </div>
@@ -635,7 +635,7 @@ strand-nav</pre>
 <div id="complete" role="listbox" hidden></div>
 <div id="sig" hidden><div class="sig-name"></div><div class="sig-scroll"></div></div>
 <script>
-const KEYWORDS = new Set("fn def gpu var if else elif end while for parallel in reduce return overlap cpu atomic extern spawn break continue switch case struct enum match true false null True False None and or not is as sizeof file thread data csv table math".split(" "));
+const KEYWORDS = new Set("fn def gpu var if else elif end while for parallel in reduce return overlap cpu atomic extern spawn break continue switch case struct enum match import true false null True False None and or not is as sizeof file thread data csv table math".split(" "));
 const TYPES = new Set("i8 i32 i64 f32 f64 bool void csv int byte float text table".split(" "));
 const MATH = new Set("pi e inf nan abs min max sqrt cbrt sin cos tan asin acos atan atan2 sinh cosh tanh asinh acosh atanh exp exp2 expm1 log log2 log10 log1p floor ceil round trunc erf erfc tgamma lgamma hypot pow fmod copysign fma isnan isinf isfinite".split(" "));
 const CONSTANTS = new Set(["pi", "e", "inf", "nan"]);

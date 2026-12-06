@@ -3,16 +3,16 @@ mode = env('STRAND_POST')
 headers = 'Content-Type: application/json\nAuthorization: Bearer demo\nAccept-Encoding: identity'
 sent = ''
 kind = 'live'
-if mode == null {
+if mode == None:
   sent = http_call('POST', 'https://httpbin.org/post', '{"name":"ada","n":2}', headers)
-  if not sent.starts('{') or not sent.contains('"json"') {
+  if not sent.starts('{') or not sent.contains('"json"'):
     sent = open_text('echo.json')
     kind = 'saved'
-  }
-} else {
+  end
+else:
   sent = open_text('echo.json')
   kind = 'saved'
-}
+end
 print(json_get(sent, 'json.name'))
 print(json_get(sent, 'json.n'))
 print(json_get(sent, 'headers.Authorization'))

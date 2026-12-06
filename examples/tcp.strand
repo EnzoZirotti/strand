@@ -1,12 +1,12 @@
 // A raw socket. The first line is the HTTP status from example.com.
 sock = tcp_connect('example.com', 80)
 line = 'down'
-if sock != 0 {
+if sock != 0:
   tcp_send(sock, 'GET / HTTP/1.0\r\nHost: example.com\r\n\r\n')
   page = tcp_recv(sock, 512)
   tcp_close(sock)
   page = page.replace_all('\r', '')
   rows = page.lines()
   line = rows[1, 0]
-}
+end
 print(line)

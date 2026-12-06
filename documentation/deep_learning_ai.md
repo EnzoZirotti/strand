@@ -1,6 +1,6 @@
 # Deep Learning, NLP & Computer Vision in Strand (`nn`, `nlp`, `img`)
 
-Strand includes a **native, zero-Python, PyTorch-style deep learning & AI stack** compiled ahead of time to native C11 machine code — with **optional NVIDIA CUDA GPU GEMM offload** (`nn.use_gpu(true)`), pure-C11 **NLP & vector similarity search** (`nlp.*`), and pure-C11 **image processing + PNG/BMP/PPM codecs** (`img.*`).
+Strand includes a **native, zero-Python, PyTorch-style deep learning & AI stack** compiled ahead of time to native C11 machine code — with **optional NVIDIA CUDA GPU GEMM offload** (`nn.use_gpu(True)`), pure-C11 **NLP & vector similarity search** (`nlp.*`), and pure-C11 **image processing + PNG/BMP/PPM codecs** (`img.*`).
 
 ---
 
@@ -60,7 +60,7 @@ Every `tensor` stores up to 4D data (`(N, C, H, W)` or `(B, T, D)` or `(M, N)`),
 | `nn.attention(d_model[, n_heads])` | `(B, T, D) → (B, T, D)` | Multi-Head Scaled Dot-Product Self-Attention (`Q/K/V/O` projections + softmax attention backward). |
 | `nn.layernorm(features)` | `(..., D) → (..., D)` | Learnable `gamma`/`beta` Layer Normalization over the last dimension. |
 | `nn.embedding(vocab_size, embed_dim)` | `(B, T) → (B, T, D)` | Learnable token embedding lookup table with sparse scatter-add gradients. |
-| `nn.dropout([p])` | same shape | Inverted dropout (active when `layer.train(true)`, identity when `layer.train(false)`). |
+| `nn.dropout([p])` | same shape | Inverted dropout (active when `layer.train(True)`, identity when `layer.train(False)`). |
 | `nn.relu()`, `nn.gelu()`, `nn.tanh()`, `nn.sigmoid()` | same shape | Activation layers for `nn.sequential()`. |
 | `nn.sequential()` | chained | Sequential layer container (`seq.add(layer)`). |
 
@@ -89,17 +89,15 @@ Every `tensor` stores up to 4D data (`(N, C, H, W)` or `(B, T, D)` or `(M, N)`),
 ### Minimal Training Loop Pattern
 
 ```strand
-epoch = 0
-while epoch < 100 {
-    opt.zero_grad()
-    logits = net.forward(X)
-    loss = nn.cross_entropy(logits, y)
-    loss.backward()
-    opt.clip_grad(1.0)
-    opt.step()
-    nn.clear_graph()   // frees all intermediate graph tensors cleanly
-    epoch += 1
-}
+for epoch in range(100):
+  opt.zero_grad()
+  logits = net.forward(X)
+  loss = nn.cross_entropy(logits, y)
+  loss.backward()
+  opt.clip_grad(1.0)
+  opt.step()
+  nn.clear_graph()   // frees all intermediate graph tensors cleanly
+end
 ```
 
 ---

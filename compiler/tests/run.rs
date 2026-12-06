@@ -3513,8 +3513,90 @@ fn main() -> i32 {
     let _ = fs::remove_dir_all(&temp);
 }
 
+#[test]
+fn runs_nested_pythonic_blocks_without_indentation_or_braces() {
+    let temp = std::env::temp_dir().join(format!("strand-pythonic-nested-{}", std::process::id()));
+    let _ = fs::remove_dir_all(&temp);
+    fs::create_dir_all(&temp).unwrap();
+    let src = temp.join("nested.strand");
+    fs::write(
+        &src,
+        r#"
+enum Mode:
+Inc(step: int)
+Scale(factor: int)
+end
 
+def score(limit: int, mode: Mode) -> int:
+total = 0
+for i in range(limit):
+if i == 0: continue
+if i % 2 == 0:
+inner = 0
+while inner < 2:
+total += i
+inner += 1
+end
+elif i == 5:
+if total > 0:
+total += 100
+end
+total += 1
+else:
+total += 1
+end
+end
+match mode:
+case Inc(step):
+for k in range(3):
+if k > 0:
+total += step
+end
+end
+case Scale(factor):
+total = total * factor
+end
+return total
+end
 
+// Zero indentation, zero braces, top-level script
+a = score(6, Inc(5))
+b = score(6, Scale(2))
+print(format('a={} b={}', a, b))
+"#,
+    )
+    .unwrap();
 
+    // Expected for limit=6:
+    // i=0: continue
+    // i=1: else -> total = 1
+    // i=2: even -> +2+2 = 5
+    // i=3: else -> total = 6
+    // i=4: even -> +4+4 = 14
+    // i=5: elif -> inner if total>0 -> +100 -> 114, then +1 -> 115
+    // Inc(5): k=1,2 -> +5+5 = 125
+    // Scale(2): 115 * 2 = 230
+    let exe = temp.join("nested.exe");
+    compile(&src, &exe);
+    let out = Command::new(&exe).output().expect("run nested.exe");
+    let stdout = String::from_utf8_lossy(&out.stdout).replace("\r\n", "\n");
+    assert!(out.status.success(), "nested.exe failed: {}", String::from_utf8_lossy(&out.stderr));
+    assert_eq!(stdout.trim(), "a=125 b=230");
 
+    // Entire program on ONE line with ZERO newlines, ZERO indentation, ZERO braces!
+    let oneline_src = temp.join("oneline.strand");
+    fs::write(
+        &oneline_src,
+        "def fact(n: int) -> int: acc = 1 i = 1 while i <= n: if i > 0: acc *= i end i += 1 end return acc end print(fact(5))",
+    )
+    .unwrap();
+    let oneline_exe = temp.join("oneline.exe");
+    compile(&oneline_src, &oneline_exe);
+    let out2 = Command::new(&oneline_exe).output().expect("run oneline.exe");
+    let stdout2 = String::from_utf8_lossy(&out2.stdout).replace("\r\n", "\n");
+    assert!(out2.status.success(), "oneline.exe failed: {}", String::from_utf8_lossy(&out2.stderr));
+    assert_eq!(stdout2.trim(), "120");
+
+    let _ = fs::remove_dir_all(&temp);
+}
 

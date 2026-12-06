@@ -74,17 +74,17 @@ records = doc.extract("article.card", fields)
 
 ## 5. Multi-Threaded DAG Pipeline Runner (`dag.*`)
 
-Task handlers take `d: dag` and return `bool` (`true` = success, `false` = trigger retry):
+Task handlers take `d: dag` and return `bool` (`True` = success, `False` = trigger retry):
 
 ```strand
-fn step_a(d: dag) -> bool {
-    d.set("status", "ready")
-    return true
-}
+def step_a(d: dag) -> bool:
+  d.set('status', 'ready')
+  return True
+end
 
-pipe = dag.new("daily_etl")
+pipe = dag.new('daily_etl')
 pipe.retry_delay(10)
-pipe.task("a", step_a, "", 2)
+pipe.task('a', step_a, '', 2)
 ok = pipe.run(4)      // 4 OS worker threads
 rep = pipe.report()   // table(task, status, attempts, duration_ms, deps, worker)
 ```

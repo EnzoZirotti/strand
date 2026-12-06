@@ -1,12 +1,12 @@
-gpu fn gravity(x: *f32, y: *f32, z: *f32, ax: *f32, ay: *f32, az: *f32, pot: *f32, n: int):
-  if gid < n {
+gpu def gravity(x: *f32, y: *f32, z: *f32, ax: *f32, ay: *f32, az: *f32, pot: *f32, n: int):
+  if gid < n:
     sx: f32 = 0.0
     sy: f32 = 0.0
     sz: f32 = 0.0
     p: f32 = 0.0
     eps: f32 = 0.01
-    for j in range(n) {
-      if j != gid {
+    for j in range(n):
+      if j != gid:
         dx: f32 = x[j] - x[gid]
         dy: f32 = y[j] - y[gid]
         dz: f32 = z[j] - z[gid]
@@ -17,23 +17,24 @@ gpu fn gravity(x: *f32, y: *f32, z: *f32, ax: *f32, ay: *f32, az: *f32, pot: *f3
         sy = sy + dy * inv
         sz = sz + dz * inv
         p = p + 1.0 / r
-      }
-    }
+      end
+    end
     ax[gid] = sx
     ay[gid] = sy
     az[gid] = sz
     pot[gid] = p
-  }
+  end
+end
 
-gpu fn lennard(x: *f32, y: *f32, z: *f32, fx: *f32, fy: *f32, fz: *f32, pot: *f32, n: int):
-  if gid < n {
+gpu def lennard(x: *f32, y: *f32, z: *f32, fx: *f32, fy: *f32, fz: *f32, pot: *f32, n: int):
+  if gid < n:
     sx: f32 = 0.0
     sy: f32 = 0.0
     sz: f32 = 0.0
     p: f32 = 0.0
     eps: f32 = 0.01
-    for j in range(n) {
-      if j != gid {
+    for j in range(n):
+      if j != gid:
         dx: f32 = x[j] - x[gid]
         dy: f32 = y[j] - y[gid]
         dz: f32 = z[j] - z[gid]
@@ -47,24 +48,25 @@ gpu fn lennard(x: *f32, y: *f32, z: *f32, fx: *f32, fy: *f32, fz: *f32, pot: *f3
         sy = sy + dy * f
         sz = sz + dz * f
         p = p + sr12 - sr6
-      }
-    }
+      end
+    end
     fx[gid] = sx
     fy[gid] = sy
     fz[gid] = sz
     pot[gid] = p
-  }
+  end
+end
 
-fn kick(vx: *f32, vy: *f32, vz: *f32, ax: *f32, ay: *f32, az: *f32, x: *f32, y: *f32, z: *f32, n: int): {
-  parallel for i in range(n) {
+def kick(vx: *f32, vy: *f32, vz: *f32, ax: *f32, ay: *f32, az: *f32, x: *f32, y: *f32, z: *f32, n: int):
+  parallel for i in range(n):
     vx[i] = vx[i] + ax[i]
     vy[i] = vy[i] + ay[i]
     vz[i] = vz[i] + az[i]
     x[i] = x[i] + vx[i]
     y[i] = y[i] + vy[i]
     z[i] = z[i] + vz[i]
-  }
-}
+  end
+end
 
 n = 2048
 x = data.f32(n)
@@ -81,42 +83,40 @@ gy = data.f32(n)
 gz = data.f32(n)
 gpot = data.f32(n)
 lpot = data.f32(n)
-parallel for i in range(n) {
+parallel for i in range(n):
   x[i] = (i % 16) as f32
   y[i] = ((i / 16) % 16) as f32
   z[i] = (i / 256) as f32
   vx[i] = 0.0
   vy[i] = 0.0
   vz[i] = 0.0
-}
+end
 gravity(x, y, z, ax, ay, az, gpot, n)
 lennard(x, y, z, gx, gy, gz, lpot, n)
 gsum: f32 = 0.0
 lsum: f32 = 0.0
-parallel for i in range(n) reduce gsum {
+parallel for i in range(n) reduce gsum:
   gsum += gpot[i]
-}
-parallel for i in range(n) reduce lsum {
+end
+parallel for i in range(n) reduce lsum:
   lsum += lpot[i]
-}
-step = 0
-while step < 4 {
+end
+for step in range(4):
   gravity(x, y, z, ax, ay, az, gpot, n)
   kick(vx, vy, vz, ax, ay, az, x, y, z, n)
-  step = step + 1
-}
+end
 moved: f32 = 0.0
-parallel for i in range(n) reduce moved {
+parallel for i in range(n) reduce moved:
   moved += gpot[i]
-}
+end
 header = 'i,x,speed\n'
 fd = file.open('nbody.csv', 'w')
 file.write(fd, header, header.len())
-for i in range(8) {
+for i in range(8):
   speed: f32 = sqrt(vx[i] * vx[i] + vy[i] * vy[i] + vz[i] * vz[i])
   line = format('{},{},{}\n', i, x[i], speed)
   file.write(fd, line, line.len())
-}
+end
 file.close(fd)
 sheet = open_file('nbody.csv')
 svg = sheet.chart('line', 'i', 'speed')

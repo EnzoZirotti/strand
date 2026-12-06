@@ -1578,4 +1578,115 @@ mod tests {
         assert!(emitted.c.contains("strand_cpu_par_"));
         assert!(!program.functions.iter().any(|function| function.gpu));
     }
+
+    #[test]
+    fn accepts_nested_pythonic_blocks_without_indentation_or_braces() {
+        // Zero indentation, nested def -> for -> if/elif/else -> while -> end
+        assert_ok(
+            r#"
+def score(n: int) -> int:
+total = 0
+for i in range(n):
+if i % 3 == 0:
+total += i * 2
+print(total)
+elif i % 3 == 1:
+j = 0
+while j < 2:
+total += 1
+j += 1
+end
+else:
+total += 5
+end
+end
+return total
+end
+print(score(10))
+"#,
+        );
+        // Entire program on ONE single line — zero newlines, zero indentation, zero braces
+        assert_ok(
+            "def f(x: int) -> int: if x < 0: return 0 end total = 0 for i in range(x): if i == 2: total += 10 elif i == 3: total += 20 else: total += i end end return total end print(f(5))",
+        );
+        // Inner closed `if ... end` inside outer `if ... else ... end` (Case 13a)
+        assert_ok(
+            r#"
+def nested_if(a: int, b: int) -> int:
+if a > 0:
+if b > 0:
+return 1
+end
+else:
+return 2
+end
+return 0
+end
+print(nested_if(1, 0))
+"#,
+        );
+        // Mixed single-statement `if` without `end` alongside multi-statement `if ... end`
+        assert_ok(
+            r#"
+def mixed(x: int) -> int:
+if x < 0: return -1
+if x > 0:
+y = x * 2
+return y
+end
+return 0
+end
+if mixed(3) < 0: return 1
+k = 0
+while k < 3:
+k += 1
+end
+print(k)
+"#,
+        );
+        // Nested `if ... end` inside `match` and `overlap` without braces
+        assert_ok(
+            r#"
+enum Mode:
+Fast
+Safe
+end
+def eval_mode(m: Mode, n: int) -> int:
+out = 0
+match m:
+case Fast:
+for i in range(n):
+if i > 1:
+out += i
+end
+end
+case Safe:
+out = n
+end
+return out
+end
+print(eval_mode(Fast(), 5))
+"#,
+        );
+        // Bare `return` inside void functions followed by `if`, assignment, or call on next line
+        assert_ok(
+            r#"
+def early(n: int):
+if n < 0: return
+if n == 0: return
+x = n + 1
+if x > 10: return
+print(x)
+end
+early(3)
+"#,
+        );
+        // Bare `return` followed by assignment or `if ... end` even on ONE single line
+        assert_ok("def early1(n: int): if n < 0: return x = n + 1 print(x) end early1(2)");
+        assert_ok("def early2(n: int): if n < 0: return end if n == 0: return end print(n) end early2(2)");
+        // Unclosed block, stray extra `end`, and returning a value from a void fn must still error cleanly
+        assert_err("def bad(x: int) -> int:\ny = 1\nreturn y\n", "must return");
+        assert_err("def bad(x: int) -> int:\nreturn 1\nend\nend\n", "end");
+        assert_err("def bad_void(): return 1\n", "does not return a value");
+    }
 }

@@ -10,444 +10,424 @@
 //   - Persistence: Lossless binary .smod save() and ml.load() round-trip
 // ============================================================================
 
-fn r4(v: float) -> float {
-    return round(v * 10000.0) / 10000.0
-}
+def r4(v: float) -> float: return round(v * 10000.0) / 10000.0
 
-fn build_regression_data(n: int) -> ndarray {
-    // 5 features + 1 target column stacked into (n, 6)
-    random.seed(12345)
-    mat = np.zeros(format("{},6", n))
-    i = 0
-    while i < n {
-        x0 = random.normal(0.0, 2.0)
-        x1 = random.normal(0.0, 1.5)
-        x2 = random.normal(0.0, 1.0)
-        x3 = random.normal(0.0, 1.0)
-        x4 = random.normal(0.0, 1.0) // near-irrelevant noise feature
-        noise = random.normal(0.0, 0.35)
-        y = 12.5 + 3.2 * x0 - 2.1 * x1 + 1.4 * x2 + noise
-        mat[i, 0] = x0
-        mat[i, 1] = x1
-        mat[i, 2] = x2
-        mat[i, 3] = x3
-        mat[i, 4] = x4
-        mat[i, 5] = y
-        i += 1
-    }
-    return mat
-}
+def build_regression_data(n: int) -> ndarray:
+  // 5 features + 1 target column stacked into (n, 6)
+  random.seed(12345)
+  mat = np.zeros(format('{},6', n))
+  for i in range(n):
+    x0 = random.normal(0.0, 2.0)
+    x1 = random.normal(0.0, 1.5)
+    x2 = random.normal(0.0, 1.0)
+    x3 = random.normal(0.0, 1.0)
+    x4 = random.normal(0.0, 1.0) // near-irrelevant noise feature
+    noise = random.normal(0.0, 0.35)
+    y = 12.5 + 3.2 * x0 - 2.1 * x1 + 1.4 * x2 + noise
+    mat[i, 0] = x0
+    mat[i, 1] = x1
+    mat[i, 2] = x2
+    mat[i, 3] = x3
+    mat[i, 4] = x4
+    mat[i, 5] = y
+  end
+  return mat
+end
 
-fn build_binary_clf_data(n: int) -> ndarray {
-    // 4 features + binary label (0 or 1) -> (n, 5)
-    random.seed(54321)
-    mat = np.zeros(format("{},5", n))
-    i = 0
-    while i < n {
-        cls = i % 2
-        cx = -1.35
-        cy = -1.10
-        if cls == 1 {
-            cx = 1.35
-            cy = 1.10
-        }
-        x0 = random.normal(cx, 0.9)
-        x1 = random.normal(cy, 0.9)
-        x2 = random.normal(cx * 0.6, 1.0)
-        x3 = random.normal(0.0, 1.0)
-        mat[i, 0] = x0
-        mat[i, 1] = x1
-        mat[i, 2] = x2
-        mat[i, 3] = x3
-        mat[i, 4] = cls as float
-        i += 1
-    }
-    return mat
-}
+def build_binary_clf_data(n: int) -> ndarray:
+  // 4 features + binary label (0 or 1) -> (n, 5)
+  random.seed(54321)
+  mat = np.zeros(format('{},5', n))
+  for i in range(n):
+    cls = i % 2
+    cx = -1.35
+    cy = -1.10
+    if cls == 1:
+      cx = 1.35
+      cy = 1.10
+    end
+    x0 = random.normal(cx, 0.9)
+    x1 = random.normal(cy, 0.9)
+    x2 = random.normal(cx * 0.6, 1.0)
+    x3 = random.normal(0.0, 1.0)
+    mat[i, 0] = x0
+    mat[i, 1] = x1
+    mat[i, 2] = x2
+    mat[i, 3] = x3
+    mat[i, 4] = cls as float
+  end
+  return mat
+end
 
-fn build_multiclass_data(n_per_class: int) -> ndarray {
-    // 3 well-separated 4D clusters (Iris-style)
-    random.seed(777)
-    total = n_per_class * 3
-    mat = np.zeros(format("{},5", total))
-    row = 0
-    c = 0
-    while c < 3 {
-        k = 0
-        while k < n_per_class {
-            m0 = 0.0
-            m1 = 0.0
-            m2 = 0.0
-            if c == 0 {
-                m0 = -3.0
-                m1 = -2.0
-                m2 = 1.0
-            } else if c == 1 {
-                m0 = 0.0
-                m1 = 3.0
-                m2 = -1.5
-            } else {
-                m0 = 3.2
-                m1 = -1.8
-                m2 = 2.0
-            }
-            mat[row, 0] = random.normal(m0, 0.65)
-            mat[row, 1] = random.normal(m1, 0.65)
-            mat[row, 2] = random.normal(m2, 0.65)
-            mat[row, 3] = random.normal((c as float) * 1.2, 0.7)
-            mat[row, 4] = c as float
-            row += 1
-            k += 1
-        }
-        c += 1
-    }
-    return mat
-}
+def build_multiclass_data(n_per_class: int) -> ndarray:
+  // 3 well-separated 4D clusters (Iris-style)
+  random.seed(777)
+  total = n_per_class * 3
+  mat = np.zeros(format('{},5', total))
+  row = 0
+  for c in range(3):
+    for k in range(n_per_class):
+      m0 = 0.0
+      m1 = 0.0
+      m2 = 0.0
+      if c == 0:
+        m0 = -3.0
+        m1 = -2.0
+        m2 = 1.0
+      elif c == 1:
+        m0 = 0.0
+        m1 = 3.0
+        m2 = -1.5
+      else:
+        m0 = 3.2
+        m1 = -1.8
+        m2 = 2.0
+      end
+      mat[row, 0] = random.normal(m0, 0.65)
+      mat[row, 1] = random.normal(m1, 0.65)
+      mat[row, 2] = random.normal(m2, 0.65)
+      mat[row, 3] = random.normal((c as float) * 1.2, 0.7)
+      mat[row, 4] = c as float
+      row += 1
+    end
+  end
+  return mat
+end
 
-fn demo_regression() {
-    print("=== 1. REGRESSION SUITE (OLS, Ridge, Lasso, Tree, RF, GBDT, KNN) ===")
-    dataset = build_regression_data(240)
-    X_all = dataset.slice(":, 0:5")
-    y_all = dataset.slice(":, 5")
+def demo_regression():
+  print('=== 1. REGRESSION SUITE (OLS, Ridge, Lasso, Tree, RF, GBDT, KNN) ===')
+  dataset = build_regression_data(240)
+  X_all = dataset.slice(':, 0:5')
+  y_all = dataset.slice(':, 5')
 
-    mask = ml.split_mask(240, 0.25, 42)
-    X_train = ml.take_rows(X_all, mask, 0)
-    y_train = ml.take_rows(y_all, mask, 0)
-    X_test = ml.take_rows(X_all, mask, 1)
-    y_test = ml.take_rows(y_all, mask, 1)
+  mask = ml.split_mask(240, 0.25, 42)
+  X_train = ml.take_rows(X_all, mask, 0)
+  y_train = ml.take_rows(y_all, mask, 0)
+  X_test = ml.take_rows(X_all, mask, 1)
+  y_test = ml.take_rows(y_all, mask, 1)
 
-    scaler = ml.standard_scaler()
-    scaler.fit(X_train)
-    X_tr_s = scaler.transform(X_train)
-    X_te_s = scaler.transform(X_test)
+  scaler = ml.standard_scaler()
+  scaler.fit(X_train)
+  X_tr_s = scaler.transform(X_train)
+  X_te_s = scaler.transform(X_test)
 
-    ols = ml.linear_reg()
-    ols.fit(X_train, y_train)
-    p_ols = ols.predict(X_test)
-    print(format("  OLS          | R2={}  RMSE={}  MAE={}  intercept={}",
-        r4(ml.r2_score(y_test, p_ols)), r4(ml.rmse(y_test, p_ols)),
-        r4(ml.mae(y_test, p_ols)), r4(ols.intercept())))
-    w_ols = ols.weights()
-    print(format("               | weights={}", w_ols))
+  ols = ml.linear_reg()
+  ols.fit(X_train, y_train)
+  p_ols = ols.predict(X_test)
+  print(format('  OLS          | R2={}  RMSE={}  MAE={}  intercept={}',
+    r4(ml.r2_score(y_test, p_ols)), r4(ml.rmse(y_test, p_ols)),
+    r4(ml.mae(y_test, p_ols)), r4(ols.intercept())))
+  w_ols = ols.weights()
+  print(format('               | weights={}', w_ols))
 
-    ridge = ml.ridge(1.0)
-    ridge.fit(X_tr_s, y_train)
-    p_ridge = ridge.predict(X_te_s)
-    print(format("  Ridge(1.0)   | R2={}  RMSE={}",
-        r4(ml.r2_score(y_test, p_ridge)), r4(ml.rmse(y_test, p_ridge))))
+  ridge = ml.ridge(1.0)
+  ridge.fit(X_tr_s, y_train)
+  p_ridge = ridge.predict(X_te_s)
+  print(format('  Ridge(1.0)   | R2={}  RMSE={}',
+    r4(ml.r2_score(y_test, p_ridge)), r4(ml.rmse(y_test, p_ridge))))
 
-    lasso = ml.lasso(0.15, 1000)
-    lasso.fit(X_train, y_train)
-    p_lasso = lasso.predict(X_test)
-    w_lasso = lasso.weights()
-    print(format("  Lasso(0.15)  | R2={}  RMSE={}  weights={}",
-        r4(ml.r2_score(y_test, p_lasso)), r4(ml.rmse(y_test, p_lasso)), w_lasso))
+  lasso = ml.lasso(0.15, 1000)
+  lasso.fit(X_train, y_train)
+  p_lasso = lasso.predict(X_test)
+  w_lasso = lasso.weights()
+  print(format('  Lasso(0.15)  | R2={}  RMSE={}  weights={}',
+    r4(ml.r2_score(y_test, p_lasso)), r4(ml.rmse(y_test, p_lasso)), w_lasso))
 
-    tree_r = ml.decision_tree_reg(6, 2)
-    tree_r.fit(X_train, y_train)
-    p_tree = tree_r.predict(X_test)
-    print(format("  TreeReg      | R2={}  RMSE={}",
-        r4(ml.r2_score(y_test, p_tree)), r4(ml.rmse(y_test, p_tree))))
+  tree_r = ml.decision_tree_reg(6, 2)
+  tree_r.fit(X_train, y_train)
+  p_tree = tree_r.predict(X_test)
+  print(format('  TreeReg      | R2={}  RMSE={}',
+    r4(ml.r2_score(y_test, p_tree)), r4(ml.rmse(y_test, p_tree))))
 
-    rf_r = ml.random_forest_reg(30, 7, 42)
-    rf_r.fit(X_train, y_train)
-    p_rf = rf_r.predict(X_test)
-    fi_rf = rf_r.feature_importances()
-    print(format("  RFReg(30)    | R2={}  RMSE={}  importances={}",
-        r4(ml.r2_score(y_test, p_rf)), r4(ml.rmse(y_test, p_rf)), fi_rf))
+  rf_r = ml.random_forest_reg(30, 7, 42)
+  rf_r.fit(X_train, y_train)
+  p_rf = rf_r.predict(X_test)
+  fi_rf = rf_r.feature_importances()
+  print(format('  RFReg(30)    | R2={}  RMSE={}  importances={}',
+    r4(ml.r2_score(y_test, p_rf)), r4(ml.rmse(y_test, p_rf)), fi_rf))
 
-    gb_r = ml.gbdt_reg(60, 0.1, 3)
-    gb_r.fit(X_train, y_train)
-    p_gb = gb_r.predict(X_test)
-    print(format("  GBDTReg(60)  | R2={}  RMSE={}",
-        r4(ml.r2_score(y_test, p_gb)), r4(ml.rmse(y_test, p_gb))))
+  gb_r = ml.gbdt_reg(60, 0.1, 3)
+  gb_r.fit(X_train, y_train)
+  p_gb = gb_r.predict(X_test)
+  print(format('  GBDTReg(60)  | R2={}  RMSE={}',
+    r4(ml.r2_score(y_test, p_gb)), r4(ml.rmse(y_test, p_gb))))
 
-    knn_r = ml.knn_reg(5)
-    knn_r.fit(X_tr_s, y_train)
-    p_knn = knn_r.predict(X_te_s)
-    print(format("  KNNReg(5)    | R2={}  RMSE={}",
-        r4(ml.r2_score(y_test, p_knn)), r4(ml.rmse(y_test, p_knn))))
+  knn_r = ml.knn_reg(5)
+  knn_r.fit(X_tr_s, y_train)
+  p_knn = knn_r.predict(X_te_s)
+  print(format('  KNNReg(5)    | R2={}  RMSE={}',
+    r4(ml.r2_score(y_test, p_knn)), r4(ml.rmse(y_test, p_knn))))
 
-    cv_ols = ml.cross_val_score(ols, X_all, y_all, 5, 42)
-    cv_gb = ml.cross_val_score(gb_r, X_all, y_all, 5, 42)
-    print(format("  5-Fold CV R2 | OLS mean={}  GBDT mean={}",
-        r4(cv_ols.mean()), r4(cv_gb.mean())))
+  cv_ols = ml.cross_val_score(ols, X_all, y_all, 5, 42)
+  cv_gb = ml.cross_val_score(gb_r, X_all, y_all, 5, 42)
+  print(format('  5-Fold CV R2 | OLS mean={}  GBDT mean={}',
+    r4(cv_ols.mean()), r4(cv_gb.mean())))
 
-    saved_ok = gb_r.save("gbdt_reg.smod")
-    reloaded = ml.load("gbdt_reg.smod")
-    p_rel = reloaded.predict(X_test)
-    diff = (p_gb - p_rel).abs().max()
-    print(format("  Persistence  | saved={}  reloaded={}  max_abs_diff={}", saved_ok, reloaded, diff))
-    remove_file("gbdt_reg.smod")
+  saved_ok = gb_r.save('gbdt_reg.smod')
+  reloaded = ml.load('gbdt_reg.smod')
+  p_rel = reloaded.predict(X_test)
+  diff = (p_gb - p_rel).abs().max()
+  print(format('  Persistence  | saved={}  reloaded={}  max_abs_diff={}', saved_ok, reloaded, diff))
+  remove_file('gbdt_reg.smod')
 
-    dataset.free()
-    X_all.free()
-    y_all.free()
-    mask.free()
-    X_train.free()
-    y_train.free()
-    X_test.free()
-    y_test.free()
-    X_tr_s.free()
-    X_te_s.free()
-    p_ols.free()
-    w_ols.free()
-    p_ridge.free()
-    p_lasso.free()
-    w_lasso.free()
-    p_tree.free()
-    p_rf.free()
-    fi_rf.free()
-    p_gb.free()
-    p_knn.free()
-    cv_ols.free()
-    cv_gb.free()
-    p_rel.free()
-    scaler.free()
-    ols.free()
-    ridge.free()
-    lasso.free()
-    tree_r.free()
-    rf_r.free()
-    gb_r.free()
-    knn_r.free()
-    reloaded.free()
-}
+  dataset.free()
+  X_all.free()
+  y_all.free()
+  mask.free()
+  X_train.free()
+  y_train.free()
+  X_test.free()
+  y_test.free()
+  X_tr_s.free()
+  X_te_s.free()
+  p_ols.free()
+  w_ols.free()
+  p_ridge.free()
+  p_lasso.free()
+  w_lasso.free()
+  p_tree.free()
+  p_rf.free()
+  fi_rf.free()
+  p_gb.free()
+  p_knn.free()
+  cv_ols.free()
+  cv_gb.free()
+  p_rel.free()
+  scaler.free()
+  ols.free()
+  ridge.free()
+  lasso.free()
+  tree_r.free()
+  rf_r.free()
+  gb_r.free()
+  knn_r.free()
+  reloaded.free()
+end
 
-fn demo_classification() {
-    print("")
-    print("=== 2. CLASSIFICATION SUITE (Binary + Multi-Class + ROC/AUC + CV) ===")
-    dataset = build_binary_clf_data(240)
-    X_all = dataset.slice(":, 0:4")
-    y_all = dataset.slice(":, 4")
+def demo_classification():
+  print('')
+  print('=== 2. CLASSIFICATION SUITE (Binary + Multi-Class + ROC/AUC + CV) ===')
+  dataset = build_binary_clf_data(240)
+  X_all = dataset.slice(':, 0:4')
+  y_all = dataset.slice(':, 4')
 
-    mask = ml.split_mask(240, 0.25, 99)
-    X_tr = ml.take_rows(X_all, mask, 0)
-    y_tr = ml.take_rows(y_all, mask, 0)
-    X_te = ml.take_rows(X_all, mask, 1)
-    y_te = ml.take_rows(y_all, mask, 1)
+  mask = ml.split_mask(240, 0.25, 99)
+  X_tr = ml.take_rows(X_all, mask, 0)
+  y_tr = ml.take_rows(y_all, mask, 0)
+  X_te = ml.take_rows(X_all, mask, 1)
+  y_te = ml.take_rows(y_all, mask, 1)
 
-    logr = ml.logistic_reg(0.2, 500, 0.01)
-    logr.fit(X_tr, y_tr)
-    p_log = logr.predict(X_te)
-    pr_log = logr.predict_proba(X_te)
-    pos_log = pr_log.slice(":, 1")
-    print(format("  LogisticReg  | acc={}  f1={}  roc_auc={}",
-        r4(ml.accuracy(y_te, p_log)), r4(ml.f1_score(y_te, p_log)), r4(ml.roc_auc(y_te, pos_log))))
+  logr = ml.logistic_reg(0.2, 500, 0.01)
+  logr.fit(X_tr, y_tr)
+  p_log = logr.predict(X_te)
+  pr_log = logr.predict_proba(X_te)
+  pos_log = pr_log.slice(':, 1')
+  print(format('  LogisticReg  | acc={}  f1={}  roc_auc={}',
+    r4(ml.accuracy(y_te, p_log)), r4(ml.f1_score(y_te, p_log)), r4(ml.roc_auc(y_te, pos_log))))
 
-    dt = ml.decision_tree_clf(5, 2)
-    dt.fit(X_tr, y_tr)
-    p_dt = dt.predict(X_te)
-    print(format("  DecisionTree | acc={}  f1={}",
-        r4(ml.accuracy(y_te, p_dt)), r4(ml.f1_score(y_te, p_dt))))
+  dt = ml.decision_tree_clf(5, 2)
+  dt.fit(X_tr, y_tr)
+  p_dt = dt.predict(X_te)
+  print(format('  DecisionTree | acc={}  f1={}',
+    r4(ml.accuracy(y_te, p_dt)), r4(ml.f1_score(y_te, p_dt))))
 
-    rf = ml.random_forest_clf(30, 6, 42)
-    rf.fit(X_tr, y_tr)
-    p_rf = rf.predict(X_te)
-    pr_rf = rf.predict_proba(X_te)
-    pos_rf = pr_rf.slice(":, 1")
-    print(format("  RandomForest | acc={}  f1={}  roc_auc={}",
-        r4(ml.accuracy(y_te, p_rf)), r4(ml.f1_score(y_te, p_rf)), r4(ml.roc_auc(y_te, pos_rf))))
+  rf = ml.random_forest_clf(30, 6, 42)
+  rf.fit(X_tr, y_tr)
+  p_rf = rf.predict(X_te)
+  pr_rf = rf.predict_proba(X_te)
+  pos_rf = pr_rf.slice(':, 1')
+  print(format('  RandomForest | acc={}  f1={}  roc_auc={}',
+    r4(ml.accuracy(y_te, p_rf)), r4(ml.f1_score(y_te, p_rf)), r4(ml.roc_auc(y_te, pos_rf))))
 
-    gb = ml.gbdt_clf(40, 0.1, 3)
-    gb.fit(X_tr, y_tr)
-    p_gb = gb.predict(X_te)
-    pr_gb = gb.predict_proba(X_te)
-    pos_gb = pr_gb.slice(":, 1")
-    print(format("  GBDTClf(40)  | acc={}  f1={}  roc_auc={}",
-        r4(ml.accuracy(y_te, p_gb)), r4(ml.f1_score(y_te, p_gb)), r4(ml.roc_auc(y_te, pos_gb))))
+  gb = ml.gbdt_clf(40, 0.1, 3)
+  gb.fit(X_tr, y_tr)
+  p_gb = gb.predict(X_te)
+  pr_gb = gb.predict_proba(X_te)
+  pos_gb = pr_gb.slice(':, 1')
+  print(format('  GBDTClf(40)  | acc={}  f1={}  roc_auc={}',
+    r4(ml.accuracy(y_te, p_gb)), r4(ml.f1_score(y_te, p_gb)), r4(ml.roc_auc(y_te, pos_gb))))
 
-    svm = ml.svm_clf(1.0, 0.02, 800)
-    svm.fit(X_tr, y_tr)
-    p_svm = svm.predict(X_te)
-    print(format("  LinearSVM    | acc={}  f1={}",
-        r4(ml.accuracy(y_te, p_svm)), r4(ml.f1_score(y_te, p_svm))))
+  svm = ml.svm_clf(1.0, 0.02, 800)
+  svm.fit(X_tr, y_tr)
+  p_svm = svm.predict(X_te)
+  print(format('  LinearSVM    | acc={}  f1={}',
+    r4(ml.accuracy(y_te, p_svm)), r4(ml.f1_score(y_te, p_svm))))
 
-    knn = ml.knn_clf(5)
-    knn.fit(X_tr, y_tr)
-    p_knn = knn.predict(X_te)
-    print(format("  KNNClf(5)    | acc={}  f1={}",
-        r4(ml.accuracy(y_te, p_knn)), r4(ml.f1_score(y_te, p_knn))))
+  knn = ml.knn_clf(5)
+  knn.fit(X_tr, y_tr)
+  p_knn = knn.predict(X_te)
+  print(format('  KNNClf(5)    | acc={}  f1={}',
+    r4(ml.accuracy(y_te, p_knn)), r4(ml.f1_score(y_te, p_knn))))
 
-    nb = ml.naive_bayes()
-    nb.fit(X_tr, y_tr)
-    p_nb = nb.predict(X_te)
-    pr_nb = nb.predict_proba(X_te)
-    pos_nb = pr_nb.slice(":, 1")
-    print(format("  GaussianNB   | acc={}  f1={}  roc_auc={}",
-        r4(ml.accuracy(y_te, p_nb)), r4(ml.f1_score(y_te, p_nb)), r4(ml.roc_auc(y_te, pos_nb))))
+  nb = ml.naive_bayes()
+  nb.fit(X_tr, y_tr)
+  p_nb = nb.predict(X_te)
+  pr_nb = nb.predict_proba(X_te)
+  pos_nb = pr_nb.slice(':, 1')
+  print(format('  GaussianNB   | acc={}  f1={}  roc_auc={}',
+    r4(ml.accuracy(y_te, p_nb)), r4(ml.f1_score(y_te, p_nb)), r4(ml.roc_auc(y_te, pos_nb))))
 
-    cm = ml.confusion_matrix(y_te, p_rf)
-    rep = ml.classification_report(y_te, p_rf)
-    roc = ml.roc_curve(y_te, pos_rf)
-    print(format("  RF Confusion Matrix: {}", cm))
-    print(format("  RF Report: prec={} rec={} f1={} roc_shape={}",
-        r4(rep.num("precision")), r4(rep.num("recall")), r4(rep.num("f1")), roc.shape()))
+  cm = ml.confusion_matrix(y_te, p_rf)
+  rep = ml.classification_report(y_te, p_rf)
+  roc = ml.roc_curve(y_te, pos_rf)
+  print(format('  RF Confusion Matrix: {}', cm))
+  print(format('  RF Report: prec={} rec={} f1={} roc_shape={}',
+    r4(rep.num('precision')), r4(rep.num('recall')), r4(rep.num('f1')), roc.shape()))
 
-    cv_rf = ml.cross_val_score(rf, X_all, y_all, 5, 42)
-    print(format("  5-Fold CV Acc | RF mean={}  scores={}", r4(cv_rf.mean()), cv_rf))
+  cv_rf = ml.cross_val_score(rf, X_all, y_all, 5, 42)
+  print(format('  5-Fold CV Acc | RF mean={}  scores={}', r4(cv_rf.mean()), cv_rf))
 
-    mc = build_multiclass_data(45)
-    Xm = mc.slice(":, 0:4")
-    ym = mc.slice(":, 4")
-    mm = ml.split_mask(135, 0.25, 7)
-    Xm_tr = ml.take_rows(Xm, mm, 0)
-    ym_tr = ml.take_rows(ym, mm, 0)
-    Xm_te = ml.take_rows(Xm, mm, 1)
-    ym_te = ml.take_rows(ym, mm, 1)
+  mc = build_multiclass_data(45)
+  Xm = mc.slice(':, 0:4')
+  ym = mc.slice(':, 4')
+  mm = ml.split_mask(135, 0.25, 7)
+  Xm_tr = ml.take_rows(Xm, mm, 0)
+  ym_tr = ml.take_rows(ym, mm, 0)
+  Xm_te = ml.take_rows(Xm, mm, 1)
+  ym_te = ml.take_rows(ym, mm, 1)
 
-    mlog = ml.logistic_reg(0.2, 600, 0.01)
-    mlog.fit(Xm_tr, ym_tr)
-    msvm = ml.svm_clf(1.0, 0.02, 800)
-    msvm.fit(Xm_tr, ym_tr)
-    mrf = ml.random_forest_clf(25, 6, 42)
-    mrf.fit(Xm_tr, ym_tr)
-    mnb = ml.naive_bayes()
-    mnb.fit(Xm_tr, ym_tr)
-    print(format("  3-Class Acc  | Softmax={}  SVM={}  RF={}  NB={}",
-        r4(mlog.score(Xm_te, ym_te)), r4(msvm.score(Xm_te, ym_te)),
-        r4(mrf.score(Xm_te, ym_te)), r4(mnb.score(Xm_te, ym_te))))
+  mlog = ml.logistic_reg(0.2, 600, 0.01)
+  mlog.fit(Xm_tr, ym_tr)
+  msvm = ml.svm_clf(1.0, 0.02, 800)
+  msvm.fit(Xm_tr, ym_tr)
+  mrf = ml.random_forest_clf(25, 6, 42)
+  mrf.fit(Xm_tr, ym_tr)
+  mnb = ml.naive_bayes()
+  mnb.fit(Xm_tr, ym_tr)
+  print(format('  3-Class Acc  | Softmax={}  SVM={}  RF={}  NB={}',
+    r4(mlog.score(Xm_te, ym_te)), r4(msvm.score(Xm_te, ym_te)),
+    r4(mrf.score(Xm_te, ym_te)), r4(mnb.score(Xm_te, ym_te))))
 
-    rf.save("rf_clf.smod")
-    rf2 = ml.load("rf_clf.smod")
-    p_rf2 = rf2.predict(X_te)
-    print(format("  RF Save/Load | exact_match_acc={}", r4(ml.accuracy(p_rf, p_rf2))))
-    remove_file("rf_clf.smod")
+  rf.save('rf_clf.smod')
+  rf2 = ml.load('rf_clf.smod')
+  p_rf2 = rf2.predict(X_te)
+  print(format('  RF Save/Load | exact_match_acc={}', r4(ml.accuracy(p_rf, p_rf2))))
+  remove_file('rf_clf.smod')
 
-    dataset.free()
-    X_all.free()
-    y_all.free()
-    mask.free()
-    X_tr.free()
-    y_tr.free()
-    X_te.free()
-    y_te.free()
-    p_log.free()
-    pr_log.free()
-    pos_log.free()
-    p_dt.free()
-    p_rf.free()
-    pr_rf.free()
-    pos_rf.free()
-    p_gb.free()
-    pr_gb.free()
-    pos_gb.free()
-    p_svm.free()
-    p_knn.free()
-    p_nb.free()
-    pr_nb.free()
-    pos_nb.free()
-    cm.free()
-    rep.free()
-    roc.free()
-    cv_rf.free()
-    mc.free()
-    Xm.free()
-    ym.free()
-    mm.free()
-    Xm_tr.free()
-    ym_tr.free()
-    Xm_te.free()
-    ym_te.free()
-    p_rf2.free()
-    logr.free()
-    dt.free()
-    rf.free()
-    gb.free()
-    svm.free()
-    knn.free()
-    nb.free()
-    mlog.free()
-    msvm.free()
-    mrf.free()
-    mnb.free()
-    rf2.free()
-}
+  dataset.free()
+  X_all.free()
+  y_all.free()
+  mask.free()
+  X_tr.free()
+  y_tr.free()
+  X_te.free()
+  y_te.free()
+  p_log.free()
+  pr_log.free()
+  pos_log.free()
+  p_dt.free()
+  p_rf.free()
+  pr_rf.free()
+  pos_rf.free()
+  p_gb.free()
+  pr_gb.free()
+  pos_gb.free()
+  p_svm.free()
+  p_knn.free()
+  p_nb.free()
+  pr_nb.free()
+  pos_nb.free()
+  cm.free()
+  rep.free()
+  roc.free()
+  cv_rf.free()
+  mc.free()
+  Xm.free()
+  ym.free()
+  mm.free()
+  Xm_tr.free()
+  ym_tr.free()
+  Xm_te.free()
+  ym_te.free()
+  p_rf2.free()
+  logr.free()
+  dt.free()
+  rf.free()
+  gb.free()
+  svm.free()
+  knn.free()
+  nb.free()
+  mlog.free()
+  msvm.free()
+  mrf.free()
+  mnb.free()
+  rf2.free()
+end
 
-fn demo_unsupervised() {
-    print("")
-    print("=== 3. UNSUPERVISED LEARNING (K-Means++, DBSCAN, PCA, MinMaxScaler) ===")
-    random.seed(2026)
-    X = np.zeros("93,4")
-    c = 0
-    row = 0
-    while c < 3 {
-        k = 0
-        while k < 30 {
-            cf = c as float
-            X[row, 0] = random.normal(cf * 6.0, 0.45)
-            X[row, 1] = random.normal(((c % 2) as float) * 5.0, 0.45)
-            X[row, 2] = random.normal(cf * 2.0, 0.45)
-            X[row, 3] = random.normal(0.0, 0.25)
-            row += 1
-            k += 1
-        }
-        c += 1
-    }
-    X[90, 0] = 25.0
-    X[90, 1] = 25.0
-    X[91, 0] = -18.0
-    X[91, 1] = 20.0
-    X[92, 0] = 15.0
-    X[92, 1] = -20.0
+def demo_unsupervised():
+  print('')
+  print('=== 3. UNSUPERVISED LEARNING (K-Means++, DBSCAN, PCA, MinMaxScaler) ===')
+  random.seed(2026)
+  X = np.zeros('93,4')
+  row = 0
+  for c in range(3):
+    for k in range(30):
+      cf = c as float
+      X[row, 0] = random.normal(cf * 6.0, 0.45)
+      X[row, 1] = random.normal(((c % 2) as float) * 5.0, 0.45)
+      X[row, 2] = random.normal(cf * 2.0, 0.45)
+      X[row, 3] = random.normal(0.0, 0.25)
+      row += 1
+    end
+  end
+  X[90, 0] = 25.0
+  X[90, 1] = 25.0
+  X[91, 0] = -18.0
+  X[91, 1] = 20.0
+  X[92, 0] = 15.0
+  X[92, 1] = -20.0
 
-    X_clean = X.slice("0:90, :")
-    km = ml.kmeans(3, 100, 42)
-    km.fit(X_clean)
-    km_lbl = km.labels()
-    sil = ml.silhouette_score(X_clean, km_lbl)
-    print(format("  KMeans(3)    | inertia={}  silhouette={}", r4(km.inertia()), r4(sil)))
+  X_clean = X.slice('0:90, :')
+  km = ml.kmeans(3, 100, 42)
+  km.fit(X_clean)
+  km_lbl = km.labels()
+  sil = ml.silhouette_score(X_clean, km_lbl)
+  print(format('  KMeans(3)    | inertia={}  silhouette={}', r4(km.inertia()), r4(sil)))
 
-    dbm = ml.dbscan(1.8, 4)
-    db_lbl = dbm.fit_predict(X)
-    noise_cnt = 0
-    i = 0
-    while i < 93 {
-        if db_lbl[i] < 0.0 {
-            noise_cnt += 1
-        }
-        i += 1
-    }
-    print(format("  DBSCAN       | outlier_points_detected={} (expected 3)", noise_cnt))
+  dbm = ml.dbscan(1.8, 4)
+  db_lbl = dbm.fit_predict(X)
+  noise_cnt = 0
+  for i in range(93):
+    if db_lbl[i] < 0.0: noise_cnt += 1
+  end
+  print(format('  DBSCAN       | outlier_points_detected={} (expected 3)', noise_cnt))
 
-    pca = ml.pca(2)
-    pca.fit(X_clean)
-    Z = pca.transform(X_clean)
-    X_rec = pca.inverse_transform(Z)
-    evr = pca.explained_variance_ratio()
-    rec_err = (X_clean - X_rec).abs().mean()
-    print(format("  PCA(2)       | projected_shape={}  explained_var_ratio={}  mean_recon_err={}",
-        Z.shape(), evr, r4(rec_err)))
+  pca = ml.pca(2)
+  pca.fit(X_clean)
+  Z = pca.transform(X_clean)
+  X_rec = pca.inverse_transform(Z)
+  evr = pca.explained_variance_ratio()
+  rec_err = (X_clean - X_rec).abs().mean()
+  print(format('  PCA(2)       | projected_shape={}  explained_var_ratio={}  mean_recon_err={}',
+    Z.shape(), evr, r4(rec_err)))
 
-    mm = ml.minmax_scaler()
-    mm.fit(X_clean)
-    X_01 = mm.transform(X_clean)
-    X_back = mm.inverse_transform(X_01)
-    rt_err = (X_clean - X_back).abs().max()
-    print(format("  MinMaxScaler | range=[{}, {}]  inverse_max_err={}",
-        r4(X_01.min()), r4(X_01.max()), rt_err))
+  mm = ml.minmax_scaler()
+  mm.fit(X_clean)
+  X_01 = mm.transform(X_clean)
+  X_back = mm.inverse_transform(X_01)
+  rt_err = (X_clean - X_back).abs().max()
+  print(format('  MinMaxScaler | range=[{}, {}]  inverse_max_err={}',
+    r4(X_01.min()), r4(X_01.max()), rt_err))
 
-    X.free()
-    X_clean.free()
-    km_lbl.free()
-    db_lbl.free()
-    Z.free()
-    X_rec.free()
-    evr.free()
-    X_01.free()
-    X_back.free()
-    km.free()
-    dbm.free()
-    pca.free()
-    mm.free()
-}
+  X.free()
+  X_clean.free()
+  km_lbl.free()
+  db_lbl.free()
+  Z.free()
+  X_rec.free()
+  evr.free()
+  X_01.free()
+  X_back.free()
+  km.free()
+  dbm.free()
+  pca.free()
+  mm.free()
+end
 
-fn main() {
-    print("Strand Classical Machine Learning Workbench (Zero Python, Pure Native C11)")
-    print("--------------------------------------------------------------------------")
-    demo_regression()
-    demo_classification()
-    demo_unsupervised()
-    print("")
-    print("All ML pipeline stages completed successfully!")
-}
+print('Strand Classical Machine Learning Workbench (Zero Python, Pure Native C11)')
+print('--------------------------------------------------------------------------')
+demo_regression()
+demo_classification()
+demo_unsupervised()
+print('')
+print('All ML pipeline stages completed successfully!')

@@ -16,7 +16,7 @@ import 'lib/auth.strand'
 - Paths resolve relative to the importing file's directory (`.strand` is appended automatically if omitted).
 - Imported files are deduplicated by canonical path (diamond imports load once).
 - Circular imports are reported at compile time.
-- Imported modules define helper functions, structs, enums, and constants; entry files provide `fn main() -> i32` or top-level script statements.
+- Imported modules define helper functions, structs, enums, and constants; entry files contain top-level script statements (or `def main() -> i32`).
 
 ---
 
@@ -86,7 +86,7 @@ list.free(copy)
 cfg = map.new()
 cfg['host'] = '127.0.0.1'
 cfg['port'] = 8080
-cfg['tls'] = true
+cfg['tls'] = True
 port = cfg.num('port')
 region = cfg.get_or('region', 'us-west-2')
 raw = cfg.json()
@@ -160,7 +160,7 @@ Named `logger` so it coexists cleanly with mathematical `log(x)`. Writes timesta
 
 ```strand
 logger.level('info')        // 'debug', 'info', 'warn', or 'error'
-logger.json(true)           // JSON lines or human-readable [timestamp] LEVEL msg
+logger.json(True)           // JSON lines or human-readable [timestamp] LEVEL msg
 logger.file('service.log')  // pass '' to stop writing to a file
 logger.debug('skipped at info level')
 logger.info('server ready')

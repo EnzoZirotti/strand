@@ -9,40 +9,38 @@ All models share a first-class `model` handle type and a unified **fit / predict
 ## Quick Start
 
 ```strand
-fn main() {
-    // Load CSV directly into an ndarray feature matrix + label vector
-    tbl = open_csv("churn_customers.csv")
-    X = np.from_table(tbl, "tenure_months,monthly_spend,support_tickets,weekly_logins,contract_months")
-    y = np.from_table(tbl, "churned").flatten()
+// Load CSV directly into an ndarray feature matrix + label vector
+tbl = open_csv('churn_customers.csv')
+X = np.from_table(tbl, 'tenure_months,monthly_spend,support_tickets,weekly_logins,contract_months')
+y = np.from_table(tbl, 'churned').flatten()
 
-    // Deterministic 75/25 train-test split
-    mask = ml.split_mask(X.len(), 0.25, 42)
-    X_train = ml.take_rows(X, mask, 0)
-    y_train = ml.take_rows(y, mask, 0)
-    X_test  = ml.take_rows(X, mask, 1)
-    y_test  = ml.take_rows(y, mask, 1)
+// Deterministic 75/25 train-test split
+mask = ml.split_mask(X.len(), 0.25, 42)
+X_train = ml.take_rows(X, mask, 0)
+y_train = ml.take_rows(y, mask, 0)
+X_test  = ml.take_rows(X, mask, 1)
+y_test  = ml.take_rows(y, mask, 1)
 
-    // Fit & evaluate a Random Forest classifier
-    rf = ml.random_forest_clf(40, 6, 42)
-    rf.fit(X_train, y_train)
-    preds = rf.predict(X_test)
-    probs = rf.predict_proba(X_test)          // shape (n_test, 2)
-    p_churn = probs.slice(":, 1")
+// Fit & evaluate a Random Forest classifier
+rf = ml.random_forest_clf(40, 6, 42)
+rf.fit(X_train, y_train)
+preds = rf.predict(X_test)
+probs = rf.predict_proba(X_test)          // shape (n_test, 2)
+p_churn = probs.slice(':, 1')
 
-    print(format("Accuracy={}  F1={}  ROC-AUC={}",
-        ml.accuracy(y_test, preds),
-        ml.f1_score(y_test, preds),
-        ml.roc_auc(y_test, p_churn)))
+print(format('Accuracy={}  F1={}  ROC-AUC={}',
+  ml.accuracy(y_test, preds),
+  ml.f1_score(y_test, preds),
+  ml.roc_auc(y_test, p_churn)))
 
-    // 5-fold cross-validation
-    cv = ml.cross_val_score(rf, X, y, 5, 42)
-    print(format("5-Fold CV Mean Accuracy: {}", cv.mean()))
+// 5-fold cross-validation
+cv = ml.cross_val_score(rf, X, y, 5, 42)
+print(format('5-Fold CV Mean Accuracy: {}', cv.mean()))
 
-    // Save & reload lossless binary model
-    rf.save("churn_model.smod")
-    prod = ml.load("churn_model.smod")
-    print(format("Reloaded model: {}", prod))
-}
+// Save & reload lossless binary model
+rf.save('churn_model.smod')
+prod = ml.load('churn_model.smod')
+print(format('Reloaded model: {}', prod))
 ```
 
 ---

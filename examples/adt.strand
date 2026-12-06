@@ -4,7 +4,7 @@ enum Shape:
   Empty
 end
 
-fn area(s: Shape) -> float:
+def area(s: Shape) -> float:
   match s:
   case Circle(r):
     3.0 * r * r
@@ -15,7 +15,7 @@ fn area(s: Shape) -> float:
   end
 end
 
-fn id(n: int) -> int:
+def id(n: int) -> int:
   n
 end
 

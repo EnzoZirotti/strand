@@ -3,7 +3,7 @@ enum Kind:
   Fragment
 end
 
-fn radius(k: Kind) -> f32:
+def radius(k: Kind) -> f32:
   match k:
   case Tracked:
     2.0
@@ -12,45 +12,42 @@ fn radius(k: Kind) -> f32:
   end
 end
 
-gpu fn screen(x: *f32, y: *f32, z: *f32, rad: *f32, out: *f32, n: int):
-  if gid < n {
+gpu def screen(x: *f32, y: *f32, z: *f32, rad: *f32, out: *f32, n: int):
+  if gid < n:
     count: f32 = 0.0
-    for j in range(n) {
-      if j != gid {
+    for j in range(n):
+      if j != gid:
         dx: f32 = x[gid] - x[j]
         dy: f32 = y[gid] - y[j]
         dz: f32 = z[gid] - z[j]
         d: f32 = sqrt(dx * dx + dy * dy + dz * dz)
         limit: f32 = rad[gid]
         other: f32 = rad[j]
-        if other < limit {
-          limit = other
-        }
-        if d < limit {
-          count = count + 1.0
-        }
-      }
-    }
+        if other < limit: limit = other
+        if d < limit: count = count + 1.0
+      end
+    end
     out[gid] = count
-  }
+  end
+end
 
-fn energies(vx: *f32, vy: *f32, vz: *f32, en: *f32, n: int): {
-  parallel for i in range(n) {
+def energies(vx: *f32, vy: *f32, vz: *f32, en: *f32, n: int):
+  parallel for i in range(n):
     en[i] = vx[i] * vx[i] + vy[i] * vy[i] + vz[i] * vz[i]
-  }
-}
+  end
+end
 
-fn busiest(hits: *f32, n: int, slot: *int): {
+def busiest(hits: *f32, n: int, slot: *int):
   best = 0
   bestv: f32 = hits[0]
-  for i in range(n) {
-    if hits[i] > bestv {
+  for i in range(n):
+    if hits[i] > bestv:
       bestv = hits[i]
       best = i
-    }
-  }
+    end
+  end
   slot[0] = best
-}
+end
 
 n = 4096
 x = data.f32(n)
@@ -62,66 +59,57 @@ vz = data.f32(n)
 rad = data.f32(n)
 hits = data.f32(n)
 en = data.f32(n)
-parallel for i in range(n) {
+parallel for i in range(n):
   x[i] = (i % 64) as f32
   y[i] = (i / 64) as f32
   z[i] = 0.0
   vx[i] = (i % 3 - 1) as f32
   vy[i] = ((i / 3) % 3 - 1) as f32
   vz[i] = 0.0
-}
-for i in range(n) {
-  if i % 2 == 0 {
-    rad[i] = radius(Fragment())
-  } else {
-    rad[i] = radius(Tracked())
-  }
-}
-step = 0
-while step < 4 {
-  if step == 3 {
+end
+for i in range(n):
+  if i % 2 == 0: rad[i] = radius(Fragment())
+  else: rad[i] = radius(Tracked())
+end
+for step in range(4):
+  if step == 3:
     overlap:
       cpu: energies(vx, vy, vz, en, n)
       gpu: screen(x, y, z, rad, hits, n)
     end
-  } else {
+  else:
     screen(x, y, z, rad, hits, n)
-  }
-  parallel for i in range(n) {
+  end
+  parallel for i in range(n):
     x[i] = x[i] + vx[i]
     y[i] = y[i] + vy[i]
     z[i] = z[i] + vz[i]
-  }
-  step = step + 1
-}
+  end
+end
 total: f32 = 0.0
-parallel for i in range(n) reduce total {
+parallel for i in range(n) reduce total:
   total += hits[i]
-}
+end
 heat: f32 = 0.0
-parallel for i in range(n) reduce heat {
+parallel for i in range(n) reduce heat:
   heat += en[i]
-}
+end
 slot = data.int(1)
 worker = thread.spawn(busiest, hits, n, slot)
 header = 'id,kind,hits\n'
 fd = file.open('conjunction.csv', 'w')
 file.write(fd, header, header.len())
-for i in range(8) {
+for i in range(8):
   name = 'tracked'
-  if i % 2 == 0 {
-    name = 'fragment'
-  }
+  if i % 2 == 0: name = 'fragment'
   line = format('{},{},{}\n', i, name, hits[i])
   file.write(fd, line, line.len())
-}
+end
 file.close(fd)
 thread.join(worker)
 best = slot[0]
 kind = Tracked()
-if best % 2 == 0 {
-  kind = Fragment()
-}
+if best % 2 == 0: kind = Fragment()
 sheet = open_file('conjunction.csv')
 svg = sheet.chart('line', 'id', 'hits')
 page = format('<h1>Conjunction screen</h1>\n{}', svg)
