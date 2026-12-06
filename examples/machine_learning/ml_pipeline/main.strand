@@ -1,5 +1,5 @@
 // ============================================================================
-// Strand Example 5A: Classical Machine Learning Workbench (Scikit-learn style)
+// Strand Example 5A: Classical Machine Learning Workbench (Native C11)
 // Demonstrates:
 //   - Preprocessing: StandardScaler, MinMaxScaler, split_mask / take_rows
 //   - Regression: OLS, Ridge, Lasso, DecisionTree, RandomForest, GBDT, KNN
@@ -12,10 +12,10 @@
 
 def r4(v: float) -> float: return round(v * 10000.0) / 10000.0
 
-def build_regression_data(n: int) -> ndarray:
+def build_regression_data(n: int) -> array:
   // 5 features + 1 target column stacked into (n, 6)
   random.seed(12345)
-  mat = np.zeros(format('{},6', n))
+  mat = array.zeros(format('{},6', n))
   for i in range(n):
     x0 = random.normal(0.0, 2.0)
     x1 = random.normal(0.0, 1.5)
@@ -34,10 +34,10 @@ def build_regression_data(n: int) -> ndarray:
   return mat
 end
 
-def build_binary_clf_data(n: int) -> ndarray:
+def build_binary_clf_data(n: int) -> array:
   // 4 features + binary label (0 or 1) -> (n, 5)
   random.seed(54321)
-  mat = np.zeros(format('{},5', n))
+  mat = array.zeros(format('{},5', n))
   for i in range(n):
     cls = i % 2
     cx = -1.35
@@ -59,11 +59,11 @@ def build_binary_clf_data(n: int) -> ndarray:
   return mat
 end
 
-def build_multiclass_data(n_per_class: int) -> ndarray:
+def build_multiclass_data(n_per_class: int) -> array:
   // 3 well-separated 4D clusters (Iris-style)
   random.seed(777)
   total = n_per_class * 3
-  mat = np.zeros(format('{},5', total))
+  mat = array.zeros(format('{},5', total))
   row = 0
   for c in range(3):
     for k in range(n_per_class):
@@ -358,7 +358,7 @@ def demo_unsupervised():
   print('')
   print('=== 3. UNSUPERVISED LEARNING (K-Means++, DBSCAN, PCA, MinMaxScaler) ===')
   random.seed(2026)
-  X = np.zeros('93,4')
+  X = array.zeros('93,4')
   row = 0
   for c in range(3):
     for k in range(30):
@@ -424,7 +424,7 @@ def demo_unsupervised():
   mm.free()
 end
 
-print('Strand Classical Machine Learning Workbench (Zero Python, Pure Native C11)')
+print('Strand Classical Machine Learning Workbench (Pure Native C11)')
 print('--------------------------------------------------------------------------')
 demo_regression()
 demo_classification()

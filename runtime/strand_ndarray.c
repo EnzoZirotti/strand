@@ -3,7 +3,7 @@
 #include <ctype.h>
 
 /* ============================================================================
- * Strand Native N-D Array / Tensor Engine (Pure C11, NumPy-style)
+ * Strand Native N-D Array / Tensor Engine (Pure C11)
  * ============================================================================ */
 
 static uint64_t g_nd_rng_state = 0x9E3779B97F4A7C15ULL;
@@ -231,7 +231,7 @@ void *strand_np_uniform(double lo, double hi, const char *shape_spec) {
     return a;
 }
 
-/* Recursive bracketed JSON/nested array parser for np.array('[[1,2],[3,4]]') */
+/* Recursive bracketed JSON/nested array parser for array.new('[[1,2],[3,4]]') */
 typedef struct {
     double *vals;
     int64_t len;
@@ -797,7 +797,7 @@ void *strand_nd_transpose(const void *p) {
     return strand_nd_permute(p, spec);
 }
 
-/* Full NumPy-style N-D slicing: e.g. "0:3, 1:4", ":, ::-1", "1, 2:5" */
+/* Full N-D slicing: e.g. "0:3, 1:4", ":, ::-1", "1, 2:5" */
 typedef struct {
     int64_t start;
     int64_t step;

@@ -8,7 +8,7 @@ A Strand program can use the same tools C uses for systems work: functions, inte
 
 This is not a finished substitute for C. A borrow checker, inline assembly, self-hosting, and automatic placement of ordinary pointer-chasing code onto the GPU are out of scope. `extern` calls C directly when a library is needed.
 
-The guide has seven tabs: Development, Standard Library, Data, Web & Viz, Scientific & ML, Deep Learning & AI, and Systems. Development covers building, syntax, and the gauge for the last run. Standard Library covers imports, lists, maps, random, crypto, logging, CLI parsing, terminal UI, and testing. Data covers tables, native SQL databases, ETL, Parquet, DOM scraping, and DAG pipelines. Web & Viz covers the HTTP/1.1 framework, REST APIs, auth, WebSockets, charts, and dashboards. Scientific & ML covers N-D arrays, linear algebra, SciPy-style math, statistics, and classical machine learning. Deep Learning & AI covers autograd neural networks, CUDA offload, NLP, vector search, and computer vision. Systems covers raw memory, threads, `parallel for`, and GPU kernels.
+The guide has seven tabs: Development, Standard Library, Data, Web & Viz, Scientific & ML, Deep Learning & AI, and Systems. Development covers building, syntax, and the gauge for the last run. Standard Library covers imports, lists, maps, random, crypto, logging, CLI parsing, terminal UI, and testing. Data covers tables, native SQL databases, ETL, Parquet, DOM scraping, and DAG pipelines. Web & Viz covers the HTTP/1.1 framework, REST APIs, auth, WebSockets, charts, and dashboards. Scientific & ML covers N-D arrays, linear algebra, numerical analysis, statistics, and classical machine learning. Deep Learning & AI covers autograd neural networks, CUDA offload, NLP, vector search, and computer vision. Systems covers raw memory, threads, `parallel for`, and GPU kernels.
 
 <!-- tab: Development -->
 
@@ -35,7 +35,7 @@ Generated C is kept next to the output binary (the `.exe` suffix is replaced wit
 
 ## Navigator and IDE
 
-`strand-nav` is the desktop home for Strand, in the role Anaconda Navigator plays for conda: projects, the editor, the language guide, and the toolchain in one local app.
+`strand-nav` is the desktop home for Strand: projects, the editor, notebooks, the language guide, and the toolchain in one local app.
 
 ```text
 cargo build --release --manifest-path compiler/Cargo.toml --bin strand-nav
@@ -115,10 +115,10 @@ Parameters are mutable locals. Pointer parameters are compiled as `restrict`: th
 | `db` | Native pure-C11 relational SQL database handle (`db.open`). |
 | `app` `web` `task` `ws` | Native HTTP/1.1 web app, request/response context, background task, and WebSocket handles. |
 | `chart` `dash` | Native chart (`viz.chart`) and interactive HTML dashboard (`dash.new`) builders. |
-| `ndarray` `model` | Multi-dimensional numeric array (`np.*`) and classical ML model (`ml.*`). |
-| `tensor` `layer` `optim` | Autograd tensor, neural network layer/sequential container, and optimizer (`nn.*`). |
+| `array` `model` | Multi-dimensional numeric array (`array.*`) and classical ML model (`ml.*`). |
+| `tensor` `layer` `optimizer` | Autograd tensor, neural network layer/sequential container, and optimizer (`neural.*`). |
 | `vocab` `vecindex` `image` | NLP vocabulary/TF-IDF, vector similarity index (`nlp.*`), and RGBA image (`img.*`). |
-| `doc` `dag` `cli` `suite` | HTML/XML DOM (`html`/`xml`), parallel DAG runner (`dag`), CLI parser (`cli`), and test suite (`testing`). |
+| `dom` `dag` `cli` `suite` | HTML/XML DOM (`html`/`xml`), parallel DAG runner (`dag`), CLI parser (`cli`), and test suite (`testing`). |
 
 The older names still work and mean the same thing: `i64` is `int`, `i8` is `byte`, `f64` is `float`, `*i8` is `text`, and `csv` is `table`. Arithmetic wraps (the C backend is compiled with `-fwrapv`).
 
@@ -143,7 +143,7 @@ Operators, tightest first: `as`, unary `not` `-` `*` `&`, `* / %`, `+ -`, compar
 
 `p + n` and `p - n` move a typed pointer by `n` elements. `p - q` for two pointers of the same type is an `int` element distance. `p[i]` is the element `i` and may be assigned. The index may be any integer type and is converted to `int`.
 
-`value.name` and `value.name(more)` call `name` with `value` as the first argument. `n.print` and `n.print()` are both `print(n)`. `fd.read(buf, n)` is `read(fd, buf, n)`. `"out.txt".open("w")` is `open("out.txt", "w")`. The names `file`, `thread`, `data`, and `math` are modules, so `file.open("out.txt", "w")` does not pass `file` as a value. Spaces around `.` and `()` do not matter, and the dot can start a new line.
+`value.name` and `value.name(more)` call `name` with `value` as the first argument. `n.print` and `n.print()` are both `print(n)`. `fd.read(buf, n)` is `read(fd, buf, n)`. `"out.txt".open("w")` is `open("out.txt", "w")`. Built-in modules such as `file`, `thread`, `data`, `math`, `list`, `map`, `db`, `web`, `viz`, `array`, `linalg`, `numerics`, `stats`, `ml`, `neural`, `nlp`, `img`, `etl`, `dag`, and `cli` are namespaces, so `file.open("out.txt", "w")` does not pass `file` as a value. Spaces around `.` and `()` do not matter, and the dot can start a new line.
 
 ```strand
 p: *int = alloc(8 * sizeof(int))
@@ -333,7 +333,7 @@ import 'lib/auth.strand'
 | `to_text(x)` | `text` | Converts `text`, integer, float, or `bool` to `text`. |
 | `to_int(s)` / `to_float(s)` | `int` / `float` | Parses `text` as an integer or float. |
 | `json_escape(s)` / `json_quote(s)` | `text` | Escapes characters for JSON strings, or wraps in quotes. |
-| `format(tmpl, ...)` | `text` | Fills `{}` placeholders with scalars, `list`, `map`, `ndarray`, `model`, `tensor`, and more. |
+| `format(tmpl, ...)` | `text` | Fills `{}` placeholders with scalars, `list`, `map`, `array`, `model`, `tensor`, and more. |
 
 ## Dynamic list
 
@@ -454,7 +454,7 @@ print(suite.report())
 | Module | Key Calls |
 | --- | --- |
 | `cli` | `cli.new(name, desc)`, `flag(name, short, help)`, `option(name, short, def, help)`, `required(name, short, help)`, `parse_argv()`, `parse(list)`, `parse_str(s)`, `has(name)`, `get(name)`, `num(name)`, `positionals()`, `help()`, `error()` |
-| `term` | `term.table(tbl)`, `term.box(title, body, width)`, `term.progress(cur, total, width, label)`, `term.rule(width)`, `term.banner(title)`, `term.color(s, name)` |
+| `term` | `term.table(tbl)`, `term.box(title, body, width)`, `term.progress(cur, total, width, label)`, `term.rule(width)`, `term.kv(k, v)`, `term.badge(label, color)`, `term.bold`/`dim`/`underline`, `term.red`/`green`/`yellow`/`blue`/`magenta`/`cyan`/`gray`, `term.strip(s)`, `term.set_color(bool)` |
 | `testing` | `testing.new(name)`, `case(title)`, `assert_true(cond, msg)`, `assert_eq(a, b, msg)`, `assert_ne(a, b, msg)`, `assert_near(a, b, tol, msg)`, `assert_contains(s, sub, msg)`, `ok()`, `passed()`, `failed()`, `total()`, `report()` |
 
 <!-- tab: Data -->
@@ -539,7 +539,7 @@ C, C++, Fortran, Rust, and CUDA compute these too. A Strand program is C after `
 
 ### Real snapshots
 
-Four programs read a saved public file and run the same kind of loop. Python can run them too. A NumPy distance is one broadcast that builds an n by n matrix. Smith-Waterman is different: each cell depends on the cell before it, so that broadcast does not exist. The coordinate files already store plain numbers. The ship screen uses `hypot`, the earthquake screen uses `sqrt`, and the star screen uses `acos` of the unit-vector dot product.
+Four programs read a saved public file and run the same kind of pairwise scan loop. Pairwise distance checks can run directly in a parallel loop without allocating an n by n intermediate matrix, and Smith-Waterman depends on each preceding cell in sequence. The coordinate files already store plain numbers. The ship screen uses `hypot`, the earthquake screen uses `sqrt`, and the star screen uses `acos` of the unit-vector dot product.
 
 - `examples/sequences.strand` reads `flu_ha.fasta`, 48 influenza HA sequences of 200 bases, and scores every pair.
 - `examples/ships.strand` reads `ships.csv`, 2048 NOAA AIS positions in meters, and counts vessels inside 200 m.
@@ -550,11 +550,11 @@ The files live in `test files/`. A project run looks for the same file name besi
 
 ### A live feed
 
-`http_get(url)` returns the body of a public address. `table.parse(text, 'csv')` turns that body into a table. `examples/live.strand` fetches the USGS week feed of magnitude 2.5 and above, converts latitude and longitude with `cos`, and counts events inside 25 km with `sqrt`. Python can fetch that address and run the same screen. The feed changes, so a later run can print a different count. If the request fails, the program reads `usgs_week.csv`, the copy saved on 2026-12-04. Set `STRAND_FEED` to a csv path to use a file instead of the network. The project is `live`.
+`http_get(url)` returns the body of a public address. `table.parse(text, 'csv')` turns that body into a table. `examples/live.strand` fetches the USGS week feed of magnitude 2.5 and above, converts latitude and longitude with `cos`, and counts events inside 25 km with `sqrt`. The feed changes, so a later run can print a different count. If the request fails, the program reads `usgs_week.csv`, the copy saved on 2026-12-04. Set `STRAND_FEED` to a csv path to use a file instead of the network. The project is `live`.
 
 ### APIs and sockets
 
-Python can make these same calls. `examples/json_api.strand` reads two USGS addresses and pulls fields with `json_get`. The count is magnitude 2.5 and above on 2026-12-01, which stays 75, and the place is event `us6000ufka`. `examples/post_api.strand` POSTs JSON and an `Authorization` header to `https://httpbin.org/post`, which echoes them. `examples/tcp.strand` opens a socket to `example.com` port 80 and prints the status line. `examples/serve.strand` answers one request on `127.0.0.1:8080` as CSV, or as JSON when the request text contains `json`. Run waits for that request. The projects are `json-api`, `post-api`, `tcp`, and `serve`. Set `STRAND_JSON` or `STRAND_POST` to any value to read the saved file instead of the network.
+`examples/json_api.strand` reads two USGS addresses and pulls fields with `json_get`. The count is magnitude 2.5 and above on 2026-12-01, which stays 75, and the place is event `us6000ufka`. `examples/post_api.strand` POSTs JSON and an `Authorization` header to `https://httpbin.org/post`, which echoes them. `examples/tcp.strand` opens a socket to `example.com` port 80 and prints the status line. `examples/serve.strand` answers one request on `127.0.0.1:8080` as CSV, or as JSON when the request text contains `json`. Run waits for that request. The projects are `json-api`, `post-api`, `tcp`, and `serve`. Set `STRAND_JSON` or `STRAND_POST` to any value to read the saved file instead of the network.
 
 ## Models
 
@@ -816,7 +816,7 @@ Every grid is a table: `open_file`, the typed `open_csv`, `open_tsv`, `open_ini`
 
 | Call | Target | How it connects |
 | --- | --- | --- |
-| `query_sqlite` | The database file. | Pure-C11 native Strand SQL engine (zero Python). |
+| `query_sqlite` | The database file. | Pure-C11 native Strand SQL engine. |
 | `query_duckdb` | The database file. | `duckdb` CLI. |
 | `query_postgres` `query_redshift` | `host=localhost dbname=app user=ada password=secret` | `psql` |
 | `query_mysql` | `host;user;password;database` | `mysql` |
@@ -958,11 +958,11 @@ Methods: `pipe.task(name, fn, deps_csv, retries)`, `pipe.run(workers)`, `pipe.ha
 
 # Web & Viz
 
-Build native HTTP/1.1 web apps, FastAPI-style REST APIs, JWT auth services, WebSockets, publication-quality SVG/PNG charts, and interactive HTML dashboards with zero external runtime dependencies.
+Build native HTTP/1.1 web apps, REST APIs with schema validation, JWT auth services, WebSockets, publication-quality SVG/PNG charts, and interactive HTML dashboards with zero external runtime dependencies.
 
 ## Web applications and routing
 
-Every route handler, middleware, and error handler takes `c: web` (`examples/web_development/hello_flask/`).
+Every route handler, middleware, and error handler takes `c: web` (`examples/web_development/hello_web/`).
 
 ```strand
 def home(c: web):
@@ -1096,23 +1096,23 @@ board.free()
 
 # Scientific & ML
 
-Strand includes a pure-C11 NumPy/SciPy-style numerical stack (`np`, `linalg`, `sci`, `stats`) and a Scikit-learn-style classical machine learning suite (`ml`, `model`) compiled directly to native machine code (`examples/scientific_computing/numerical_lab/`, `examples/machine_learning/ml_pipeline/`, `examples/machine_learning/customer_churn/`).
+Strand includes a pure-C11 numerical computing stack (`array`, `linalg`, `numerics`, `stats`) and a classical machine learning suite (`ml`, `model`) compiled directly to native machine code (`examples/scientific_computing/numerical_lab/`, `examples/machine_learning/ml_pipeline/`, `examples/machine_learning/customer_churn/`).
 
 ## N-D arrays and broadcasting
 
-`ndarray` supports up to 8 dimensions, full NumPy-style slicing, trailing-dimension broadcasting (`+`, `-`, `*`, `/`, scalar ops), elementwise math, reductions, and matrix products.
+`array` supports up to 8 dimensions, N-D slicing, trailing-dimension broadcasting (`+`, `-`, `*`, `/`, scalar ops), elementwise math, reductions, and matrix products.
 
 ```strand
-a = np.array('1, 2, 3; 4, 5, 6')
-b = np.linspace(0.0, 1.0, 3)
+a = array.new('1, 2, 3; 4, 5, 6')
+b = array.linspace(0.0, 1.0, 3)
 c = a + b
 col1 = c.slice(':, 1')
 print(format('shape={} mean={}', c.shape(), c.mean()))
 ```
 
-- Creation: `np.array(spec)`, `np.zeros(shape)`, `np.ones(shape)`, `np.full(shape, v)`, `np.arange(a, b, step)`, `np.linspace(a, b, n)`, `np.logspace(a, b, n)`, `np.eye(n)`, `np.diag(arr)`, `np.seed(s)`, `np.rand(shape)`, `np.randn(shape)`, `np.uniform(lo, hi, shape)`, `np.from_table(tbl, cols_csv)`.
-- Indexing & shape: `a[i]`, `a[r, c]`, `a.at3(i, j, k)`, `a.set3(...)`, `a.at_nd(idx)`, `a.slice('0:2, 1:4')`, `a.mask(cond)`, `a.reshape(shape)`, `a.flatten()`, `a.squeeze()`, `a.unsqueeze(ax)`, `a.transpose()`, `a.permute(axes)`, `np.concat`, `np.stack`, `np.vstack`, `np.hstack`, `np.where`.
-- Math & reductions: `sum`, `prod`, `mean`, `min`, `max`, `var`, `std`, `median`, `quantile`, `argmin`, `argmax`, `sort`, `cumsum`, `norm`, `trace`, axis variants (`sum_axis`, `mean_axis`, etc.), `dot`, `matmul`, `np.outer`, plus `abs`, `sqrt`, `exp`, `log`, `sin`, `cos`, `tan`, `pow`, `clip`.
+- Creation: `array.new(spec)`, `array.zeros(shape)`, `array.ones(shape)`, `array.full(shape, v)`, `array.range(a, b, step)`, `array.linspace(a, b, n)`, `array.logspace(a, b, n)`, `array.eye(n)`, `array.diag(arr)`, `array.seed(s)`, `array.rand(shape)`, `array.randn(shape)`, `array.uniform(lo, hi, shape)`, `array.from_table(tbl, cols_csv)`.
+- Indexing & shape: `a[i]`, `a[r, c]`, `a.at3(i, j, k)`, `a.set3(...)`, `a.at_nd(idx)`, `a.slice('0:2, 1:4')`, `a.mask(cond)`, `a.reshape(shape)`, `a.flatten()`, `a.squeeze()`, `a.unsqueeze(ax)`, `a.transpose()`, `a.permute(axes)`, `array.concat`, `array.stack`, `array.vstack`, `array.hstack`, `array.where`.
+- Math & reductions: `sum`, `prod`, `mean`, `min`, `max`, `var`, `std`, `median`, `quantile`, `argmin`, `argmax`, `sort`, `cumsum`, `norm`, `trace`, axis variants (`sum_axis`, `mean_axis`, etc.), `dot`, `matmul`, `array.outer`, plus `abs`, `sqrt`, `exp`, `log`, `sin`, `cos`, `tan`, `pow`, `clip`.
 
 ## Linear algebra
 
@@ -1126,11 +1126,11 @@ print(format('shape={} mean={}', c.shape(), c.mean()))
 
 | Area | Calls |
 | --- | --- |
-| FFT and convolution | `sci.fft_real(x)`, `fft_imag(x)`, `ifft_real(re, im)`, `ifft_imag(re, im)`, `rfft_mag(x)`, `fftfreq(n, d)`, `convolve(a, b)` |
-| Quadrature | `sci.trapz(y, x)`, `sci.simpson(y, x)`, `sci.quad(fn, a, b)` |
-| ODE solvers | `sci.ode_rk4(fn, y0, t0, t1, steps)`, `sci.ode_rk45(fn, y0, t0, t1, tol)`, `sci.ode_sys_rk4(fn, y0_arr, t0, t1, steps)` |
-| Interpolation and fit | `sci.interp_linear(x, y, xn)`, `sci.interp_cubic(x, y, xn)`, `sci.polyfit(x, y, deg)`, `sci.polyval(c, xn)` |
-| Roots and optimization | `sci.brentq(fn, a, b, tol)`, `sci.newton(fn, x0, tol)`, `sci.minimize_1d(fn, a, b, tol)`, `sci.minimize_nm(fn, x0, tol, max_it)`, `sci.minimize_bfgs(fn, x0, tol, max_it)` |
+| FFT and convolution | `numerics.fft_real(x)`, `fft_imag(x)`, `ifft_real(re, im)`, `ifft_imag(re, im)`, `rfft_mag(x)`, `fftfreq(n, d)`, `convolve(a, b)` |
+| Quadrature | `numerics.trapz(y, x)`, `numerics.simpson(y, x)`, `numerics.quad(fn, a, b)` |
+| ODE solvers | `numerics.ode_rk4(fn, y0, t0, t1, steps)`, `numerics.ode_rk45(fn, y0, t0, t1, tol)`, `numerics.ode_sys_rk4(fn, y0_arr, t0, t1, steps)` |
+| Interpolation and fit | `numerics.interp_linear(x, y, xn)`, `numerics.interp_cubic(x, y, xn)`, `numerics.polyfit(x, y, deg)`, `numerics.polyval(c, xn)` |
+| Roots and optimization | `numerics.brentq(fn, a, b, tol)`, `numerics.newton(fn, x0, tol)`, `numerics.minimize_1d(fn, a, b, tol)`, `numerics.minimize_nm(fn, x0, tol, max_it)`, `numerics.minimize_bfgs(fn, x0, tol, max_it)` |
 
 ## Probability distributions and statistical tests
 
@@ -1171,43 +1171,43 @@ reloaded = ml.load('model.smod')
 
 # Deep Learning & AI
 
-Strand includes a native PyTorch-style autograd engine (`nn`) with optional NVIDIA CUDA GEMM offload, pure-C11 NLP and vector similarity search (`nlp`), and pure-C11 computer vision and PNG/BMP/PPM codecs (`img`).
+Strand includes a native autograd engine (`neural`) with optional NVIDIA CUDA GEMM offload, pure-C11 NLP and vector similarity search (`nlp`), and pure-C11 computer vision and PNG/BMP/PPM codecs (`img`).
 
 ## Autograd tensors and CUDA offload
 
 Every `tensor` supports up to 4D shapes, dynamic computational graphs, and reverse-mode `backward()` (`examples/deep_learning/neural_workbench/`).
 
-- Constructors: `nn.tensor(spec, req_grad)`, `nn.from_ndarray(arr, req_grad)`, `nn.zeros(shape, req_grad)`, `nn.ones(shape, req_grad)`, `nn.randn(shape, scale, req_grad)`, `nn.rand(shape, req_grad)`, `nn.seed(s)`.
-- Device and graph control: `nn.use_gpu(True)`, `nn.gpu_available()`, `nn.device()`, `nn.set_grad(False)`, `nn.clear_graph()`.
-- Ops & activations: `+`, `-`, `*`, `/`, `matmul`, `transpose`, `reshape`, `sum`, `mean`, `sum_axis`, `mean_axis`, `pow`, `exp`, `log`, `sqrt`, `abs`, `relu`, `leaky_relu`, `sigmoid`, `tanh`, `gelu`, `silu`, `softmax`, `log_softmax`, `item`, `grad`, `to_ndarray`, `detach`, `backward`.
-- Losses: `nn.mse_loss`, `nn.mae_loss`, `nn.bce_loss`, `nn.cross_entropy`.
+- Constructors: `neural.tensor(spec, req_grad)`, `neural.from_array(arr, req_grad)`, `neural.zeros(shape, req_grad)`, `neural.ones(shape, req_grad)`, `neural.randn(shape, scale, req_grad)`, `neural.rand(shape, req_grad)`, `neural.seed(s)`.
+- Device and graph control: `neural.use_gpu(True)`, `neural.gpu_available()`, `neural.device()`, `neural.set_grad(False)`, `neural.clear_graph()`.
+- Ops & activations: `+`, `-`, `*`, `/`, `matmul`, `transpose`, `reshape`, `sum`, `mean`, `sum_axis`, `mean_axis`, `pow`, `exp`, `log`, `sqrt`, `abs`, `relu`, `leaky_relu`, `sigmoid`, `tanh`, `gelu`, `silu`, `softmax`, `log_softmax`, `item`, `grad`, `to_array`, `detach`, `backward`.
+- Losses: `neural.mse_loss`, `neural.mae_loss`, `neural.bce_loss`, `neural.cross_entropy`.
 
 ## Neural layers and optimizers
 
 ```strand
-net = nn.sequential()
-net.add(nn.linear(2, 16))
-net.add(nn.gelu())
-net.add(nn.linear(16, 2))
+net = neural.sequential()
+net.add(neural.linear(2, 16))
+net.add(neural.gelu())
+net.add(neural.linear(16, 2))
 
-opt = nn.adam(0.02)
+opt = neural.adam(0.02)
 opt.add(net)
 for epoch in range(100):
   opt.zero_grad()
-  loss = nn.cross_entropy(net.forward(X), y)
+  loss = neural.cross_entropy(net.forward(X), y)
   loss.backward()
   opt.clip_grad(1.0)
   opt.step()
-  nn.clear_graph()
+  neural.clear_graph()
 end
 net.save('weights.snn')
 ```
 
 | Category | Constructors and Methods |
 | --- | --- |
-| Layers | `nn.linear(in, out)`, `nn.conv2d(in_c, out_c, k, stride, pad)`, `nn.maxpool2d(k, stride)`, `nn.flatten()`, `nn.rnn(in, hid)`, `nn.rnn_last(in, hid)`, `nn.attention(d_model, heads)`, `nn.layernorm(d)`, `nn.embedding(vocab, dim)`, `nn.dropout(p)`, `nn.relu()`, `nn.gelu()`, `nn.tanh()`, `nn.sigmoid()`, `nn.sequential()` |
+| Layers | `neural.linear(in, out)`, `neural.conv2d(in_c, out_c, k, stride, pad)`, `neural.maxpool2d(k, stride)`, `neural.flatten()`, `neural.rnn(in, hid)`, `neural.rnn_last(in, hid)`, `neural.attention(d_model, heads)`, `neural.layernorm(d)`, `neural.embedding(vocab, dim)`, `neural.dropout(p)`, `neural.relu()`, `neural.gelu()`, `neural.tanh()`, `neural.sigmoid()`, `neural.sequential()` |
 | Layer methods | `forward(x)`, `add(layer)`, `train(bool)`, `weight()`, `bias()`, `param_count()`, `save(path)`, `load_weights(path)`, `free()` |
-| Optimizers | `nn.sgd(lr, momentum, decay)`, `nn.adam(lr, b1, b2, decay)`, `opt.add(layer_or_tensor)`, `zero_grad()`, `clip_grad(max_norm)`, `set_lr(lr)`, `step()`, `free()` |
+| Optimizers (`optimizer`) | `neural.sgd(lr, momentum, decay)`, `neural.adam(lr, b1, b2, decay)`, `opt.add(layer_or_tensor)`, `zero_grad()`, `clip_grad(max_norm)`, `set_lr(lr)`, `step()`, `free()` |
 
 ## NLP, TF-IDF, BM25, and vector search
 
@@ -1216,18 +1216,18 @@ Native text processing, ranking, dense embeddings, and binary `.sidx` vector ind
 | Call / Method | Meaning |
 | --- | --- |
 | `nlp.tokenize(s)` / `nlp.ngrams(toks, n)` / `nlp.word_freq(s)` | Lowercased tokenization, n-grams, and frequency maps. |
-| `nlp.cosine_sim(a, b)` / `dot_sim(a, b)` / `l2_dist(a, b)` | Vector similarity and distance metrics on `ndarray`. |
+| `nlp.cosine_sim(a, b)` / `dot_sim(a, b)` / `l2_dist(a, b)` | Vector similarity and distance metrics on `array`. |
 | `nlp.bm25_search(docs, query, top_k)` | Okapi BM25 ranked search returning a `table`. |
 | `nlp.vocab()` -> `fit`, `size`, `encode`, `decode`, `tfidf`, `tfidf_query`, `embed` | Vocabulary IDs, L2-normalized TF-IDF, and dense text embeddings. |
 | `nlp.index(dim)` -> `add`, `search`, `search_l2`, `save`, `nlp.load_index` | In-memory cosine and Euclidean vector similarity index (`.sidx`). |
 
 ## Computer vision and image processing
 
-Pure-C11 RGBA images with built-in PNG, BMP, and PPM/PGM codecs and direct `ndarray` / NCHW `tensor` conversion (`examples/deep_learning/vision_cnn/`).
+Pure-C11 RGBA images with built-in PNG, BMP, and PPM/PGM codecs and direct `array` / NCHW `tensor` conversion (`examples/deep_learning/vision_cnn/`).
 
 | Group | Calls and Methods |
 | --- | --- |
-| I/O and conversion | `img.new(w, h, r, g, b, a)`, `img.load(path)`, `img.from_ndarray(arr)`, `im.save_png(path)`, `im.save_ppm(path)`, `im.to_ndarray()`, `im.to_tensor()`, `im.to_gray_tensor()` |
+| I/O and conversion | `img.new(w, h, r, g, b, a)`, `img.load(path)`, `img.from_array(arr)`, `im.save_png(path)`, `im.save_ppm(path)`, `im.to_array()`, `im.to_tensor()`, `im.to_gray_tensor()` |
 | Drawing and geometry | `im.get_pixel`, `set_pixel`, `fill_rect`, `draw_circle`, `resize`, `crop`, `flip_h`, `flip_v`, `rotate90` |
 | Filters and analysis | `im.grayscale`, `invert`, `brightness`, `contrast`, `threshold`, `blur`, `sharpen`, `edges` (Sobel), `convolve(kernel)`, `histogram` |
 

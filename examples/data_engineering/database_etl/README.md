@@ -1,6 +1,6 @@
 # Native SQL Database ETL Pipeline
 
-Demonstrates Strand's built-in pure-C11 relational SQL database engine (`db.*`) with persistent `SDB1` disk storage, zero external database installations, and zero Python dependencies.
+Demonstrates Strand's built-in pure-C11 relational SQL database engine (`db.*`) with persistent `SDB1` disk storage and zero external database installations.
 
 ## Features Covered
 
@@ -9,7 +9,7 @@ Demonstrates Strand's built-in pure-C11 relational SQL database engine (`db.*`) 
 - **ACID Transactions**: `conn.begin()`, `conn.commit()`, and `conn.rollback()` with snapshot restoration and atomic file persistence.
 - **Prepared Parameters**: `conn.exec_params(...)` and `conn.query_one_params(...)` bind `?` placeholders safely.
 - **Analytical SQL**: `INNER JOIN`, `LEFT JOIN`, `GROUP BY`, `HAVING`, `COUNT(DISTINCT ...)`, `COALESCE`, `ROUND`, `ORDER BY`, `LIMIT` returning native Strand `table` and `map` results.
-- **Introspection & Backup**: `conn.tables()`, `conn.schema(...)`, `conn.dump_sql()`, plus zero-Python `query_sqlite(...)` persistence verification.
+- **Introspection & Backup**: `conn.tables()`, `conn.schema(...)`, `conn.dump_sql()`, plus native `query_sqlite(...)` persistence verification.
 
 ## Run
 

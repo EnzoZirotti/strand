@@ -1622,12 +1622,12 @@ fn module_member(module: &str, method: &str) -> Option<ModuleCall> {
             "new" => ModuleCall::Call("dash_new"),
             _ => ModuleCall::Missing("dash has new"),
         }),
-        "np" => Some(match method {
+        "array" => Some(match method {
             "seed" => ModuleCall::Call("np_seed"),
             "zeros" => ModuleCall::Call("np_zeros"),
             "ones" => ModuleCall::Call("np_ones"),
             "full" => ModuleCall::Call("np_full"),
-            "arange" => ModuleCall::Call("np_arange"),
+            "range" => ModuleCall::Call("np_arange"),
             "linspace" => ModuleCall::Call("np_linspace"),
             "logspace" => ModuleCall::Call("np_logspace"),
             "eye" => ModuleCall::Call("np_eye"),
@@ -1635,7 +1635,7 @@ fn module_member(module: &str, method: &str) -> Option<ModuleCall> {
             "rand" => ModuleCall::Call("np_rand"),
             "randn" => ModuleCall::Call("np_randn"),
             "uniform" => ModuleCall::Call("np_uniform"),
-            "array" => ModuleCall::Call("np_array"),
+            "new" => ModuleCall::Call("np_array"),
             "from_table" => ModuleCall::Call("np_from_table"),
             "concat" => ModuleCall::Call("np_concat"),
             "stack" => ModuleCall::Call("np_stack"),
@@ -1666,7 +1666,7 @@ fn module_member(module: &str, method: &str) -> Option<ModuleCall> {
             "min" => ModuleCall::Call("nd_min"),
             "max" => ModuleCall::Call("nd_max"),
             "median" => ModuleCall::Call("nd_median"),
-            _ => ModuleCall::Missing("np has array, zeros, ones, full, arange, linspace, logspace, eye, diag, rand, randn, uniform, seed, from_table, concat, stack, vstack, hstack, where, outer, dot, matmul, and math/reduction ops"),
+            _ => ModuleCall::Missing("array has new, zeros, ones, full, range, linspace, logspace, eye, diag, rand, randn, uniform, seed, from_table, concat, stack, vstack, hstack, where, outer, dot, matmul, and math/reduction ops"),
         }),
         "linalg" => Some(match method {
             "det" => ModuleCall::Call("linalg_det"),
@@ -1692,7 +1692,7 @@ fn module_member(module: &str, method: &str) -> Option<ModuleCall> {
             "norm" => ModuleCall::Call("linalg_norm"),
             _ => ModuleCall::Missing("linalg has solve, inv, pinv, det, lstsq, cholesky, lu_l, lu_u, lu_p, qr_q, qr_r, svd_u, svd_s, svd_vt, eigvals, eigvecs, eig_real, rank, cond, trace, and norm"),
         }),
-        "sci" => Some(match method {
+        "numerics" => Some(match method {
             "fft_real" => ModuleCall::Call("sci_fft_real"),
             "fft_imag" => ModuleCall::Call("sci_fft_imag"),
             "ifft_real" => ModuleCall::Call("sci_ifft_real"),
@@ -1715,7 +1715,7 @@ fn module_member(module: &str, method: &str) -> Option<ModuleCall> {
             "minimize_1d" => ModuleCall::Call("sci_minimize_1d"),
             "minimize_nm" => ModuleCall::Call("sci_minimize_nm"),
             "minimize_bfgs" => ModuleCall::Call("sci_minimize_bfgs"),
-            _ => ModuleCall::Missing("sci has fft_real, fft_imag, ifft_real, ifft_imag, rfft_mag, fftfreq, convolve, trapz, simpson, quad, ode_rk4, ode_rk45, ode_sys_rk4, interp_linear, interp_cubic, polyfit, polyval, brentq, newton, minimize_1d, minimize_nm, and minimize_bfgs"),
+            _ => ModuleCall::Missing("numerics has fft_real, fft_imag, ifft_real, ifft_imag, rfft_mag, fftfreq, convolve, trapz, simpson, quad, ode_rk4, ode_rk45, ode_sys_rk4, interp_linear, interp_cubic, polyfit, polyval, brentq, newton, minimize_1d, minimize_nm, and minimize_bfgs"),
         }),
         "stats" => Some(match method {
             "norm_pdf" => ModuleCall::Call("stats_norm_pdf"),
@@ -1782,7 +1782,7 @@ fn module_member(module: &str, method: &str) -> Option<ModuleCall> {
             "cross_val_score" => ModuleCall::Call("ml_cross_val_score"),
             _ => ModuleCall::Missing("ml has linear_reg, ridge, lasso, logistic_reg, decision_tree_clf/reg, random_forest_clf/reg, gbdt_clf/reg, knn_clf/reg, svm_clf, naive_bayes, kmeans, dbscan, pca, standard_scaler, minmax_scaler, load, split_mask, take_rows, cross_val_score, and evaluation metrics"),
         }),
-        "nn" => Some(match method {
+        "neural" => Some(match method {
             "seed" => ModuleCall::Call("nn_seed"),
             "gpu_available" => ModuleCall::Call("nn_gpu_available"),
             "use_gpu" => ModuleCall::Call("nn_use_gpu"),
@@ -1790,7 +1790,7 @@ fn module_member(module: &str, method: &str) -> Option<ModuleCall> {
             "set_grad" => ModuleCall::Call("nn_set_grad"),
             "clear_graph" => ModuleCall::Call("nn_clear_graph"),
             "tensor" => ModuleCall::Call("nn_tensor"),
-            "from_ndarray" => ModuleCall::Call("nn_from_ndarray"),
+            "from_array" => ModuleCall::Call("nn_from_ndarray"),
             "zeros" => ModuleCall::Call("nn_zeros"),
             "ones" => ModuleCall::Call("nn_ones"),
             "randn" => ModuleCall::Call("nn_randn"),
@@ -1816,7 +1816,7 @@ fn module_member(module: &str, method: &str) -> Option<ModuleCall> {
             "sequential" => ModuleCall::Call("nn_sequential"),
             "sgd" => ModuleCall::Call("nn_sgd"),
             "adam" => ModuleCall::Call("nn_adam"),
-            _ => ModuleCall::Missing("nn has tensor, from_ndarray, zeros, ones, randn, rand, linear, conv2d, maxpool2d, flatten, rnn, rnn_last, attention, layernorm, embedding, dropout, relu/gelu/tanh/sigmoid, sequential, mse_loss, mae_loss, bce_loss, cross_entropy, sgd, adam, seed, use_gpu, gpu_available, device, set_grad, and clear_graph"),
+            _ => ModuleCall::Missing("neural has tensor, from_array, zeros, ones, randn, rand, linear, conv2d, maxpool2d, flatten, rnn, rnn_last, attention, layernorm, embedding, dropout, relu/gelu/tanh/sigmoid, sequential, mse_loss, mae_loss, bce_loss, cross_entropy, sgd, adam, seed, use_gpu, gpu_available, device, set_grad, and clear_graph"),
         }),
         "nlp" => Some(match method {
             "tokenize" => ModuleCall::Call("nlp_tokenize"),
@@ -1834,8 +1834,8 @@ fn module_member(module: &str, method: &str) -> Option<ModuleCall> {
         "img" => Some(match method {
             "new" => ModuleCall::Call("img_new"),
             "load" => ModuleCall::Call("img_load"),
-            "from_ndarray" => ModuleCall::Call("img_from_ndarray"),
-            _ => ModuleCall::Missing("img has new, load, and from_ndarray"),
+            "from_array" => ModuleCall::Call("img_from_ndarray"),
+            _ => ModuleCall::Missing("img has new, load, and from_array"),
         }),
         "etl" => Some(match method {
             "validate" => ModuleCall::Call("etl_validate"),
@@ -2317,7 +2317,7 @@ fn data_method(method: &str) -> Option<&'static str> {
         "item" => "tensor_item",
         "grad" => "tensor_grad",
         "detach" => "tensor_detach",
-        "to_ndarray" => "value_to_ndarray",
+        "to_array" => "value_to_ndarray",
         "relu" => "tensor_relu",
         "leaky_relu" => "tensor_leaky_relu",
         "sigmoid" => "tensor_sigmoid",

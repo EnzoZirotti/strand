@@ -1,4 +1,4 @@
-// Strand FastAPI-Style REST API (Example 2A)
+// Strand Native REST API (Example 2A)
 // Demonstrates declarative schema validation, typed JSON serialization,
 // native SQL database CRUD, OpenAPI 3.0.3 + interactive /docs UI,
 // background tasks, and RFC 6455 WebSockets.
@@ -178,7 +178,7 @@ end
 
 server = web.app()
 server.attach_db(conn)
-server.api_info('Strand Products API', '1.0.0', 'Native FastAPI-style CRUD REST API with OpenAPI 3.0.3, Background Tasks, and WebSockets')
+server.api_info('Strand Products API', '1.0.0', 'Native CRUD REST API with schema validation, OpenAPI 3.0.3, Background Tasks, and WebSockets')
 server.enable_docs('/openapi.json', '/docs')
 
 server.get('/health', handle_health)

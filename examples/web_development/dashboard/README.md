@@ -1,6 +1,6 @@
 # Strand Interactive Web Analytics Dashboard (`examples/web_development/dashboard`)
 
-Live SQL-backed analytics dashboard served by Strand's native HTTP/1.1 web server with zero external JS CDNs or Python dependencies.
+Live SQL-backed analytics dashboard served by Strand's native HTTP/1.1 web server with zero external JS CDNs or external runtime dependencies.
 
 ## Features
 - **Live SQL Filtering**: Region & Category dropdown filters dynamically recompute KPIs, 4 interactive charts, and the ledger table from the native SQL database.

@@ -1291,14 +1291,14 @@ fn data_science_examples() {
     let pid = std::process::id();
     let ds = root().join("examples").join("data_science");
 
-    // 1. dataframe_analysis
-    let df_temp = std::env::temp_dir().join(format!("strand-ds-df-{pid}"));
+    // 1. table_analysis
+    let df_temp = std::env::temp_dir().join(format!("strand-ds-tbl-{pid}"));
     let _ = fs::remove_dir_all(&df_temp);
     fs::create_dir_all(&df_temp).unwrap();
-    let df_src = ds.join("dataframe_analysis");
+    let df_src = ds.join("table_analysis");
     fs::copy(df_src.join("orders.csv"), df_temp.join("orders.csv")).unwrap();
     fs::copy(df_src.join("customers.csv"), df_temp.join("customers.csv")).unwrap();
-    let df_exe = df_temp.join("dataframe_analysis.exe");
+    let df_exe = df_temp.join("table_analysis.exe");
     compile(&df_src.join("main.strand"), &df_exe);
     let df_out = run(&df_exe, &df_temp);
     assert!(df_out.contains("RAW_ROWS\n12\n"), "{df_out}");
@@ -2204,29 +2204,29 @@ fn main() -> i32 {
     }
     let _ = fs::remove_dir_all(&temp);
 
-    // 2) End-to-end compile & run of examples/web_development/hello_flask
-    let flask_temp = std::env::temp_dir().join("strand_hello_flask_e2e");
-    let _ = fs::remove_dir_all(&flask_temp);
-    fs::create_dir_all(flask_temp.join("templates")).unwrap();
-    fs::create_dir_all(flask_temp.join("static")).unwrap();
-    let flask_dir = root().join("examples").join("web_development").join("hello_flask");
-    for entry in fs::read_dir(flask_dir.join("templates")).unwrap() {
+    // 2) End-to-end compile & run of examples/web_development/hello_web
+    let web_temp = std::env::temp_dir().join("strand_hello_web_e2e");
+    let _ = fs::remove_dir_all(&web_temp);
+    fs::create_dir_all(web_temp.join("templates")).unwrap();
+    fs::create_dir_all(web_temp.join("static")).unwrap();
+    let web_dir = root().join("examples").join("web_development").join("hello_web");
+    for entry in fs::read_dir(web_dir.join("templates")).unwrap() {
         let p = entry.unwrap().path();
-        fs::copy(&p, flask_temp.join("templates").join(p.file_name().unwrap())).unwrap();
+        fs::copy(&p, web_temp.join("templates").join(p.file_name().unwrap())).unwrap();
     }
-    for entry in fs::read_dir(flask_dir.join("static")).unwrap() {
+    for entry in fs::read_dir(web_dir.join("static")).unwrap() {
         let p = entry.unwrap().path();
-        fs::copy(&p, flask_temp.join("static").join(p.file_name().unwrap())).unwrap();
+        fs::copy(&p, web_temp.join("static").join(p.file_name().unwrap())).unwrap();
     }
-    let flask_exe = flask_temp.join("hello_flask.exe");
-    compile(&flask_dir.join("main.strand"), &flask_exe);
-    let flask_out = Command::new(&flask_exe)
-        .current_dir(&flask_temp)
+    let web_exe = web_temp.join("hello_web.exe");
+    compile(&web_dir.join("main.strand"), &web_exe);
+    let web_out = Command::new(&web_exe)
+        .current_dir(&web_temp)
         .env("STRAND_WEB_TEST", "1")
         .output()
-        .expect("run hello_flask");
-    let flask_stdout = String::from_utf8_lossy(&flask_out.stdout).replace("\r\n", "\n");
-    assert!(flask_out.status.success(), "hello_flask failed: {flask_stdout}");
+        .expect("run hello_web");
+    let web_stdout = String::from_utf8_lossy(&web_out.stdout).replace("\r\n", "\n");
+    assert!(web_out.status.success(), "hello_web failed: {web_stdout}");
     for expected in [
         "HOME_OK=true",
         "GREET_OK=true",
@@ -2234,9 +2234,9 @@ fn main() -> i32 {
         "STATIC_OK=true",
         "ECHO_OK=true",
     ] {
-        assert!(flask_stdout.contains(expected), "missing `{expected}` in:\n{flask_stdout}");
+        assert!(web_stdout.contains(expected), "missing `{expected}` in:\n{web_stdout}");
     }
-    let _ = fs::remove_dir_all(&flask_temp);
+    let _ = fs::remove_dir_all(&web_temp);
 }
 
 #[test]
@@ -2803,10 +2803,10 @@ fn native_scientific_computing() {
     let lab_stdout = String::from_utf8_lossy(&lab_out.stdout).replace("\r\n", "\n");
     assert!(lab_out.status.success(), "numerical_lab failed:\n{lab_stdout}");
     for expected in [
-        "NDARRAY_OK=true",
+        "ARRAY_OK=true",
         "LINALG_OK=true",
         "FFT_OK=true",
-        "SCIPY_OK=true",
+        "NUMERICS_OK=true",
         "STATS_OK=true",
     ] {
         assert!(lab_stdout.contains(expected), "missing `{expected}` in:\n{lab_stdout}");
@@ -2835,38 +2835,38 @@ fn native_scientific_computing() {
 }
 fn main() -> i32 {
     // 3D tensor + permute + squeeze/unsqueeze + concat/stack/where
-    t3 = np.arange(0.0, 24.0, 1.0).reshape('2,3,4')
+    t3 = array.range(0.0, 24.0, 1.0).reshape('2,3,4')
     t3.set3(1, 2, 3, 99.0)
     tp = t3.permute('2,0,1')
-    unsq = np.array('1, 2, 3').unsqueeze(0)
+    unsq = array.new('1, 2, 3').unsqueeze(0)
     sq = unsq.squeeze()
-    cc = np.concat(np.array('1, 2'), np.array('3, 4, 5'), 0)
-    st = np.stack(np.array('1, 2, 3'), np.array('4, 5, 6'), 0)
-    wh = np.where(np.array('1, 0, 1'), np.array('10, 20, 30'), np.array('-1, -2, -3'))
-    neg_a = -np.array('2, -3')
-    rsub = 10.0 - np.array('3, 4')
-    rdiv = 12.0 / np.array('3, 4')
+    cc = array.concat(array.new('1, 2'), array.new('3, 4, 5'), 0)
+    st = array.stack(array.new('1, 2, 3'), array.new('4, 5, 6'), 0)
+    wh = array.where(array.new('1, 0, 1'), array.new('10, 20, 30'), array.new('-1, -2, -3'))
+    neg_a = -array.new('2, -3')
+    rsub = 10.0 - array.new('3, 4')
+    rdiv = 12.0 / array.new('3, 4')
 
-    // Table <-> ndarray interop
+    // Table <-> array interop
     tbl = t3.slice('0, :, :').to_table('c0,c1,c2,c3')
-    back = np.from_table(tbl, 'c0,c3')
+    back = array.from_table(tbl, 'c0,c3')
 
     // Linear algebra extras: pinv, lstsq, cond, norm, trace
-    a = np.array('1, 1; 1, 2; 1, 3')
-    y = np.array('2, 3, 4')
+    a = array.new('1, 1; 1, 2; 1, 3')
+    y = array.new('2, 3, 4')
     coef = linalg.lstsq(a, y)
     pinv_a = linalg.pinv(a)
-    n1 = linalg.norm(np.array('1, -2; 3, 4'), '1')
-    ninf = linalg.norm(np.array('1, -2; 3, 4'), 'inf')
-    nfro = linalg.norm(np.array('3, 4'), '2')
-    cnd = linalg.cond(np.array('2, 0; 0, 1'))
+    n1 = linalg.norm(array.new('1, -2; 3, 4'), '1')
+    ninf = linalg.norm(array.new('1, -2; 3, 4'), 'inf')
+    nfro = linalg.norm(array.new('3, 4'), '2')
+    cnd = linalg.cond(array.new('2, 0; 0, 1'))
 
-    // SciPy extras: fftfreq, interp_linear
-    freqs = sci.fftfreq(8, 0.125)
-    il = sci.interp_linear(np.array('0, 2, 4'), np.array('0, 10, 20'), np.array('1, 3'))
+    // Numerics extras: fftfreq, interp_linear
+    freqs = numerics.fftfreq(8, 0.125)
+    il = numerics.interp_linear(array.new('0, 2, 4'), array.new('0, 10, 20'), array.new('1, 3'))
 
     // Stats extras: ttest_rel, poisson, binom_cdf, chi2_ppf
-    trel = stats.ttest_rel(np.array('10, 12, 14, 16, 18'), np.array('9, 11, 13, 15, 17'))
+    trel = stats.ttest_rel(array.new('10, 12, 14, 16, 18'), array.new('9, 11, 13, 15, 17'))
     p_cdf = stats.poisson_cdf(2, 2.0)
     b_cdf = stats.binom_cdf(2, 4, 0.5)
     c2_q = stats.chi2_ppf(0.95, 1.0)
@@ -2977,8 +2977,8 @@ fn near(a: float, b: float, tol: float) -> bool {
 fn main() -> i32 {
     // Regression: y = 5 + 2*x0 - 3*x1 + 0*x2
     random.seed(101)
-    Xr = np.zeros('120,3')
-    yr = np.zeros('120')
+    Xr = array.zeros('120,3')
+    yr = array.zeros('120')
     i = 0
     while i < 120 {
         x0 = random.normal(0.0, 2.0)
@@ -3014,8 +3014,8 @@ fn main() -> i32 {
 
     // Binary + 3-class classification + predict_proba (n, K) shape consistency
     random.seed(202)
-    Xc = np.zeros('120,3')
-    yc = np.zeros('120')
+    Xc = array.zeros('120,3')
+    yc = array.zeros('120')
     i = 0
     while i < 120 {
         c = i % 2
@@ -3059,7 +3059,7 @@ fn main() -> i32 {
 
     // Unsupervised: KMeans, DBSCAN, PCA, StandardScaler, MinMaxScaler
     random.seed(303)
-    Xu = np.zeros('62,3')
+    Xu = array.zeros('62,3')
     i = 0
     while i < 60 {
         g = i % 2
@@ -3226,43 +3226,43 @@ fn near(a: float, b: float, tol: float) -> bool {
 }
 
 fn main() -> i32 {
-    nn.seed(55)
+    neural.seed(55)
     // A. Custom leaf tensor optimization with SGD + momentum on f(w) = mean((w - 3)^2)
-    w = nn.tensor("0.0, -2.0, 5.0", true)
-    tgt = nn.tensor("3.0, 3.0, 3.0", false)
-    opt = nn.sgd(0.1, 0.8, 0.0)
+    w = neural.tensor("0.0, -2.0, 5.0", true)
+    tgt = neural.tensor("3.0, 3.0, 3.0", false)
+    opt = neural.sgd(0.1, 0.8, 0.0)
     opt.add(w)
     i = 0
     while i < 80 {
         opt.zero_grad()
-        loss = nn.mse_loss(w, tgt)
+        loss = neural.mse_loss(w, tgt)
         loss.backward()
         opt.step()
-        nn.clear_graph()
+        neural.clear_graph()
         i += 1
     }
     sgd_ok = near(w[0], 3.0, 1e-3) && near(w[1], 3.0, 1e-3) && near(w[2], 3.0, 1e-3)
 
     // B. BCE + MAE + Activations (sigmoid, leaky_relu, silu, tanh, log_softmax, exp, log, sqrt)
-    p = nn.tensor("0.8, 0.2", true)
-    y = nn.tensor("1.0, 0.0", false)
-    bce = nn.bce_loss(p, y)
+    p = neural.tensor("0.8, 0.2", true)
+    y = neural.tensor("1.0, 0.0", false)
+    bce = neural.bce_loss(p, y)
     bce.backward()
     gp = p.grad()
     p.zero_grad()
-    mae = nn.mae_loss(p, y)
+    mae = neural.mae_loss(p, y)
     mae.backward()
     gp2 = p.grad()
-    a = nn.tensor("-1.0, 2.0", true)
+    a = neural.tensor("-1.0, 2.0", true)
     acts = (a.leaky_relu(0.1) + a.silu() + a.sigmoid() + a.tanh()).sum()
     acts.backward()
     ga = a.grad()
     losses_ok = bce.item() < 0.25 && gp[0] < 0.0 && gp[1] > 0.0 && near(mae.item(), 0.2, 1e-9) && gp2[0] < 0.0 && ga.size() == 2
-    nn.clear_graph()
+    neural.clear_graph()
 
     // C. Conv2D exact finite-difference gradient check on W[0, 0]
-    cx = nn.randn("1,1,4,4", 1.0, true)
-    conv = nn.conv2d(1, 2, 3, 1, 0)
+    cx = neural.randn("1,1,4,4", 1.0, true)
+    conv = neural.conv2d(1, 2, 3, 1, 0)
     closs = conv.forward(cx).pow(2.0).mean()
     closs.backward()
     cw = conv.weight()
@@ -3277,17 +3277,17 @@ fn main() -> i32 {
     cw[0, 0] = orig
     num = (lp - lm) / (2.0 * eps)
     conv_grad_ok = abs(ana - num) < 1e-7
-    nn.clear_graph()
+    neural.clear_graph()
 
     // D. Dropout train vs eval mode
-    drop = nn.dropout(0.5)
+    drop = neural.dropout(0.5)
     drop.train(false)
-    dx = nn.ones("20", false)
+    dx = neural.ones("20", false)
     eval_sum = drop.forward(dx).sum().item()
     drop_ok = near(eval_sum, 20.0, 1e-9)
-    nn.clear_graph()
+    neural.clear_graph()
 
-    // E. Image PPM round-trip + flip_v/invert/brightness/contrast + from_ndarray
+    // E. Image PPM round-trip + flip_v/invert/brightness/contrast + from_array
     im = img.new(8, 6, 100, 150, 200, 255)
     im.set_pixel(1, 2, 10, 20, 30, 255)
     ok_ppm = im.save_ppm("t.ppm")
@@ -3299,8 +3299,8 @@ fn main() -> i32 {
     px_fv = fv.get_pixel(1, 3)
     br = im2.brightness(0.5)
     ct = im2.contrast(1.5)
-    arr = im2.to_ndarray()
-    im3 = img.from_ndarray(arr)
+    arr = im2.to_array()
+    im3 = img.from_array(arr)
     img_extra_ok = ok_ppm && im2.width() == 8 && im2.height() == 6 && px.num(0) == 10.0 && px_inv.num(0) == 245.0 && px_fv.num(0) == 10.0 && br.width() == 8 && ct.height() == 6 && im3.width() == 8
 
     print(format('SGD_OK={}', sgd_ok))
@@ -3514,8 +3514,8 @@ fn main() -> i32 {
 }
 
 #[test]
-fn runs_nested_pythonic_blocks_without_indentation_or_braces() {
-    let temp = std::env::temp_dir().join(format!("strand-pythonic-nested-{}", std::process::id()));
+fn runs_nested_colon_blocks_without_indentation_or_braces() {
+    let temp = std::env::temp_dir().join(format!("strand-colon-nested-{}", std::process::id()));
     let _ = fs::remove_dir_all(&temp);
     fs::create_dir_all(&temp).unwrap();
     let src = temp.join("nested.strand");

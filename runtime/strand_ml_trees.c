@@ -333,7 +333,7 @@ void ml_fit_rf_clf(StrandModel *m, const StrandArray *X, const StrandArray *y) {
 void ml_fit_rf_reg(StrandModel *m, const StrandArray *X, const StrandArray *y) {
     int32_t n = (int32_t)X->shape[0], d = (int32_t)X->shape[1];
     int32_t nt = m->hp_n_trees > 0 ? m->hp_n_trees : 30;
-    int32_t mf = d; /* matches scikit-learn RandomForestRegressor default max_features=1.0 */
+    int32_t mf = d; /* default RandomForestRegressor max_features = all features */
     if (mf < 1) mf = 1;
     m->n_features = d;
     int32_t *boot = (int32_t *)malloc((size_t)n * sizeof(int32_t));

@@ -74,7 +74,7 @@ sql_dump = conn.dump_sql()
 write_text('warehouse_backup.sql', sql_dump)
 conn.close()
 
-// 9. Reopen persisted database file + verify zero-Python query_sqlite compatibility
+// 9. Reopen persisted database file + verify native query_sqlite compatibility
 check_tbl = query_sqlite(db_file, 'SELECT COUNT(*) AS total_orders, ROUND(SUM(qty * unit_price), 2) AS total_revenue FROM orders')
 print('PERSISTED_CHECK')
 print(check_tbl)

@@ -5,17 +5,17 @@
 //   2. 3-Layer MLP (Sequential + Linear + GELU + ReLU + Adam + .snn Save/Load)
 //   3. Sequence Classification with Elman RNN (Full BPTT + Gradient Clipping)
 //   4. Mini-Transformer (Embedding + Multi-Head Attention + Residual + LayerNorm)
-//   5. Optional NVIDIA CUDA GPU GEMM offload (`nn.use_gpu(True)`)
+//   5. Optional NVIDIA CUDA GPU GEMM offload (`neural.use_gpu(True)`)
 // ============================================================================
 
 def r4(v: float) -> float: return round(v * 10000.0) / 10000.0
 
 def demo_autograd_gradcheck():
   print('=== 1. AUTOGRAD COMPUTATIONAL GRAPH & GRADIENT CHECK ===')
-  nn.seed(42)
-  x = nn.tensor('1.2, -0.7; 0.5, 1.8', True)
-  w = nn.tensor('0.4, -0.3; 0.9, 0.6', True)
-  b = nn.tensor('0.1, -0.2', True)
+  neural.seed(42)
+  x = neural.tensor('1.2, -0.7; 0.5, 1.8', True)
+  w = neural.tensor('0.4, -0.3; 0.9, 0.6', True)
+  b = neural.tensor('0.1, -0.2', True)
 
   // Forward: y = mean((gelu(x @ w + b))^2)
   z = x.matmul(w) + b
@@ -38,7 +38,7 @@ def demo_autograd_gradcheck():
   print(format('  Loss={}  analytical_dW[0,1]={}  numerical={}  abs_err={}',
     r4(loss.item()), r4(ana_grad), r4(num_grad), err))
 
-  nn.clear_graph()
+  neural.clear_graph()
   gw.free()
   x.free()
   w.free()
@@ -48,13 +48,13 @@ end
 def demo_mlp_xor_and_rings():
   print('')
   print('=== 2. 3-LAYER MLP CLASSIFIER (Non-Linear 2D Concentric Rings + Adam) ===')
-  nn.seed(123)
+  neural.seed(123)
   random.seed(123)
 
   // 80 samples: inner ring (class 0, r ~ 0.6) vs outer ring (class 1, r ~ 2.2)
   n = 80
-  X_arr = np.zeros('80,2')
-  y_arr = np.zeros('80')
+  X_arr = array.zeros('80,2')
+  y_arr = array.zeros('80')
   for i in range(n):
     cls = i % 2
     angle = (i as float) * 0.31415926
@@ -64,22 +64,22 @@ def demo_mlp_xor_and_rings():
     X_arr[i, 1] = rad * sin(angle)
     y_arr[i] = cls as float
   end
-  X = nn.from_ndarray(X_arr, False)
-  y = nn.from_ndarray(y_arr, False)
+  X = neural.from_array(X_arr, False)
+  y = neural.from_array(y_arr, False)
 
-  net = nn.sequential()
-  l1 = nn.linear(2, 16)
-  a1 = nn.gelu()
-  l2 = nn.linear(16, 16)
-  a2 = nn.relu()
-  l3 = nn.linear(16, 2)
+  net = neural.sequential()
+  l1 = neural.linear(2, 16)
+  a1 = neural.gelu()
+  l2 = neural.linear(16, 16)
+  a2 = neural.relu()
+  l3 = neural.linear(16, 2)
   net.add(l1)
   net.add(a1)
   net.add(l2)
   net.add(a2)
   net.add(l3)
 
-  opt = nn.adam(0.03)
+  opt = neural.adam(0.03)
   opt.add(net)
   print(format('  Model: {}  params={}', net, net.param_count()))
 
@@ -88,19 +88,19 @@ def demo_mlp_xor_and_rings():
   for epoch in range(140):
     opt.zero_grad()
     logits = net.forward(X)
-    loss = nn.cross_entropy(logits, y)
+    loss = neural.cross_entropy(logits, y)
     lv = loss.item()
     if epoch == 0: first_loss = lv
     final_loss = lv
     loss.backward()
     opt.step()
-    nn.clear_graph()
+    neural.clear_graph()
   end
 
   // Evaluate accuracy & test lossless .snn weight persistence
-  nn.set_grad(False)
+  neural.set_grad(False)
   logits_eval = net.forward(X)
-  probs = logits_eval.softmax().to_ndarray()
+  probs = logits_eval.softmax().to_array()
   correct = 0
   for i in range(n):
     pred = 0
@@ -108,28 +108,28 @@ def demo_mlp_xor_and_rings():
     if pred == (i % 2): correct += 1
   end
   acc = (correct as float) / (n as float)
-  nn.clear_graph()
-  nn.set_grad(True)
+  neural.clear_graph()
+  neural.set_grad(True)
 
   ok_save = net.save('mlp_rings.snn')
   // Verify loading into fresh architecture matches predictions bit-for-bit
-  net2 = nn.sequential()
-  b1 = nn.linear(2, 16)
-  ba1 = nn.gelu()
-  b2 = nn.linear(16, 16)
-  ba2 = nn.relu()
-  b3 = nn.linear(16, 2)
+  net2 = neural.sequential()
+  b1 = neural.linear(2, 16)
+  ba1 = neural.gelu()
+  b2 = neural.linear(16, 16)
+  ba2 = neural.relu()
+  b3 = neural.linear(16, 2)
   net2.add(b1)
   net2.add(ba1)
   net2.add(b2)
   net2.add(ba2)
   net2.add(b3)
   ok_load = net2.load_weights('mlp_rings.snn')
-  nn.set_grad(False)
-  probs2 = net2.forward(X).softmax().to_ndarray()
+  neural.set_grad(False)
+  probs2 = net2.forward(X).softmax().to_array()
   max_diff = (probs - probs2).abs().max()
-  nn.clear_graph()
-  nn.set_grad(True)
+  neural.clear_graph()
+  neural.set_grad(True)
   remove_file('mlp_rings.snn')
 
   print(format('  Loss: {} -> {}  |  Train Acc={}  |  .snn save={} load={} diff={}',
@@ -159,14 +159,14 @@ end
 def demo_rnn_sequences():
   print('')
   print('=== 3. ELMAN RNN (Full BPTT + Gradient Clipping on Temporal Trends) ===')
-  nn.seed(77)
+  neural.seed(77)
   random.seed(77)
 
   // 48 sequences of length T=6, D=2: class 0 = downward trend, class 1 = upward trend
   B = 48
   T = 6
-  X_arr = np.zeros('48,6,2')
-  y_arr = np.zeros('48')
+  X_arr = array.zeros('48,6,2')
+  y_arr = array.zeros('48')
   for bi in range(B):
     cls = bi % 2
     slope = -0.35
@@ -178,12 +178,12 @@ def demo_rnn_sequences():
     end
     y_arr[bi] = cls as float
   end
-  X = nn.from_ndarray(X_arr, False)
-  y = nn.from_ndarray(y_arr, False)
+  X = neural.from_array(X_arr, False)
+  y = neural.from_array(y_arr, False)
 
-  rnn_layer = nn.rnn_last(2, 12)
-  head = nn.linear(12, 2)
-  opt = nn.adam(0.025)
+  rnn_layer = neural.rnn_last(2, 12)
+  head = neural.linear(12, 2)
+  opt = neural.adam(0.025)
   opt.add(rnn_layer)
   opt.add(head)
 
@@ -193,25 +193,25 @@ def demo_rnn_sequences():
     opt.zero_grad()
     h = rnn_layer.forward(X)
     logits = head.forward(h)
-    loss = nn.cross_entropy(logits, y)
+    loss = neural.cross_entropy(logits, y)
     if ep == 0: l0 = loss.item()
     lf = loss.item()
     loss.backward()
     opt.clip_grad(1.0)
     opt.step()
-    nn.clear_graph()
+    neural.clear_graph()
   end
 
-  nn.set_grad(False)
-  pr = head.forward(rnn_layer.forward(X)).softmax().to_ndarray()
+  neural.set_grad(False)
+  pr = head.forward(rnn_layer.forward(X)).softmax().to_array()
   ok = 0
   for bi in range(B):
     pred = 0
     if pr[bi, 1] > pr[bi, 0]: pred = 1
     if pred == (bi % 2): ok += 1
   end
-  nn.clear_graph()
-  nn.set_grad(True)
+  neural.clear_graph()
+  neural.set_grad(True)
   print(format('  RNN(2->12)+Linear | Loss: {} -> {}  |  Acc={}',
     r4(l0), r4(lf), r4((ok as float) / (B as float))))
 
@@ -228,22 +228,22 @@ end
 def demo_transformer_attention():
   print('')
   print('=== 4. MINI-TRANSFORMER (Embedding + Multi-Head Attention + Residual + LayerNorm) ===')
-  nn.seed(99)
+  neural.seed(99)
 
   // 16 short token sequences of length 4 from vocab of 12 tokens:
   // Class 0 uses tokens {1,2,3,4,5}, Class 1 uses tokens {6,7,8,9,10}
-  ids_arr = np.array('1,2,3,4; 2,3,4,5; 1,4,2,5; 3,1,5,2; 4,2,1,3; 5,3,2,1; 2,5,1,4; 3,4,5,1; 6,7,8,9; 7,8,9,10; 6,9,7,10; 8,6,10,7; 9,7,6,8; 10,8,7,6; 7,10,6,9; 8,9,10,6')
-  y_arr = np.array('0,0,0,0,0,0,0,0, 1,1,1,1,1,1,1,1')
-  ids = nn.from_ndarray(ids_arr, False)
-  y = nn.from_ndarray(y_arr, False)
+  ids_arr = array.new('1,2,3,4; 2,3,4,5; 1,4,2,5; 3,1,5,2; 4,2,1,3; 5,3,2,1; 2,5,1,4; 3,4,5,1; 6,7,8,9; 7,8,9,10; 6,9,7,10; 8,6,10,7; 9,7,6,8; 10,8,7,6; 7,10,6,9; 8,9,10,6')
+  y_arr = array.new('0,0,0,0,0,0,0,0, 1,1,1,1,1,1,1,1')
+  ids = neural.from_array(ids_arr, False)
+  y = neural.from_array(y_arr, False)
 
-  emb = nn.embedding(12, 16)
-  ln1 = nn.layernorm(16)
-  attn = nn.attention(16, 4) // 4 attention heads, d_k = 4
-  ln2 = nn.layernorm(16)
-  clf = nn.linear(16, 2)
+  emb = neural.embedding(12, 16)
+  ln1 = neural.layernorm(16)
+  attn = neural.attention(16, 4) // 4 attention heads, d_k = 4
+  ln2 = neural.layernorm(16)
+  clf = neural.linear(16, 2)
 
-  opt = nn.adam(0.02)
+  opt = neural.adam(0.02)
   opt.add(emb)
   opt.add(ln1)
   opt.add(attn)
@@ -260,27 +260,27 @@ def demo_transformer_attention():
     h = ln2.forward(h)
     pooled = h.mean_axis(1)              // (16, 16)
     logits = clf.forward(pooled)         // (16, 2)
-    loss = nn.cross_entropy(logits, y)
+    loss = neural.cross_entropy(logits, y)
     if ep == 0: l0 = loss.item()
     lf = loss.item()
     loss.backward()
     opt.clip_grad(2.0)
     opt.step()
-    nn.clear_graph()
+    neural.clear_graph()
   end
 
-  nn.set_grad(False)
+  neural.set_grad(False)
   xe = emb.forward(ids)
   he = ln2.forward(xe + attn.forward(ln1.forward(xe)))
-  pr = clf.forward(he.mean_axis(1)).softmax().to_ndarray()
+  pr = clf.forward(he.mean_axis(1)).softmax().to_array()
   ok = 0
   for i in range(16):
     pred = 0
     if pr[i, 1] > pr[i, 0]: pred = 1
     if pred == (y_arr[i] as int): ok += 1
   end
-  nn.clear_graph()
-  nn.set_grad(True)
+  neural.clear_graph()
+  neural.set_grad(True)
   print(format('  Transformer(d=16, heads=4) | Loss: {} -> {}  |  Acc={}',
     r4(l0), r4(lf), r4((ok as float) / 16.0)))
 
@@ -300,23 +300,23 @@ end
 def demo_gpu_offload():
   print('')
   print('=== 5. DEVICE / GPU ACCELERATION CHECK ===')
-  enabled = nn.use_gpu(True)
-  print(format('  GPU available={}  active_device={}', nn.gpu_available(), nn.device()))
+  enabled = neural.use_gpu(True)
+  print(format('  GPU available={}  active_device={}', neural.gpu_available(), neural.device()))
   // Matrix multiply large enough to trigger CUDA tiled GEMM when GPU is active
-  a = nn.randn('128,128', 0.05, True)
-  b = nn.randn('128,128', 0.05, True)
+  a = neural.randn('128,128', 0.05, True)
+  b = neural.randn('128,128', 0.05, True)
   c = a.matmul(b).sum()
   c.backward()
   ga = a.grad()
   print(format('  128x128 GEMM forward+backward OK | out={}  grad_norm={}',
     r4(c.item()), r4(ga.norm())))
-  nn.clear_graph()
+  neural.clear_graph()
   ga.free()
   a.free()
   b.free()
 end
 
-print('Strand Deep Learning & Autograd Workbench (Zero Python, Pure Native C11/CUDA)')
+print('Strand Deep Learning & Autograd Workbench (Pure Native C11/CUDA)')
 print('-----------------------------------------------------------------------------')
 demo_autograd_gradcheck()
 demo_mlp_xor_and_rings()

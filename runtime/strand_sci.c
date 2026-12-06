@@ -2,7 +2,7 @@
 #include "strand_rt.h"
 
 /* ============================================================================
- * Strand Native Scientific Computing & Statistical Inference (SciPy-style)
+ * Strand Native Scientific Computing & Statistical Inference (Pure C11)
  * - FFT / IFFT / RFFT / Convolution (Radix-2 Cooley-Tukey + Bluestein)
  * - Numerical Integration (Trapz, Simpson, Adaptive Gauss-Kronrod G7-K15)
  * - ODE Solvers (RK4, Adaptive Dormand-Prince RK45, Coupled N-D Systems)

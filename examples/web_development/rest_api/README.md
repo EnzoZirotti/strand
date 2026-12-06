@@ -1,4 +1,4 @@
-# Strand FastAPI-Style REST API (`examples/web_development/rest_api`)
+# Strand Native REST API (`examples/web_development/rest_api`)
 
 A complete, zero-dependency REST API service compiled to a single native executable.
 

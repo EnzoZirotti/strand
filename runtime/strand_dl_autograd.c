@@ -297,8 +297,8 @@ void *strand_nn_tensor(const char *spec, bool req_grad) {
     StrandArray *a = (StrandArray *)strand_np_array(spec);
     if (!a) return dl_tensor_alloc_1d(0, req_grad, true);
     int32_t nd = a->ndim > STRAND_TENSOR_MAX_DIMS ? STRAND_TENSOR_MAX_DIMS : a->ndim;
-    /* Leaf user tensors created explicitly via nn.tensor/zeros/ones/randn are pinned (is_param=true)
-     * so nn.clear_graph() never destroys user input/label/weight tensors! */
+    /* Leaf user tensors created explicitly via neural.tensor/zeros/ones/randn are pinned (is_param=true)
+     * so neural.clear_graph() never destroys user input/label/weight tensors! */
     StrandTensor *t = dl_tensor_alloc(nd, a->shape, req_grad, true);
     if (t && a->size > 0) memcpy(t->data, a->data, (size_t)a->size * sizeof(double));
     strand_nd_free(a);

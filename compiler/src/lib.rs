@@ -1580,7 +1580,7 @@ mod tests {
     }
 
     #[test]
-    fn accepts_nested_pythonic_blocks_without_indentation_or_braces() {
+    fn accepts_nested_colon_blocks_without_indentation_or_braces() {
         // Zero indentation, nested def -> for -> if/elif/else -> while -> end
         assert_ok(
             r#"

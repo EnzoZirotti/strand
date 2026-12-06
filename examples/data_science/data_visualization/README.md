@@ -1,6 +1,6 @@
 # Strand Data Visualization Gallery (`examples/data_science/data_visualization`)
 
-Generates 10 publication-grade chart types natively in Strand (zero Python, zero external libraries):
+Generates 10 publication-grade chart types natively in Strand (zero external libraries):
 - Multi-series Line, Stacked Bar, Area, Multi-series Scatter, Histogram
 - Statistical Box-and-Whisker & Gaussian KDE Violin Plots
 - 2D Viridis Correlation Heatmap

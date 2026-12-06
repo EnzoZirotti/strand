@@ -1,12 +1,12 @@
 // ============================================================================
 // Strand Example 5B: End-to-End Customer Churn Prediction Pipeline
-//   CSV -> ndarray -> StandardScaler -> Multi-Model Comparison + 5-Fold CV
+//   CSV -> array -> StandardScaler -> Multi-Model Comparison + 5-Fold CV
 //   -> ROC Curve & Feature Importance SVG Charts -> Binary .smod Deployment
 // ============================================================================
 
 def r4(v: float) -> float: return round(v * 10000.0) / 10000.0
 
-def join_col_csv(mat: ndarray, col: int) -> text:
+def join_col_csv(mat: array, col: int) -> text:
   n = mat.len()
   out = ''
   for i in range(n):
@@ -16,7 +16,7 @@ def join_col_csv(mat: ndarray, col: int) -> text:
   return out
 end
 
-def join_vec_csv(vec: ndarray) -> text:
+def join_vec_csv(vec: array) -> text:
   n = vec.len()
   out = ''
   for i in range(n):
@@ -31,8 +31,8 @@ print('--------------------------------------------------------------------')
 
 // 1. Load real CSV dataset & extract feature matrix X and label vector y
 tbl = open_csv('churn_customers.csv')
-X = np.from_table(tbl, 'tenure_months,monthly_spend,support_tickets,weekly_logins,contract_months')
-y_col = np.from_table(tbl, 'churned')
+X = array.from_table(tbl, 'tenure_months,monthly_spend,support_tickets,weekly_logins,contract_months')
+y_col = array.from_table(tbl, 'churned')
 y = y_col.flatten()
 n_samples = X.len()
 print(format('Loaded {} customers | X shape={} | churn rate={}',
@@ -123,7 +123,7 @@ print(format('Charts written | churn_roc_curve.svg={}  churn_feature_importance.
 ok_save = rf.save('churn_model.smod')
 prod_model = ml.load('churn_model.smod')
 
-prospects = np.zeros('3,5')
+prospects = array.zeros('3,5')
 // Account A (High risk: 2 mo tenure, $125/mo, 7 tickets, 1.1 logins, 1-mo contract)
 prospects[0, 0] = 2.0
 prospects[0, 1] = 125.0

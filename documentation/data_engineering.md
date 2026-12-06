@@ -1,6 +1,6 @@
 # Strand Data Engineering — Native SQL Database & Warehouse Drivers
 
-Strand includes a self-contained, pure-C11 relational SQL database engine (`db`) compiled directly into every Strand binary, alongside native HTTP warehouse drivers for ClickHouse and Databricks. All local database queries, transactions, bulk CSV/table loads, and HTTP warehouse calls execute natively without Python or external driver libraries.
+Strand includes a self-contained, pure-C11 relational SQL database engine (`db`) compiled directly into every Strand binary, alongside native HTTP warehouse drivers for ClickHouse and Databricks. All local database queries, transactions, bulk CSV/table loads, and HTTP warehouse calls execute natively without external driver libraries.
 
 ---
 

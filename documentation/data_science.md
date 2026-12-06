@@ -14,7 +14,7 @@ Strand includes a native C table engine (`runtime/strand_files.c`, `runtime/stra
 
 ## Working Example Projects
 
-- [`examples/data_science/dataframe_analysis/`](../examples/data_science/dataframe_analysis/): Profiling, cleaning, window calculations, joins, pivot, in-memory query, and binary columnar persistence.
+- [`examples/data_science/table_analysis/`](../examples/data_science/table_analysis/): Profiling, cleaning, window calculations, joins, pivot, in-memory query, and binary columnar persistence.
 - [`examples/data_science/sales_analytics/`](../examples/data_science/sales_analytics/): Complete analytics pipeline with KPIs, ad-spend linear regression, SVG charts, CSV exports, and an HTML report.
 
 ## Planned Additions (Later Steps)

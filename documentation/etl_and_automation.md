@@ -1,6 +1,6 @@
 # Strand ETL Orchestration, Native Parquet, DOM Scraping & Automation
 
-Strand provides a full pure-C11 data engineering and automation stack with zero Python or third-party dependencies.
+Strand provides a full pure-C11 data engineering and automation stack with zero third-party dependencies.
 
 ## 1. Schema Validation, Profiling & Deduplication (`etl.*`)
 

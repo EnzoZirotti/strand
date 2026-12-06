@@ -1,7 +1,7 @@
 #include "strand_ml_int.h"
 
 /* ============================================================================
- * Strand Native Classical Machine Learning Engine (Pure C11, Scikit-learn-style)
+ * Strand Native Classical Machine Learning Engine (Pure C11)
  * ============================================================================ */
 
 static StrandModel *ml_new_model(MlKind kind) {

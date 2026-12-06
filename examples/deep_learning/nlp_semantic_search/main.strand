@@ -11,7 +11,7 @@
 
 def r4(v: float) -> float: return round(v * 10000.0) / 10000.0
 
-def pad_tokens(ids: ndarray, seq_len: int, dst: tensor, row: int):
+def pad_tokens(ids: array, seq_len: int, dst: tensor, row: int):
   n = ids.len()
   for j in range(seq_len):
     if j < n: dst[row, j] = ids[j]
@@ -92,10 +92,10 @@ remove_file('docs_vec.sidx')
 // 4. Neural Text Topic Classifier (Embedding + Multi-Head Attention + Linear)
 print('')
 print('=== 4. NEURAL TEXT CLASSIFIER (Embedding + Attention + Linear -> 3 Topics) ===')
-nn.seed(42)
+neural.seed(42)
 seq_len = 10
-X_ids = nn.zeros('12,10', False)
-y_lbl = nn.zeros('12', False)
+X_ids = neural.zeros('12,10', False)
+y_lbl = neural.zeros('12', False)
 for i in range(12):
   e = voc.encode(docs.get(i))
   pad_tokens(e, seq_len, X_ids, i)
@@ -103,12 +103,12 @@ for i in range(12):
   e.free()
 end
 
-emb_l = nn.embedding(voc.size(), 16)
-attn_l = nn.attention(16, 4)
-ln_l = nn.layernorm(16)
-fc_l = nn.linear(16, 3)
+emb_l = neural.embedding(voc.size(), 16)
+attn_l = neural.attention(16, 4)
+ln_l = neural.layernorm(16)
+fc_l = neural.linear(16, 3)
 
-opt = nn.adam(0.025)
+opt = neural.adam(0.025)
 opt.add(emb_l)
 opt.add(attn_l)
 opt.add(ln_l)
@@ -122,18 +122,18 @@ for ep in range(65):
   h = ln_l.forward(x + attn_l.forward(x))
   pooled = h.mean_axis(1)
   logits = fc_l.forward(pooled)
-  loss = nn.cross_entropy(logits, y_lbl)
+  loss = neural.cross_entropy(logits, y_lbl)
   if ep == 0: l0 = loss.item()
   lf = loss.item()
   loss.backward()
   opt.clip_grad(2.0)
   opt.step()
-  nn.clear_graph()
+  neural.clear_graph()
 end
 
 // Score unseen test sentences!
-nn.set_grad(False)
-test_X = nn.zeros('3,10', False)
+neural.set_grad(False)
+test_X = neural.zeros('3,10', False)
 t0 = voc.encode('native compiler machine code gpu kernels')
 t1 = voc.encode('neural network attention autograd adam optimizer')
 t2 = voc.encode('sql database queries rest api json web')
@@ -143,9 +143,9 @@ pad_tokens(t2, seq_len, test_X, 2)
 
 xt = emb_l.forward(test_X)
 ht = ln_l.forward(xt + attn_l.forward(xt))
-pr = fc_l.forward(ht.mean_axis(1)).softmax().to_ndarray()
-nn.clear_graph()
-nn.set_grad(True)
+pr = fc_l.forward(ht.mean_axis(1)).softmax().to_array()
+neural.clear_graph()
+neural.set_grad(True)
 
 correct = 0
 for i in range(3):

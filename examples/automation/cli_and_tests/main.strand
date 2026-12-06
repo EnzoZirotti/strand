@@ -1,5 +1,5 @@
 // Step 10 Showcase: Automation, CLI Flag Parser, Terminal UI & Native Test Runner
-// Pure C11 / Native Strand — Zero Python, Zero External Dependencies
+// Pure C11 / Native Strand — Zero External Dependencies
 
 // 1. CLI Flag & Option Parser
 app = cli.new('strand-ops', 'Automated data pipeline & verification utility')

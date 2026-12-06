@@ -1529,11 +1529,11 @@ fn resolve_type(ty: &ast::AstTy) -> Result<Ty> {
             "task" => Ok(Ty::WebTask),
             "chart" => Ok(Ty::Chart),
             "dash" => Ok(Ty::Dash),
-            "ndarray" | "array" => Ok(Ty::Array),
+            "array" => Ok(Ty::Array),
             "model" => Ok(Ty::Model),
             "tensor" => Ok(Ty::Tensor),
             "layer" => Ok(Ty::Layer),
-            "optim" => Ok(Ty::Optim),
+            "optimizer" => Ok(Ty::Optim),
             "vocab" => Ok(Ty::Vocab),
             "vecindex" => Ok(Ty::VecIndex),
             "image" => Ok(Ty::Image),
@@ -1689,7 +1689,7 @@ impl<'a> Checker<'a> {
                     let base = self.check_expr(base, None)?;
                     if base.ty == Ty::Array {
                         if self.gpu {
-                            return Err(CompileError::new(span, "a gpu function cannot use an ndarray"));
+                            return Err(CompileError::new(span, "a gpu function cannot use an array"));
                         }
                         let row = self.expect_int(index)?;
                         let col_i = self.expect_int(col)?;
@@ -1720,7 +1720,7 @@ impl<'a> Checker<'a> {
                             span,
                         })
                     } else if base.ty != Ty::Table {
-                        return Err(CompileError::new(span, "a table or ndarray cell is written x[row, col]"));
+                        return Err(CompileError::new(span, "a table or array cell is written x[row, col]"));
                     } else {
                     let row = self.check_expr(index, Some(&Ty::I64))?;
                     let col = self.check_expr(col, Some(&Ty::I64))?;
@@ -1796,10 +1796,10 @@ impl<'a> Checker<'a> {
                         })
                     } else if base_checked.ty == Ty::Array {
                         if !matches!(op, AssignOp::Eq) {
-                            return Err(CompileError::new(span, "an ndarray element is assigned with ="));
+                            return Err(CompileError::new(span, "an array element is assigned with ="));
                         }
                         if self.gpu {
-                            return Err(CompileError::new(span, "a gpu function cannot use an ndarray"));
+                            return Err(CompileError::new(span, "a gpu function cannot use an array"));
                         }
                         let idx = self.expect_int(index)?;
                         let val = self.arg_f64(rhs)?;
@@ -2225,7 +2225,7 @@ impl<'a> Checker<'a> {
                             span,
                         }
                     } else if base.ty != Ty::Table {
-                        return Err(CompileError::new(span, "a csv or ndarray cell is written x[row, col]"));
+                        return Err(CompileError::new(span, "a csv or array cell is written x[row, col]"));
                     } else {
                         let row = self.check_expr(index, Some(&Ty::I64))?;
                         let col = self.check_expr(col, Some(&Ty::I64))?;
@@ -2291,7 +2291,7 @@ impl<'a> Checker<'a> {
                     }
                 } else if base.ty == Ty::Array {
                     if self.gpu {
-                        return Err(CompileError::new(span, "a gpu function cannot use an ndarray"));
+                        return Err(CompileError::new(span, "a gpu function cannot use an array"));
                     }
                     let index = self.expect_int(index)?;
                     ir::Expr {
@@ -2477,7 +2477,7 @@ impl<'a> Checker<'a> {
                 let expr = self.check_expr(expr, hint)?;
                 if expr.ty == Ty::Array {
                     if self.gpu {
-                        return Err(CompileError::new(span, "a gpu function cannot use an ndarray"));
+                        return Err(CompileError::new(span, "a gpu function cannot use an array"));
                     }
                     return Ok(Self::builtin_call("nd_neg", vec![expr], Ty::Array, span));
                 }
@@ -2584,7 +2584,7 @@ impl<'a> Checker<'a> {
             && (left.ty == Ty::Array || right.ty == Ty::Array)
         {
             if self.gpu {
-                return Err(CompileError::new(span, "a gpu function cannot use an ndarray"));
+                return Err(CompileError::new(span, "a gpu function cannot use an array"));
             }
             let to_f64 = |e: ir::Expr| {
                 if e.ty == Ty::F64 {
@@ -4511,7 +4511,7 @@ impl<'a> Checker<'a> {
                 for arg in args.iter().skip(1) {
                     let value = self.check_expr(arg, None)?;
                     if value.ty != text && !value.ty.is_numeric() && value.ty != Ty::Bool && value.ty != Ty::List && value.ty != Ty::Map && value.ty != Ty::Array && value.ty != Ty::Model && value.ty != Ty::Tensor && value.ty != Ty::Layer && value.ty != Ty::Image && value.ty != Ty::Dag && value.ty != Ty::Suite {
-                        return Err(CompileError::new(arg.span, "format fills {} with text, a number, bool, list, map, ndarray, model, tensor, layer, image, dag, or suite"));
+                        return Err(CompileError::new(arg.span, "format fills {} with text, a number, bool, list, map, array, model, tensor, layer, image, dag, or suite"));
                     }
                     checked.push(value);
                 }
@@ -4690,7 +4690,7 @@ impl<'a> Checker<'a> {
             let first_probe = self.check_expr(a0, None)?;
             if first_probe.ty == Ty::Array {
                 if self.gpu {
-                    return Err(CompileError::new(span, "a gpu function cannot use an ndarray"));
+                    return Err(CompileError::new(span, "a gpu function cannot use an array"));
                 }
                 if name == "pow" {
                     self.one_name(args, 2, span, "pow")?;
@@ -4917,7 +4917,7 @@ impl<'a> Checker<'a> {
     fn arg_array(&mut self, arg: &ast::Expr, span: Span, name: &str) -> Result<ir::Expr> {
         let expr = self.check_expr(arg, None)?;
         if expr.ty != Ty::Array {
-            return Err(CompileError::new(span, format!("{name} expects an ndarray")));
+            return Err(CompileError::new(span, format!("{name} expects an array")));
         }
         Ok(expr)
     }
@@ -5152,7 +5152,7 @@ impl<'a> Checker<'a> {
                     Ty::Cli => "cli_free",
                     Ty::Suite => "suite_free",
                     Ty::Ptr(_) => "data_free",
-                    _ => return Err(CompileError::new(span, "free expects a table, list, map, db, app, ws, chart, dash, ndarray, model, tensor, layer, optim, vocab, vecindex, image, dom, dag, cli, suite, or text")),
+                    _ => return Err(CompileError::new(span, "free expects a table, list, map, db, app, ws, chart, dash, array, model, tensor, layer, optimizer, vocab, vecindex, image, dom, dag, cli, suite, or text")),
                 };
                 return Ok(Some(Self::builtin_call(target, vec![first], Ty::Void, span)));
             }
@@ -5480,7 +5480,7 @@ impl<'a> Checker<'a> {
                         _ => {}
                     }
                 }
-                return Err(CompileError::new(span, "get expects a list, map, ndarray, tensor, app, web context, dag, or cli"));
+                return Err(CompileError::new(span, "get expects a list, map, array, tensor, app, web context, dag, or cli"));
             }
             "value_has" => {
                 if let Some(a0) = args.first() {
@@ -5590,7 +5590,7 @@ impl<'a> Checker<'a> {
                 } else if val.ty == Ty::Suite {
                     return Ok(Some(Self::builtin_call("suite_report", vec![val], text, span)));
                 }
-                return Err(CompileError::new(span, "to_text expects text, a number, bool, list, map, table, ndarray, model, tensor, layer, image, dag, or suite"));
+                return Err(CompileError::new(span, "to_text expects text, a number, bool, list, map, table, array, model, tensor, layer, image, dag, or suite"));
             }
             "to_int" => {
                 self.one_name(args, 1, span, name)?;
@@ -6466,21 +6466,22 @@ impl<'a> Checker<'a> {
                 let d = self.arg_dash(&args[0], span, "free")?;
                 return Ok(Some(Self::builtin_call("dash_free", vec![d], Ty::Void, span)));
             }
-            /* --- np / ndarray (NumPy-style N-D Arrays) --- */
+            /* --- array (Native N-D Arrays) --- */
             "np_seed" => {
-                self.one_name(args, 1, span, "np.seed")?;
+                self.one_name(args, 1, span, "array.seed")?;
                 return Ok(Some(Self::builtin_call("np_seed", vec![self.arg_i64(&args[0])?], Ty::Void, span)));
             }
             "np_zeros" | "np_ones" | "np_rand" | "np_randn" | "np_array" => {
-                self.one_name(args, 1, span, name)?;
+                let label = if name == "np_array" { "array.new" } else { name };
+                self.one_name(args, 1, span, label)?;
                 return Ok(Some(Self::builtin_call(name, vec![self.arg_str(&args[0])?], Ty::Array, span)));
             }
             "np_full" => {
-                self.one_name(args, 2, span, "np.full")?;
+                self.one_name(args, 2, span, "array.full")?;
                 return Ok(Some(Self::builtin_call("np_full", vec![self.arg_str(&args[0])?, self.arg_f64(&args[1])?], Ty::Array, span)));
             }
             "np_arange" => {
-                self.one_name(args, 3, span, "np.arange")?;
+                self.one_name(args, 3, span, "array.range")?;
                 return Ok(Some(Self::builtin_call("np_arange", vec![self.arg_f64(&args[0])?, self.arg_f64(&args[1])?, self.arg_f64(&args[2])?], Ty::Array, span)));
             }
             "np_linspace" | "np_logspace" => {
@@ -6488,21 +6489,21 @@ impl<'a> Checker<'a> {
                 return Ok(Some(Self::builtin_call(name, vec![self.arg_f64(&args[0])?, self.arg_f64(&args[1])?, self.arg_i64(&args[2])?], Ty::Array, span)));
             }
             "np_eye" => {
-                self.one_name(args, 1, span, "np.eye")?;
+                self.one_name(args, 1, span, "array.eye")?;
                 return Ok(Some(Self::builtin_call("np_eye", vec![self.arg_i64(&args[0])?], Ty::Array, span)));
             }
             "np_diag" => {
-                self.one_name(args, 1, span, "np.diag")?;
-                let a = self.arg_array(&args[0], span, "np.diag")?;
+                self.one_name(args, 1, span, "array.diag")?;
+                let a = self.arg_array(&args[0], span, "array.diag")?;
                 return Ok(Some(Self::builtin_call("np_diag", vec![a], Ty::Array, span)));
             }
             "np_uniform" => {
-                self.one_name(args, 3, span, "np.uniform")?;
+                self.one_name(args, 3, span, "array.uniform")?;
                 return Ok(Some(Self::builtin_call("np_uniform", vec![self.arg_f64(&args[0])?, self.arg_f64(&args[1])?, self.arg_str(&args[2])?], Ty::Array, span)));
             }
             "np_from_table" => {
-                self.one_name(args, 2, span, "np.from_table")?;
-                let tbl = self.arg_table(&args[0], span, "np.from_table")?;
+                self.one_name(args, 2, span, "array.from_table")?;
+                let tbl = self.arg_table(&args[0], span, "array.from_table")?;
                 return Ok(Some(Self::builtin_call("np_from_table", vec![tbl, self.arg_str(&args[1])?], Ty::Array, span)));
             }
             "np_concat" | "np_stack" => {
@@ -6518,10 +6519,10 @@ impl<'a> Checker<'a> {
                 return Ok(Some(Self::builtin_call(name, vec![a, b], Ty::Array, span)));
             }
             "np_where" => {
-                self.one_name(args, 3, span, "np.where")?;
-                let c = self.arg_array(&args[0], span, "np.where")?;
-                let x = self.arg_array(&args[1], span, "np.where")?;
-                let y = self.arg_array(&args[2], span, "np.where")?;
+                self.one_name(args, 3, span, "array.where")?;
+                let c = self.arg_array(&args[0], span, "array.where")?;
+                let x = self.arg_array(&args[1], span, "array.where")?;
+                let y = self.arg_array(&args[2], span, "array.where")?;
                 return Ok(Some(Self::builtin_call("np_where", vec![c, x, y], Ty::Array, span)));
             }
             "nd_free" => {
@@ -6702,7 +6703,7 @@ impl<'a> Checker<'a> {
                 return Ok(Some(Self::builtin_call(name, vec![a, b], Ty::Array, span)));
             }
             "sci_fftfreq" => {
-                self.one_name(args, 2, span, "sci.fftfreq")?;
+                self.one_name(args, 2, span, "numerics.fftfreq")?;
                 return Ok(Some(Self::builtin_call("sci_fftfreq", vec![self.arg_i64(&args[0])?, self.arg_f64(&args[1])?], Ty::Array, span)));
             }
             "sci_trapz" | "sci_simpson" => {
@@ -6712,24 +6713,24 @@ impl<'a> Checker<'a> {
                 return Ok(Some(Self::builtin_call(name, vec![y, x], Ty::F64, span)));
             }
             "sci_quad" => {
-                self.one_name(args, 3, span, "sci.quad")?;
-                let f = self.arg_fn_sig(&args[0], span, "sci.quad", &[Ty::F64], &Ty::F64, "fn f(x: float) -> float")?;
+                self.one_name(args, 3, span, "numerics.quad")?;
+                let f = self.arg_fn_sig(&args[0], span, "numerics.quad", &[Ty::F64], &Ty::F64, "def f(x: float) -> float")?;
                 return Ok(Some(Self::builtin_call("sci_quad", vec![f, self.arg_f64(&args[1])?, self.arg_f64(&args[2])?], Ty::F64, span)));
             }
             "sci_ode_rk4" => {
-                self.one_name(args, 5, span, "sci.ode_rk4")?;
-                let f = self.arg_fn_sig(&args[0], span, "sci.ode_rk4", &[Ty::F64, Ty::F64], &Ty::F64, "fn f(t: float, y: float) -> float")?;
+                self.one_name(args, 5, span, "numerics.ode_rk4")?;
+                let f = self.arg_fn_sig(&args[0], span, "numerics.ode_rk4", &[Ty::F64, Ty::F64], &Ty::F64, "def f(t: float, y: float) -> float")?;
                 return Ok(Some(Self::builtin_call("sci_ode_rk4", vec![f, self.arg_f64(&args[1])?, self.arg_f64(&args[2])?, self.arg_f64(&args[3])?, self.arg_i64(&args[4])?], Ty::Array, span)));
             }
             "sci_ode_rk45" => {
-                self.one_name(args, 5, span, "sci.ode_rk45")?;
-                let f = self.arg_fn_sig(&args[0], span, "sci.ode_rk45", &[Ty::F64, Ty::F64], &Ty::F64, "fn f(t: float, y: float) -> float")?;
+                self.one_name(args, 5, span, "numerics.ode_rk45")?;
+                let f = self.arg_fn_sig(&args[0], span, "numerics.ode_rk45", &[Ty::F64, Ty::F64], &Ty::F64, "def f(t: float, y: float) -> float")?;
                 return Ok(Some(Self::builtin_call("sci_ode_rk45", vec![f, self.arg_f64(&args[1])?, self.arg_f64(&args[2])?, self.arg_f64(&args[3])?, self.arg_f64(&args[4])?], Ty::Array, span)));
             }
             "sci_ode_sys_rk4" => {
-                self.one_name(args, 5, span, "sci.ode_sys_rk4")?;
-                let f = self.arg_fn_sig(&args[0], span, "sci.ode_sys_rk4", &[Ty::F64, Ty::Array], &Ty::Array, "fn f(t: float, y: ndarray) -> ndarray")?;
-                let y0 = self.arg_array(&args[1], span, "sci.ode_sys_rk4")?;
+                self.one_name(args, 5, span, "numerics.ode_sys_rk4")?;
+                let f = self.arg_fn_sig(&args[0], span, "numerics.ode_sys_rk4", &[Ty::F64, Ty::Array], &Ty::Array, "def f(t: float, y: array) -> array")?;
+                let y0 = self.arg_array(&args[1], span, "numerics.ode_sys_rk4")?;
                 return Ok(Some(Self::builtin_call("sci_ode_sys_rk4", vec![f, y0, self.arg_f64(&args[2])?, self.arg_f64(&args[3])?, self.arg_i64(&args[4])?], Ty::Array, span)));
             }
             "sci_interp_linear" | "sci_interp_cubic" => {
@@ -6740,24 +6741,24 @@ impl<'a> Checker<'a> {
                 return Ok(Some(Self::builtin_call(name, vec![x, y, xn], Ty::Array, span)));
             }
             "sci_polyfit" => {
-                self.one_name(args, 3, span, "sci.polyfit")?;
-                let x = self.arg_array(&args[0], span, "sci.polyfit")?;
-                let y = self.arg_array(&args[1], span, "sci.polyfit")?;
+                self.one_name(args, 3, span, "numerics.polyfit")?;
+                let x = self.arg_array(&args[0], span, "numerics.polyfit")?;
+                let y = self.arg_array(&args[1], span, "numerics.polyfit")?;
                 return Ok(Some(Self::builtin_call("sci_polyfit", vec![x, y, self.arg_i64(&args[2])?], Ty::Array, span)));
             }
             "sci_brentq" | "sci_minimize_1d" => {
                 self.one_name(args, 4, span, name)?;
-                let f = self.arg_fn_sig(&args[0], span, name, &[Ty::F64], &Ty::F64, "fn f(x: float) -> float")?;
+                let f = self.arg_fn_sig(&args[0], span, name, &[Ty::F64], &Ty::F64, "def f(x: float) -> float")?;
                 return Ok(Some(Self::builtin_call(name, vec![f, self.arg_f64(&args[1])?, self.arg_f64(&args[2])?, self.arg_f64(&args[3])?], Ty::F64, span)));
             }
             "sci_newton" => {
-                self.one_name(args, 3, span, "sci.newton")?;
-                let f = self.arg_fn_sig(&args[0], span, "sci.newton", &[Ty::F64], &Ty::F64, "fn f(x: float) -> float")?;
+                self.one_name(args, 3, span, "numerics.newton")?;
+                let f = self.arg_fn_sig(&args[0], span, "numerics.newton", &[Ty::F64], &Ty::F64, "def f(x: float) -> float")?;
                 return Ok(Some(Self::builtin_call("sci_newton", vec![f, self.arg_f64(&args[1])?, self.arg_f64(&args[2])?], Ty::F64, span)));
             }
             "sci_minimize_nm" | "sci_minimize_bfgs" => {
                 self.one_name(args, 4, span, name)?;
-                let f = self.arg_fn_sig(&args[0], span, name, &[Ty::Array], &Ty::F64, "fn f(x: ndarray) -> float")?;
+                let f = self.arg_fn_sig(&args[0], span, name, &[Ty::Array], &Ty::F64, "def f(x: array) -> float")?;
                 let x0 = self.arg_array(&args[1], span, name)?;
                 return Ok(Some(Self::builtin_call(name, vec![f, x0, self.arg_f64(&args[2])?, self.arg_i64(&args[3])?], Ty::Array, span)));
             }
@@ -7183,7 +7184,7 @@ impl<'a> Checker<'a> {
                             return match item.ty {
                                 Ty::Layer => Ok(Some(Self::builtin_call("optim_add_layer", vec![o, item], Ty::Void, span))),
                                 Ty::Tensor => Ok(Some(Self::builtin_call("optim_add_tensor", vec![o, item], Ty::Void, span))),
-                                _ => Err(CompileError::new(span, "optim.add expects a layer or tensor")),
+                                _ => Err(CompileError::new(span, "optimizer.add expects a layer or tensor")),
                             };
                         }
                         Ty::VecIndex => return self.check_core_builtin("vidx_add", args, span),
@@ -7295,31 +7296,31 @@ impl<'a> Checker<'a> {
                         _ => {}
                     }
                 }
-                return Err(CompileError::new(span, "to_ndarray expects a tensor or image"));
+                return Err(CompileError::new(span, "to_array expects a tensor or image"));
             }
-            /* --- Deep Learning & Autograd (`nn.*`, `tensor`, `layer`, `optim`) --- */
+            /* --- Deep Learning & Autograd (`neural.*`, `tensor`, `layer`, `optimizer`) --- */
             "nn_seed" => {
-                self.one_name(args, 1, span, "nn.seed")?;
+                self.one_name(args, 1, span, "neural.seed")?;
                 return Ok(Some(Self::builtin_call("nn_seed", vec![self.arg_i64(&args[0])?], Ty::Void, span)));
             }
             "nn_gpu_available" => {
-                self.one_name(args, 0, span, "nn.gpu_available")?;
+                self.one_name(args, 0, span, "neural.gpu_available")?;
                 return Ok(Some(Self::builtin_call("nn_gpu_available", vec![], Ty::Bool, span)));
             }
             "nn_use_gpu" => {
-                self.one_name(args, 1, span, "nn.use_gpu")?;
-                return Ok(Some(Self::builtin_call("nn_use_gpu", vec![self.arg_bool(&args[0], span, "nn.use_gpu")?], Ty::Bool, span)));
+                self.one_name(args, 1, span, "neural.use_gpu")?;
+                return Ok(Some(Self::builtin_call("nn_use_gpu", vec![self.arg_bool(&args[0], span, "neural.use_gpu")?], Ty::Bool, span)));
             }
             "nn_device" => {
-                self.one_name(args, 0, span, "nn.device")?;
+                self.one_name(args, 0, span, "neural.device")?;
                 return Ok(Some(Self::builtin_call("nn_device", vec![], text, span)));
             }
             "nn_set_grad" => {
-                self.one_name(args, 1, span, "nn.set_grad")?;
-                return Ok(Some(Self::builtin_call("nn_set_grad", vec![self.arg_bool(&args[0], span, "nn.set_grad")?], Ty::Void, span)));
+                self.one_name(args, 1, span, "neural.set_grad")?;
+                return Ok(Some(Self::builtin_call("nn_set_grad", vec![self.arg_bool(&args[0], span, "neural.set_grad")?], Ty::Void, span)));
             }
             "nn_clear_graph" => {
-                self.one_name(args, 0, span, "nn.clear_graph")?;
+                self.one_name(args, 0, span, "neural.clear_graph")?;
                 return Ok(Some(Self::builtin_call("nn_clear_graph", vec![], Ty::Void, span)));
             }
             "nn_tensor" | "nn_zeros" | "nn_ones" | "nn_rand" => {
@@ -7336,11 +7337,11 @@ impl<'a> Checker<'a> {
             }
             "nn_from_ndarray" => {
                 if args.is_empty() || args.len() > 2 {
-                    return Err(CompileError::new(span, "nn.from_ndarray expects 1 or 2 arguments (arr, requires_grad)"));
+                    return Err(CompileError::new(span, "neural.from_array expects 1 or 2 arguments (arr, requires_grad)"));
                 }
-                let a = self.arg_array(&args[0], span, "nn.from_ndarray")?;
+                let a = self.arg_array(&args[0], span, "neural.from_array")?;
                 let rg = if args.len() == 2 {
-                    self.arg_bool(&args[1], span, "nn.from_ndarray")?
+                    self.arg_bool(&args[1], span, "neural.from_array")?
                 } else {
                     ir::Expr { kind: ir::ExprKind::Bool(false), ty: Ty::Bool, span }
                 };
@@ -7348,7 +7349,7 @@ impl<'a> Checker<'a> {
             }
             "nn_randn" => {
                 if args.is_empty() || args.len() > 3 {
-                    return Err(CompileError::new(span, "nn.randn expects 1 to 3 arguments (shape[, scale, requires_grad])"));
+                    return Err(CompileError::new(span, "neural.randn expects 1 to 3 arguments (shape[, scale, requires_grad])"));
                 }
                 let sh = self.arg_str(&args[0])?;
                 let (sc, rg) = if args.len() == 1 {
@@ -7364,7 +7365,7 @@ impl<'a> Checker<'a> {
                         (self.arg_f64(&args[1])?, ir::Expr { kind: ir::ExprKind::Bool(false), ty: Ty::Bool, span })
                     }
                 } else {
-                    (self.arg_f64(&args[1])?, self.arg_bool(&args[2], span, "nn.randn")?)
+                    (self.arg_f64(&args[1])?, self.arg_bool(&args[2], span, "neural.randn")?)
                 };
                 return Ok(Some(Self::builtin_call("nn_randn", vec![sh, sc, rg], Ty::Tensor, span)));
             }
@@ -7466,7 +7467,7 @@ impl<'a> Checker<'a> {
             }
             "nn_conv2d" => {
                 if args.len() < 3 || args.len() > 5 {
-                    return Err(CompileError::new(span, "nn.conv2d expects 3 to 5 arguments (in_ch, out_ch, kernel[, stride, padding])"));
+                    return Err(CompileError::new(span, "neural.conv2d expects 3 to 5 arguments (in_ch, out_ch, kernel[, stride, padding])"));
                 }
                 let ic = self.arg_i64(&args[0])?;
                 let oc = self.arg_i64(&args[1])?;
@@ -7477,7 +7478,7 @@ impl<'a> Checker<'a> {
             }
             "nn_maxpool2d" => {
                 if args.is_empty() || args.len() > 2 {
-                    return Err(CompileError::new(span, "nn.maxpool2d expects 1 or 2 arguments (kernel[, stride])"));
+                    return Err(CompileError::new(span, "neural.maxpool2d expects 1 or 2 arguments (kernel[, stride])"));
                 }
                 let ks = self.arg_i64(&args[0])?;
                 let st = if args.len() == 2 { self.arg_i64(&args[1])? } else { ir::Expr { kind: ir::ExprKind::Int(0), ty: Ty::I64, span } };
@@ -7485,19 +7486,19 @@ impl<'a> Checker<'a> {
             }
             "nn_attention" => {
                 if args.is_empty() || args.len() > 2 {
-                    return Err(CompileError::new(span, "nn.attention expects 1 or 2 arguments (d_model[, n_heads])"));
+                    return Err(CompileError::new(span, "neural.attention expects 1 or 2 arguments (d_model[, n_heads])"));
                 }
                 let dm = self.arg_i64(&args[0])?;
                 let nh = if args.len() == 2 { self.arg_i64(&args[1])? } else { ir::Expr { kind: ir::ExprKind::Int(1), ty: Ty::I64, span } };
                 return Ok(Some(Self::builtin_call("nn_attention", vec![dm, nh], Ty::Layer, span)));
             }
             "nn_layernorm" => {
-                self.one_name(args, 1, span, "nn.layernorm")?;
+                self.one_name(args, 1, span, "neural.layernorm")?;
                 return Ok(Some(Self::builtin_call("nn_layernorm", vec![self.arg_i64(&args[0])?], Ty::Layer, span)));
             }
             "nn_dropout" => {
                 if args.len() > 1 {
-                    return Err(CompileError::new(span, "nn.dropout expects 0 or 1 argument (p)"));
+                    return Err(CompileError::new(span, "neural.dropout expects 0 or 1 argument (p)"));
                 }
                 let p = if args.is_empty() { ir::Expr { kind: ir::ExprKind::Float(0.5), ty: Ty::F64, span } } else { self.arg_f64(&args[0])? };
                 return Ok(Some(Self::builtin_call("nn_dropout", vec![p], Ty::Layer, span)));
@@ -7550,7 +7551,7 @@ impl<'a> Checker<'a> {
             }
             "nn_sgd" => {
                 if args.len() > 3 {
-                    return Err(CompileError::new(span, "nn.sgd expects 0 to 3 arguments (lr[, momentum, weight_decay])"));
+                    return Err(CompileError::new(span, "neural.sgd expects 0 to 3 arguments (lr[, momentum, weight_decay])"));
                 }
                 let lr = if args.is_empty() { ir::Expr { kind: ir::ExprKind::Float(0.01), ty: Ty::F64, span } } else { self.arg_f64(&args[0])? };
                 let mom = if args.len() < 2 { ir::Expr { kind: ir::ExprKind::Float(0.0), ty: Ty::F64, span } } else { self.arg_f64(&args[1])? };
@@ -7559,7 +7560,7 @@ impl<'a> Checker<'a> {
             }
             "nn_adam" => {
                 if args.len() > 4 {
-                    return Err(CompileError::new(span, "nn.adam expects 0 to 4 arguments (lr[, beta1, beta2, weight_decay])"));
+                    return Err(CompileError::new(span, "neural.adam expects 0 to 4 arguments (lr[, beta1, beta2, weight_decay])"));
                 }
                 let lr = if args.is_empty() { ir::Expr { kind: ir::ExprKind::Float(0.001), ty: Ty::F64, span } } else { self.arg_f64(&args[0])? };
                 let b1 = if args.len() < 2 { ir::Expr { kind: ir::ExprKind::Float(0.9), ty: Ty::F64, span } } else { self.arg_f64(&args[1])? };
@@ -7718,8 +7719,8 @@ impl<'a> Checker<'a> {
                 return Ok(Some(Self::builtin_call("img_load", vec![self.arg_str(&args[0])?], Ty::Image, span)));
             }
             "img_from_ndarray" => {
-                self.one_name(args, 1, span, "img.from_ndarray")?;
-                let a = self.arg_array(&args[0], span, "img.from_ndarray")?;
+                self.one_name(args, 1, span, "img.from_array")?;
+                let a = self.arg_array(&args[0], span, "img.from_array")?;
                 return Ok(Some(Self::builtin_call("img_from_ndarray", vec![a], Ty::Image, span)));
             }
             "img_save_png" | "img_save_ppm" => {

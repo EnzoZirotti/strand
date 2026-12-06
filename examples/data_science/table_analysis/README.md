@@ -1,4 +1,4 @@
-# DataFrame Analysis in Strand
+# Table Analysis in Strand
 
 This project demonstrates Strand's native C `table` engine on a realistic multi-table order dataset.
 
@@ -18,8 +18,8 @@ This project demonstrates Strand's native C `table` engine on a realistic multi-
 From the repository root:
 
 ```powershell
-.\compiler\target\release\strandc.exe "examples\data_science\dataframe_analysis\main.strand" -o "examples\data_science\dataframe_analysis\main.exe" --cpu
-Push-Location "examples\data_science\dataframe_analysis"
+.\compiler\target\release\strandc.exe "examples\data_science\table_analysis\main.strand" -o "examples\data_science\table_analysis\main.exe" --cpu
+Push-Location "examples\data_science\table_analysis"
 .\main.exe
 Pop-Location
 ```

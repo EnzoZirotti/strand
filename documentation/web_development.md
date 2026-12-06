@@ -1,6 +1,6 @@
 # Strand Web Development — Native HTTP/1.1 Web Framework
 
-Strand provides a built-in, Flask-style HTTP/1.1 web framework (`web` module, `app` server handle, and `web` request/response context) compiled directly to native C11 sockets with zero external runtime dependencies.
+Strand provides a built-in native HTTP/1.1 web framework (`web` module, `app` server handle, and `web` request/response context) compiled directly to native C11 sockets with zero external runtime dependencies.
 
 ---
 
@@ -59,8 +59,8 @@ Every route handler, middleware, and error handler has the clean signature `def 
 ### Route Patterns
 
 - Exact segments: `/about`, `/api/v1/health`
-- Named parameters (Express/FastAPI style): `/users/:id/posts/:slug`
-- Named parameters (Flask style): `/users/<id>` or `/users/<int:id>`
+- Named parameters (colon syntax): `/users/:id/posts/:slug`
+- Named parameters (angle-bracket syntax): `/users/<id>` or `/users/<int:id>`
 - Catch-all wildcard: `/files/*filepath`
 
 ---
@@ -115,7 +115,7 @@ Templates are available via `c.render('page.html', view)` as well as standalone 
 
 ---
 
-## 5. FastAPI-Style Schema Validation & Typed JSON (`api`)
+## 5. Schema Validation & Typed JSON (`api`)
 
 Define validation rules in a `map` using the compact rule string syntax:
 `type[:required|:optional][:min=N][:max=N][:minlen=N][:maxlen=N][:enum=a|b|c][:default=VAL]`
@@ -244,6 +244,6 @@ server.ws('/ws/chat/:room', handle_chat)
 
 ## Runnable Examples
 
-- **Flask-Style Web App**: [`examples/web_development/hello_flask/`](../examples/web_development/hello_flask/README.md) — templates, static CSS, forms, JSON, cookies, signed sessions, middleware, and 403/404 handlers.
-- **FastAPI-Style REST API**: [`examples/web_development/rest_api/`](../examples/web_development/rest_api/README.md) — schema validation, SQL CRUD, OpenAPI 3.0.3 + `/docs`, background tasks, and WebSockets.
+- **Native Web App**: [`examples/web_development/hello_web/`](../examples/web_development/hello_web/README.md) — templates, static CSS, forms, JSON, cookies, signed sessions, middleware, and 403/404 handlers.
+- **Native REST API**: [`examples/web_development/rest_api/`](../examples/web_development/rest_api/README.md) — schema validation, SQL CRUD, OpenAPI 3.0.3 + `/docs`, background tasks, and WebSockets.
 - **JWT + RBAC Auth Service**: [`examples/web_development/authentication/`](../examples/web_development/authentication/README.md) — PBKDF2 password hashing, HS256 JWTs, Bearer auth, and role-based access control.

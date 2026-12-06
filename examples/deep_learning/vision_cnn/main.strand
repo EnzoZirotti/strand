@@ -47,11 +47,11 @@ def demo_image_ops():
   hist = gray.histogram()
 
   // Custom 3x3 emboss convolution kernel
-  emb_ker = np.array('-2, -1, 0; -1, 1, 1; 0, 1, 2')
+  emb_ker = array.new('-2, -1, 0; -1, 1, 1; 0, 1, 2')
   embossed = loaded.convolve(emb_ker)
 
-  // Convert directly to ndarray (H,W,3) and NCHW tensor (1,3,H,W)
-  arr = resized.to_ndarray()
+  // Convert directly to array (H,W,3) and NCHW tensor (1,3,H,W)
+  arr = resized.to_array()
   t_rgb = resized.to_tensor()
   t_gray = resized.to_gray_tensor()
 
@@ -59,7 +59,7 @@ def demo_image_ops():
     ok_png, loaded, px_orig.num(0) == px_load.num(0) and px_orig.num(1) == px_load.num(1)))
   print(format('  Transforms     | resize={}  crop={}  rot90={}  edges_saved={}',
     resized, cropped, rot, ok_edge))
-  print(format('  Conversions    | ndarray={}  rgb_tensor={}  gray_tensor={}  hist_sum={}',
+  print(format('  Conversions    | array={}  rgb_tensor={}  gray_tensor={}  hist_sum={}',
     arr.shape(), t_rgb.shape(), t_gray.shape(), hist.sum()))
 
   remove_file('vision_sample.png')
@@ -109,14 +109,14 @@ end
 def demo_cnn_training():
   print('')
   print('=== 2. 2D CONVOLUTIONAL NEURAL NETWORK (16x16 3-Class Shape Classifier) ===')
-  nn.seed(42)
+  neural.seed(42)
 
   n_train = 36
   n_test = 15
-  X_tr = nn.zeros('36,1,16,16', False)
-  y_tr = nn.zeros('36', False)
-  X_te = nn.zeros('15,1,16,16', False)
-  y_te = nn.zeros('15', False)
+  X_tr = neural.zeros('36,1,16,16', False)
+  y_tr = neural.zeros('36', False)
+  X_te = neural.zeros('15,1,16,16', False)
+  y_te = neural.zeros('15', False)
   random.seed(42)
   fill_batch_from_images(0, n_train, 0.03, X_tr, y_tr)
   fill_batch_from_images(100, n_test, 0.06, X_te, y_te)
@@ -124,15 +124,15 @@ def demo_cnn_training():
   // Architecture: Conv2D(1->6,3,pad=1) -> ReLU -> MaxPool2D(2) ->
   //               Conv2D(6->12,3,pad=1) -> ReLU -> MaxPool2D(2) ->
   //               Flatten -> Linear(12*4*4 = 192 -> 3)
-  cnn = nn.sequential()
-  c1 = nn.conv2d(1, 6, 3, 1, 1)
-  r1 = nn.relu()
-  p1 = nn.maxpool2d(2, 2)
-  c2 = nn.conv2d(6, 12, 3, 1, 1)
-  r2 = nn.relu()
-  p2 = nn.maxpool2d(2, 2)
-  fl = nn.flatten()
-  fc = nn.linear(192, 3)
+  cnn = neural.sequential()
+  c1 = neural.conv2d(1, 6, 3, 1, 1)
+  r1 = neural.relu()
+  p1 = neural.maxpool2d(2, 2)
+  c2 = neural.conv2d(6, 12, 3, 1, 1)
+  r2 = neural.relu()
+  p2 = neural.maxpool2d(2, 2)
+  fl = neural.flatten()
+  fc = neural.linear(192, 3)
 
   cnn.add(c1)
   cnn.add(r1)
@@ -143,7 +143,7 @@ def demo_cnn_training():
   cnn.add(fl)
   cnn.add(fc)
 
-  opt = nn.adam(0.015)
+  opt = neural.adam(0.015)
   opt.add(cnn)
   print(format('  CNN Architecture: {}  total_params={}', cnn, cnn.param_count()))
 
@@ -152,17 +152,17 @@ def demo_cnn_training():
   for ep in range(45):
     opt.zero_grad()
     logits = cnn.forward(X_tr)
-    loss = nn.cross_entropy(logits, y_tr)
+    loss = neural.cross_entropy(logits, y_tr)
     if ep == 0: l0 = loss.item()
     lf = loss.item()
     loss.backward()
     opt.step()
-    nn.clear_graph()
+    neural.clear_graph()
   end
 
   // Evaluate on held-out shifted test images
-  nn.set_grad(False)
-  pr_te = cnn.forward(X_te).softmax().to_ndarray()
+  neural.set_grad(False)
+  pr_te = cnn.forward(X_te).softmax().to_array()
   correct = 0
   for i in range(n_test):
     best = 0
@@ -171,8 +171,8 @@ def demo_cnn_training():
     if best == (y_te[i] as int): correct += 1
   end
   test_acc = (correct as float) / (n_test as float)
-  nn.clear_graph()
-  nn.set_grad(True)
+  neural.clear_graph()
+  neural.set_grad(True)
 
   print(format('  Training Loss: {} -> {}  |  Held-out Test Accuracy={} ({}/{})',
     r4(l0), r4(lf), r4(test_acc), correct, n_test))
@@ -194,7 +194,7 @@ def demo_cnn_training():
   cnn.free()
 end
 
-print('Strand Computer Vision & 2D CNN Showcase (Zero Python, Pure Native C11)')
+print('Strand Computer Vision & 2D CNN Showcase (Pure Native C11)')
 print('-----------------------------------------------------------------------')
 demo_image_ops()
 demo_cnn_training()

@@ -428,7 +428,7 @@ bool strand_img_save_ppm(const void *p, const char *path) {
 }
 
 /* ============================================================================
- * Inspection, Drawing, Conversions (ndarray & NCHW Tensor)
+ * Inspection, Drawing, Conversions (array & NCHW Tensor)
  * ============================================================================ */
 
 int64_t strand_img_width(const void *p) { const StrandImage *im = img_check(p); return im ? im->width : 0; }

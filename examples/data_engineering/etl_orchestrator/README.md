@@ -1,6 +1,6 @@
 # ETL Orchestrator (Step 10 — Example 4)
 
-A complete pure-C11 data engineering pipeline orchestrator built natively in Strand with zero Python or third-party dependencies.
+A complete pure-C11 data engineering pipeline orchestrator built natively in Strand with zero third-party dependencies.
 
 ## Pipeline DAG
 

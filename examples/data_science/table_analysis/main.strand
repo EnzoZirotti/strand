@@ -1,4 +1,4 @@
-// Native DataFrame workflow in Strand: profile, clean, enrich, join, reshape, summarize, persist.
+// Native table workflow in Strand: profile, clean, enrich, join, reshape, summarize, persist.
 
 raw = open_file('orders.csv')
 customers = open_file('customers.csv')

@@ -1,6 +1,6 @@
-# Hello Flask — Strand Native HTTP/1.1 Web Application
+# Hello Web — Strand Native HTTP/1.1 Web Application
 
-A complete Flask-equivalent web application compiled to a standalone native binary using Strand's pure-C11 `web` framework (zero Python, zero external web frameworks).
+A complete web application compiled to a standalone native binary using Strand's pure-C11 `web` framework (zero external web frameworks).
 
 ## Features Covered
 
@@ -15,15 +15,15 @@ A complete Flask-equivalent web application compiled to a standalone native bina
 ## Run
 
 ```powershell
-.\compiler\target\release\strandc.exe examples\web_development\hello_flask\main.strand -o hello_flask.exe
-Push-Location examples\web_development\hello_flask
-..\..\..\hello_flask.exe
+.\compiler\target\release\strandc.exe examples\web_development\hello_web\main.strand -o hello_web.exe
+Push-Location examples\web_development\hello_web
+..\..\..\hello_web.exe
 ```
 
 Open `http://127.0.0.1:8080/` in a browser, or run the built-in self-test:
 
 ```powershell
 $env:STRAND_WEB_TEST = "1"
-..\..\..\hello_flask.exe
+..\..\..\hello_web.exe
 Remove-Item Env:STRAND_WEB_TEST
 ```

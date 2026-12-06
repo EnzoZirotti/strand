@@ -1,4 +1,4 @@
-// Strand Scientific Computing Lab (NumPy + SciPy-style pure-C11 showcase)
+// Strand Scientific Computing Lab (Pure-C11 Numerical Computing Showcase)
 // Demonstrates N-D arrays, broadcasting, slicing, linear algebra (LU/QR/SVD/eig/Cholesky),
 // FFT, adaptive quadrature, ODE solvers, cubic splines, optimization (Brent/NM/BFGS),
 // and probability distributions / statistical hypothesis tests.
@@ -8,7 +8,7 @@ def fn_dottie(x: float) -> float: return cos(x) - x
 def fn_sq2(x: float) -> float: return x * x - 2.0
 def fn_parabola(x: float) -> float: return (x - 3.25) * (x - 3.25) + 1.5
 
-def fn_rosenbrock(v: ndarray) -> float:
+def fn_rosenbrock(v: array) -> float:
   x = v[0]
   y = v[1]
   a = 1.0 - x
@@ -18,12 +18,12 @@ end
 
 def ode_decay(t: float, y: float) -> float: return -0.5 * y
 
-def ode_lotka(t: float, y: ndarray) -> ndarray:
+def ode_lotka(t: float, y: array) -> array:
   prey = y[0]
   pred = y[1]
   dprey = 1.1 * prey - 0.4 * prey * pred
   dpred = 0.1 * prey * pred - 0.4 * pred
-  res = np.zeros('2')
+  res = array.zeros('2')
   res[0] = dprey
   res[1] = dpred
   return res
@@ -31,7 +31,7 @@ end
 
 def near(a: float, b: float, tol: float) -> bool: return abs(a - b) <= tol
 
-def max_abs_diff(a: ndarray, b: ndarray) -> float:
+def max_abs_diff(a: array, b: array) -> float:
   d = (a - b).abs()
   m = d.max()
   d.free()
@@ -41,12 +41,12 @@ end
 // ------------------------------------------------------------------
 // 1. N-D Arrays, Broadcasting, Slicing, Masking & Reductions
 // ------------------------------------------------------------------
-a = np.arange(0.0, 12.0, 1.0).reshape('3,4')
-b = np.array('10, 20, 30, 40')
+a = array.range(0.0, 12.0, 1.0).reshape('3,4')
+b = array.new('10, 20, 30, 40')
 bc = a + b                                // (3,4) + (4,) broadcast
-bc2 = (np.array('1; 2; 3') + np.array('10, 20, 30, 40')) // (3,1) + (1,4) -> (3,4)
+bc2 = (array.new('1; 2; 3') + array.new('10, 20, 30, 40')) // (3,1) + (1,4) -> (3,4)
 sl = a.slice('0:2, 1:4')                  // (2,3)
-rev = np.array('1, 2, 3, 4, 5').slice('::-1')
+rev = array.new('1, 2, 3, 4, 5').slice('::-1')
 gt5 = a.gt_s(5.0)
 masked = a.mask(gt5)
 row_means = a.mean_axis(1)
@@ -62,17 +62,17 @@ nd_ok = (a.shape().eq('3,4')
   and masked.size() == 6
   and near(row_means[0], 1.5, 1e-12)
   and near(col_sums[0], 12.0, 1e-12))
-print(format('NDARRAY_OK={}', nd_ok))
+print(format('ARRAY_OK={}', nd_ok))
 
 // ------------------------------------------------------------------
 // 2. Linear Algebra: Solve, Inv, Det, Cholesky, LU, QR, SVD, Eigh
 // ------------------------------------------------------------------
-m = np.array('4, 2, 1; 2, 5, 3; 1, 3, 6')
-rhs = np.array('1, 2, 3')
+m = array.new('4, 2, 1; 2, 5, 3; 1, 3, 6')
+rhs = array.new('1, 2, 3')
 sol = linalg.solve(m, rhs)
 check_rhs = m.matmul(sol)
 inv_m = linalg.inv(m)
-eye3 = np.eye(3)
+eye3 = array.eye(3)
 inv_prod = m.matmul(inv_m)
 det_m = linalg.det(m)
 
@@ -89,7 +89,7 @@ pa = lu_p.matmul(m)
 lu = lu_l.matmul(lu_u)
 
 // Householder QR on rectangular 4x3 matrix
-rect = np.array('1, 2, 3; 4, 5, 6; 7, 8, 10; 2, 1, 4')
+rect = array.new('1, 2, 3; 4, 5, 6; 7, 8, 10; 2, 1, 4')
 qr_q = linalg.qr_q(rect)
 qr_r = linalg.qr_r(rect)
 qtq = qr_q.transpose().matmul(qr_q)
@@ -99,21 +99,21 @@ qr_rec = qr_q.matmul(qr_r)
 su = linalg.svd_u(rect)
 ss = linalg.svd_s(rect)
 svt = linalg.svd_vt(rect)
-svd_rec = su.matmul(np.diag(ss)).matmul(svt)
+svd_rec = su.matmul(array.diag(ss)).matmul(svt)
 
 wide = rect.transpose()
 wu = linalg.svd_u(wide)
 w_s = linalg.svd_s(wide)
 wvt = linalg.svd_vt(wide)
-w_rec = wu.matmul(np.diag(w_s)).matmul(wvt)
+w_rec = wu.matmul(array.diag(w_s)).matmul(wvt)
 
 // Symmetric Eigendecomposition: V @ diag(w) @ V^T == M
 ew = linalg.eigvals(m)
 ev = linalg.eigvecs(m)
-eig_rec = ev.matmul(np.diag(ew)).matmul(ev.transpose())
+eig_rec = ev.matmul(array.diag(ew)).matmul(ev.transpose())
 
 // Non-symmetric real eigenvalues (upper triangular known eigenvalues: 2, 5, 9)
-tri = np.array('2, 1, 3; 0, 5, 4; 0, 0, 9')
+tri = array.new('2, 1, 3; 0, 5, 4; 0, 0, 9')
 er = linalg.eig_real(tri).sort()
 
 la_ok = (max_abs_diff(check_rhs, rhs) < 1e-11
@@ -134,20 +134,20 @@ print(format('LINALG_OK={}', la_ok))
 // 3. FFT & Signal Processing (Power-of-2 + Arbitrary Prime Bluestein)
 // ------------------------------------------------------------------
 n_sig = 256
-t_grid = np.arange(0.0, 256.0, 1.0) / 256.0
+t_grid = array.range(0.0, 256.0, 1.0) / 256.0
 sig = (2.0 * pi * 5.0 * t_grid).sin() + 0.5 * (2.0 * pi * 12.0 * t_grid).sin()
-mag = sci.rfft_mag(sig)
+mag = numerics.rfft_mag(sig)
 peak_bin = mag.argmax()
-re = sci.fft_real(sig)
-im = sci.fft_imag(sig)
-rec = sci.ifft_real(re, im)
+re = numerics.fft_real(sig)
+im = numerics.fft_imag(sig)
+rec = numerics.ifft_real(re, im)
 
 // Non-power-of-2 length (prime N = 13) Bluestein round-trip
-p13 = np.linspace(0.0, 6.0, 13).sin()
-p13_re = sci.fft_real(p13)
-p13_im = sci.fft_imag(p13)
-p13_rec = sci.ifft_real(p13_re, p13_im)
-conv = sci.convolve(np.array('1, 2, 3'), np.array('0, 1, 0.5'))
+p13 = array.linspace(0.0, 6.0, 13).sin()
+p13_re = numerics.fft_real(p13)
+p13_im = numerics.fft_imag(p13)
+p13_rec = numerics.ifft_real(p13_re, p13_im)
+conv = numerics.convolve(array.new('1, 2, 3'), array.new('0, 1, 0.5'))
 
 fft_ok = (peak_bin == 5
   and near(mag[5], 128.0, 1e-8)
@@ -160,40 +160,40 @@ print(format('FFT_OK={}', fft_ok))
 // ------------------------------------------------------------------
 // 4. Integration, ODE Solvers, Interpolation & Optimization
 // ------------------------------------------------------------------
-q_sin = sci.quad(fn_sin, 0.0, pi)
-xs = np.linspace(0.0, pi, 101)
+q_sin = numerics.quad(fn_sin, 0.0, pi)
+xs = array.linspace(0.0, pi, 101)
 ys = xs.sin()
-tr_sin = sci.trapz(ys, xs)
-sp_sin = sci.simpson(ys, xs)
+tr_sin = numerics.trapz(ys, xs)
+sp_sin = numerics.simpson(ys, xs)
 
 // ODEs: dy/dt = -0.5 y, y(0) = 2 -> y(4) = 2 * exp(-2)
-sol_rk4 = sci.ode_rk4(ode_decay, 2.0, 0.0, 4.0, 200)
-sol_rk45 = sci.ode_rk45(ode_decay, 2.0, 0.0, 4.0, 1e-8)
+sol_rk4 = numerics.ode_rk4(ode_decay, 2.0, 0.0, 4.0, 200)
+sol_rk45 = numerics.ode_rk45(ode_decay, 2.0, 0.0, 4.0, 1e-8)
 exact_y4 = 2.0 * exp(-2.0)
 y4_rk4 = sol_rk4[200, 1]
 y4_rk45 = sol_rk45[sol_rk45.rows() - 1, 1]
 
 // Coupled 2D Lotka-Volterra system
-lv0 = np.array('10.0, 5.0')
-lv_traj = sci.ode_sys_rk4(ode_lotka, lv0, 0.0, 2.0, 200)
+lv0 = array.new('10.0, 5.0')
+lv_traj = numerics.ode_sys_rk4(ode_lotka, lv0, 0.0, 2.0, 200)
 
 // Natural Cubic Spline & Polyfit
-kx = np.linspace(0.0, 3.0, 10)
+kx = array.linspace(0.0, 3.0, 10)
 ky = kx.sin()
-qx = np.array('0.5, 1.5, 2.5')
-interp_c = sci.interp_cubic(kx, ky, qx)
-poly_x = np.array('0, 1, 2, 3, 4')
-poly_y = np.array('1, 4, 11, 22, 37')     // 2x^2 + x + 1
-pcoef = sci.polyfit(poly_x, poly_y, 2)
-pval = sci.polyval(pcoef, np.array('5.0'))
+qx = array.new('0.5, 1.5, 2.5')
+interp_c = numerics.interp_cubic(kx, ky, qx)
+poly_x = array.new('0, 1, 2, 3, 4')
+poly_y = array.new('1, 4, 11, 22, 37')     // 2x^2 + x + 1
+pcoef = numerics.polyfit(poly_x, poly_y, 2)
+pval = numerics.polyval(pcoef, array.new('5.0'))
 
 // Root finding & Multi-D Optimization (Rosenbrock minimum at (1, 1))
-r_dottie = sci.brentq(fn_dottie, 0.0, 1.0, 1e-12)
-r_sq2 = sci.newton(fn_sq2, 1.5, 1e-12)
-m_1d = sci.minimize_1d(fn_parabola, 0.0, 6.0, 1e-9)
-x0 = np.array('-1.2, 1.0')
-opt_nm = sci.minimize_nm(fn_rosenbrock, x0, 1e-9, 5000)
-opt_bfgs = sci.minimize_bfgs(fn_rosenbrock, x0, 1e-8, 500)
+r_dottie = numerics.brentq(fn_dottie, 0.0, 1.0, 1e-12)
+r_sq2 = numerics.newton(fn_sq2, 1.5, 1e-12)
+m_1d = numerics.minimize_1d(fn_parabola, 0.0, 6.0, 1e-9)
+x0 = array.new('-1.2, 1.0')
+opt_nm = numerics.minimize_nm(fn_rosenbrock, x0, 1e-9, 5000)
+opt_bfgs = numerics.minimize_bfgs(fn_rosenbrock, x0, 1e-8, 500)
 
 sci_ok = (near(q_sin, 2.0, 1e-11)
   and near(tr_sin, 2.0, 1e-3)
@@ -209,7 +209,7 @@ sci_ok = (near(q_sin, 2.0, 1e-11)
   and near(m_1d, 3.25, 1e-7)
   and near(opt_nm[0], 1.0, 1e-4) and near(opt_nm[1], 1.0, 1e-4)
   and near(opt_bfgs[0], 1.0, 1e-5) and near(opt_bfgs[1], 1.0, 1e-5))
-print(format('SCIPY_OK={}', sci_ok))
+print(format('NUMERICS_OK={}', sci_ok))
 
 // ------------------------------------------------------------------
 // 5. Distributions & Statistical Hypothesis Tests
@@ -221,17 +221,17 @@ c2_cdf = stats.chi2_cdf(3.84145882, 1.0)  // exact ~0.95
 b_pmf = stats.binom_pmf(3, 10, 0.5)       // 120/1024 = 0.1171875
 
 // Hypothesis tests
-g1 = np.array('10.2, 10.5, 9.8, 10.1, 10.4, 9.9, 10.3')
-g2 = np.array('12.4, 12.1, 12.8, 12.5, 12.3, 12.9, 12.2')
+g1 = array.new('10.2, 10.5, 9.8, 10.1, 10.4, 9.9, 10.3')
+g2 = array.new('12.4, 12.1, 12.8, 12.5, 12.3, 12.9, 12.2')
 tt1 = stats.ttest_1samp(g1, 10.0)
 tti = stats.ttest_ind(g1, g2)
-chi = stats.chisquare(np.array('16, 18, 16, 14, 12, 12'), np.array('16, 16, 16, 16, 16, 8'))
-ct = stats.chi2_contingency(np.array('30, 10; 10, 30'))
-av_vals = np.array('5.1, 5.3, 4.9, 5.2, 7.8, 8.1, 7.9, 8.0, 11.2, 10.9, 11.4')
-av_grps = np.array('0, 0, 0, 0, 1, 1, 1, 1, 2, 2, 2')
+chi = stats.chisquare(array.new('16, 18, 16, 14, 12, 12'), array.new('16, 16, 16, 16, 16, 8'))
+ct = stats.chi2_contingency(array.new('30, 10; 10, 30'))
+av_vals = array.new('5.1, 5.3, 4.9, 5.2, 7.8, 8.1, 7.9, 8.0, 11.2, 10.9, 11.4')
+av_grps = array.new('0, 0, 0, 0, 1, 1, 1, 1, 2, 2, 2')
 av = stats.anova(av_vals, av_grps)
-pr = stats.pearsonr(np.array('1, 2, 3, 4, 5'), np.array('2, 4, 6, 8, 10'))
-sr = stats.spearmanr(np.array('1, 2, 3, 4, 5'), np.array('1, 8, 27, 64, 125'))
+pr = stats.pearsonr(array.new('1, 2, 3, 4, 5'), array.new('2, 4, 6, 8, 10'))
+sr = stats.spearmanr(array.new('1, 2, 3, 4, 5'), array.new('1, 8, 27, 64, 125'))
 mw = stats.mannwhitneyu(g1, g2)
 
 stats_ok = (near(n_cdf, 0.975, 1e-6)

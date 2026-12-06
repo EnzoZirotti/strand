@@ -1,6 +1,6 @@
 # Classical Machine Learning Workbench (`ml_pipeline`)
 
-A self-contained, Scikit-learn-style classical machine learning suite written in Strand and compiled AOT to native machine code (zero Python, zero third-party dependencies).
+A self-contained classical machine learning suite written in Strand and compiled AOT to native machine code (zero third-party dependencies).
 
 ## What It Demonstrates
 

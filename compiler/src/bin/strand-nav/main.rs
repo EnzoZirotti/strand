@@ -67,13 +67,15 @@ fn main() {
     }
     for conn in listener.incoming() {
         let Ok(stream) = conn else { continue };
-        thread::spawn(move || {
-            let _ = std::panic::catch_unwind(std::panic::AssertUnwindSafe(|| {
-                if let Err(err) = handle(stream) {
-                    eprintln!("request error: {err}");
-                }
-            }));
-        });
+        let _ = thread::Builder::new()
+            .stack_size(16 * 1024 * 1024)
+            .spawn(move || {
+                let _ = std::panic::catch_unwind(std::panic::AssertUnwindSafe(|| {
+                    if let Err(err) = handle(stream) {
+                        eprintln!("request error: {err}");
+                    }
+                }));
+            });
     }
 }
 
@@ -279,15 +281,15 @@ fn example_names() -> Vec<String> {
 fn blurb(name: &str) -> &'static str {
     match name {
         "data_science/sales_analytics" => "Sales analytics pipeline with native tables, stats, and SVG charts.",
-        "data_science/dataframe_analysis" => "DataFrame cleaning, pivoting, grouping, windowing, and summaries.",
+        "data_science/table_analysis" => "Table cleaning, pivoting, grouping, windowing, and summaries.",
         "automation/core_toolkit" => "Core stdlib — imports, lists, maps, seeded random, crypto, and logger.",
         "data_engineering/database_etl" => "Native SQL database engine — DDL/DML, joins, transactions, bulk load.",
-        "web_development/hello_flask" => "Flask-style HTTP/1.1 web server with routing, templates, and sessions.",
-        "web_development/rest_api" => "FastAPI-style REST CRUD API with SQL DB, OpenAPI, tasks, and WebSockets.",
+        "web_development/hello_web" => "Native HTTP/1.1 web server with routing, templates, and sessions.",
+        "web_development/rest_api" => "Native REST CRUD API with schema validation, SQL DB, OpenAPI, tasks, and WebSockets.",
         "web_development/authentication" => "JWT + PBKDF2 password hashing + RBAC authentication service.",
         "data_science/data_visualization" => "12 native chart types exported to SVG, PNG, and interactive HTML.",
         "web_development/dashboard" => "Live interactive analytics dashboard with KPIs, filters, and CSV/SVG/PNG.",
-        "scientific_computing/numerical_lab" => "NumPy/SciPy-style N-D arrays, linear algebra, FFT, ODE, and stats tests.",
+        "scientific_computing/numerical_lab" => "N-D arrays, linear algebra, FFT, ODE solvers, optimization, and statistical tests.",
         "machine_learning/ml_pipeline" => "Classical ML pipeline — trees, RF, GBDT, SVM, PCA, K-Means, CV, and ROC/AUC.",
         "machine_learning/customer_churn" => "End-to-end customer churn prediction with model persistence (.smod).",
         "deep_learning/neural_workbench" => "Native autograd tensors, MLP, RNN, Transformer Attention, and CUDA offload.",

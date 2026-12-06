@@ -1,6 +1,6 @@
 # End-to-End Customer Churn Prediction Pipeline (`customer_churn`)
 
-A realistic SaaS customer churn prediction pipeline demonstrating how Strand's native CSV tables (`open_csv`), numerical arrays (`np.from_table`), classical machine learning (`ml.*`), visualization (`viz.chart`), and binary model persistence (`.smod`) compose together with zero Python or external dependencies.
+A realistic SaaS customer churn prediction pipeline demonstrating how Strand's native CSV tables (`open_csv`), numerical arrays (`array.from_table`), classical machine learning (`ml.*`), visualization (`viz.chart`), and binary model persistence (`.smod`) compose together with zero external dependencies.
 
 ## Workflow
 

@@ -1859,7 +1859,7 @@ void strand_web_abort(void *c, int64_t status, const char *msg) {
 }
 
 /* ============================================================================
- * FastAPI-Style Extensions: DB Attachment, Validation, Auth & Typed Responses
+ * REST API Extensions: DB Attachment, Validation, Auth & Typed Responses
  * ============================================================================ */
 
 void strand_web_attach_db(void *handle, void *db) {

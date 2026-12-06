@@ -83,7 +83,7 @@ ok_hi = hist.save_svg('order_hist.svg') and hist.save_png('order_hist.png')
 
 // Compose an offline interactive Gallery Dashboard
 board = dash.new('Strand Native Visualization Gallery')
-board.subtitle('Pure-C11 SVG + PNG + Interactive HTML charts — zero Python or CDN dependencies')
+board.subtitle('Pure-C11 SVG + PNG + Interactive HTML charts — zero external runtime or CDN dependencies')
 board.kpi('Chart Families', '10', 'Line, Bar, Area, Scatter, Hist, Box, Violin, Heatmap, Donut, OHLC', 'up')
 board.kpi('Export Formats', '3', 'SVG + Binary RGBA PNG + Interactive HTML', 'up')
 board.add_chart(line_ch, 1)

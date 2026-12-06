@@ -1,4 +1,4 @@
-// Strand Native Flask-Style Web Application (Example 1)
+// Strand Native HTTP/1.1 Web Application (Example 1)
 // Demonstrates persistent HTTP/1.1 server, routing with path & query params,
 // GET/POST/PUT/PATCH/DELETE, forms, JSON, cookies, signed sessions,
 // before/after middleware, static assets, HTML templates, and 404 handlers.
@@ -136,7 +136,7 @@ def handle_403(c: web):
 end
 
 server = web.app()
-server.secret('hello-flask-demo-secret')
+server.secret('hello-web-demo-secret')
 server.templates('templates')
 server.static_dir('/static', 'static')
 

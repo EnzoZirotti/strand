@@ -1,6 +1,6 @@
 # Machine Learning in Strand (`ml` & `model`)
 
-Strand includes a **native, zero-Python, Scikit-learn-style classical machine learning library** built directly into its pure-C11 runtime (`runtime/strand_ml.c` and `runtime/strand_ml_trees.c`) on top of `ndarray` (`np.*`) and dense linear algebra (`linalg.*`).
+Strand includes a **native classical machine learning library** built directly into its pure-C11 runtime (`runtime/strand_ml.c` and `runtime/strand_ml_trees.c`) on top of `array` (`array.*`) and dense linear algebra (`linalg.*`).
 
 All models share a first-class `model` handle type and a unified **fit / predict / transform / score / save / load** interface — compiled ahead of time to native machine code with zero third-party dependencies.
 
@@ -9,10 +9,10 @@ All models share a first-class `model` handle type and a unified **fit / predict
 ## Quick Start
 
 ```strand
-// Load CSV directly into an ndarray feature matrix + label vector
+// Load CSV directly into an array feature matrix + label vector
 tbl = open_csv('churn_customers.csv')
-X = np.from_table(tbl, 'tenure_months,monthly_spend,support_tickets,weekly_logins,contract_months')
-y = np.from_table(tbl, 'churned').flatten()
+X = array.from_table(tbl, 'tenure_months,monthly_spend,support_tickets,weekly_logins,contract_months')
+y = array.from_table(tbl, 'churned').flatten()
 
 // Deterministic 75/25 train-test split
 mask = ml.split_mask(X.len(), 0.25, 42)
@@ -51,14 +51,14 @@ print(format('Reloaded model: {}', prod))
 |---|---|---|
 | `ml.standard_scaler()` | `() -> model` | Zero-mean, unit-variance feature scaler (\(z = (x - \mu)/\sigma\)). |
 | `ml.minmax_scaler()` | `() -> model` | Scales each feature independently into \([0, 1]\). |
-| `ml.split_mask(n, test_ratio[, seed])` | `(int, float[, int]) -> ndarray` | Deterministic 1D mask of length `n` (`0` = train, `1` = test). Default `seed = 42`. |
-| `ml.take_rows(arr, mask, flag)` | `(ndarray, ndarray, int) -> ndarray` | Extracts rows from a 1D or 2D `ndarray` where `mask[i] == flag`. |
+| `ml.split_mask(n, test_ratio[, seed])` | `(int, float[, int]) -> array` | Deterministic 1D mask of length `n` (`0` = train, `1` = test). Default `seed = 42`. |
+| `ml.take_rows(arr, mask, flag)` | `(array, array, int) -> array` | Extracts rows from a 1D or 2D `array` where `mask[i] == flag`. |
 
 ### Scaler Methods
 
 - `scaler.fit(X)` (or `scaler.fit_x(X)`) — computes per-feature statistics on training matrix `X` (`(n, d)`).
-- `scaler.transform(X) -> ndarray` — applies the learned scaling.
-- `scaler.inverse_transform(Z) -> ndarray` — maps scaled features back to original scale.
+- `scaler.transform(X) -> array` — applies the learned scaling.
+- `scaler.inverse_transform(Z) -> array` — maps scaled features back to original scale.
 
 ---
 
@@ -83,8 +83,8 @@ All regressors accept `m.fit(X, y)` with `X: (n, d)` and `y: (n,)`, return 1D pr
 All classifiers support **binary and multi-class** targets (except `gbdt_clf`, which implements binary log-odds boosting with Newton-Raphson leaf updates).
 
 - `clf.fit(X, y)` — trains on `X: (n, d)` and class labels `y: (n,)` (arbitrary numeric class IDs, e.g. `0, 1` or `0, 1, 2`).
-- `clf.predict(X) -> ndarray` — returns 1D predicted class labels `(n,)`.
-- `clf.predict_proba(X) -> ndarray` — returns **2D class probability matrix `(n, n_classes)`** across all classifiers (matching scikit-learn: column `1` is \(P(y=1)\) for binary tasks).
+- `clf.predict(X) -> array` — returns 1D predicted class labels `(n,)`.
+- `clf.predict_proba(X) -> array` — returns **2D class probability matrix `(n, n_classes)`** across all classifiers (column `1` is \(P(y=1)\) for binary tasks).
 - `clf.score(X, y) -> float` — returns classification accuracy.
 
 | Constructor | Defaults | Algorithm |
@@ -115,14 +115,14 @@ All unsupervised models accept `m.fit(X)` (or `m.fit_x(X)`).
 
 | Method | Return Type | Supported Models |
 |---|---|---|
-| `m.weights()` | `ndarray` | OLS, Ridge, Lasso, Logistic Regression, Linear SVM (`(d,)` or `(K, d)` for multiclass). |
+| `m.weights()` | `array` | OLS, Ridge, Lasso, Logistic Regression, Linear SVM (`(d,)` or `(K, d)` for multiclass). |
 | `m.intercept()` | `float` | OLS, Ridge, Lasso, Logistic Regression, Linear SVM. |
-| `m.feature_importances()` | `ndarray` | Decision Trees, Random Forests, GBDT (normalized to sum to `1.0`). |
-| `m.centers()` | `ndarray` | K-Means (`(k, d)` centroid matrix). |
-| `m.labels()` | `ndarray` | K-Means, DBSCAN (1D cluster assignments; `-1` indicates DBSCAN noise). |
+| `m.feature_importances()` | `array` | Decision Trees, Random Forests, GBDT (normalized to sum to `1.0`). |
+| `m.centers()` | `array` | K-Means (`(k, d)` centroid matrix). |
+| `m.labels()` | `array` | K-Means, DBSCAN (1D cluster assignments; `-1` indicates DBSCAN noise). |
 | `m.inertia()` | `float` | K-Means (sum of squared distances to nearest centroid). |
-| `m.components()` | `ndarray` | PCA (`(n_components, d)` principal axes). |
-| `m.explained_variance_ratio()` | `ndarray` | PCA (fraction of total variance captured by each component). |
+| `m.components()` | `array` | PCA (`(n_components, d)` principal axes). |
+| `m.explained_variance_ratio()` | `array` | PCA (fraction of total variance captured by each component). |
 | `m.summary()` | `text` | All models (also used automatically by `print(m)` and `format("{}", m)`). |
 | `m.free()` | `void` | Releases native model memory. |
 
@@ -134,24 +134,24 @@ All unsupervised models accept `m.fit(X)` (or `m.fit_x(X)`).
 
 | Function | Signature | Description |
 |---|---|---|
-| `ml.accuracy(y_true, y_pred)` | `(ndarray, ndarray) -> float` | Overall fraction of exact label matches. |
-| `ml.precision(y_true, y_pred)` | `(ndarray, ndarray) -> float` | Positive-class precision (or macro precision for multiclass). |
-| `ml.recall(y_true, y_pred)` | `(ndarray, ndarray) -> float` | Positive-class recall (or macro recall for multiclass). |
-| `ml.f1_score(y_true, y_pred)` | `(ndarray, ndarray) -> float` | Harmonic mean of precision and recall. |
-| `ml.roc_auc(y_true, y_score)` | `(ndarray, ndarray) -> float` | Area Under the ROC Curve via trapezoidal integration of sorted scores. |
-| `ml.roc_curve(y_true, y_score)` | `(ndarray, ndarray) -> ndarray` | Returns `(m, 3)` array with columns `[fpr, tpr, threshold]`. |
-| `ml.confusion_matrix(y_true, y_pred)` | `(ndarray, ndarray) -> ndarray` | Returns `(K, K)` confusion matrix (rows = true class, cols = predicted class). |
-| `ml.classification_report(y_true, y_pred)` | `(ndarray, ndarray) -> map` | Returns a `map` with `"accuracy"`, `"precision"`, `"recall"`, `"f1"`, `"support"`, `"n_classes"`. |
+| `ml.accuracy(y_true, y_pred)` | `(array, array) -> float` | Overall fraction of exact label matches. |
+| `ml.precision(y_true, y_pred)` | `(array, array) -> float` | Positive-class precision (or macro precision for multiclass). |
+| `ml.recall(y_true, y_pred)` | `(array, array) -> float` | Positive-class recall (or macro recall for multiclass). |
+| `ml.f1_score(y_true, y_pred)` | `(array, array) -> float` | Harmonic mean of precision and recall. |
+| `ml.roc_auc(y_true, y_score)` | `(array, array) -> float` | Area Under the ROC Curve via trapezoidal integration of sorted scores. |
+| `ml.roc_curve(y_true, y_score)` | `(array, array) -> array` | Returns `(m, 3)` array with columns `[fpr, tpr, threshold]`. |
+| `ml.confusion_matrix(y_true, y_pred)` | `(array, array) -> array` | Returns `(K, K)` confusion matrix (rows = true class, cols = predicted class). |
+| `ml.classification_report(y_true, y_pred)` | `(array, array) -> map` | Returns a `map` with `"accuracy"`, `"precision"`, `"recall"`, `"f1"`, `"support"`, `"n_classes"`. |
 
 ### Regression & Clustering Metrics
 
 | Function | Signature | Description |
 |---|---|---|
-| `ml.mse(y_true, y_pred)` | `(ndarray, ndarray) -> float` | Mean Squared Error. |
-| `ml.rmse(y_true, y_pred)` | `(ndarray, ndarray) -> float` | Root Mean Squared Error. |
-| `ml.mae(y_true, y_pred)` | `(ndarray, ndarray) -> float` | Mean Absolute Error. |
-| `ml.r2_score(y_true, y_pred)` | `(ndarray, ndarray) -> float` | Coefficient of determination \(R^2 = 1 - \text{SS}_{\text{res}} / \text{SS}_{\text{tot}}\). |
-| `ml.silhouette_score(X, labels)` | `(ndarray, ndarray) -> float` | Mean cluster silhouette coefficient in \([-1, 1]\) (ignoring `-1` noise points). |
+| `ml.mse(y_true, y_pred)` | `(array, array) -> float` | Mean Squared Error. |
+| `ml.rmse(y_true, y_pred)` | `(array, array) -> float` | Root Mean Squared Error. |
+| `ml.mae(y_true, y_pred)` | `(array, array) -> float` | Mean Absolute Error. |
+| `ml.r2_score(y_true, y_pred)` | `(array, array) -> float` | Coefficient of determination \(R^2 = 1 - \text{SS}_{\text{res}} / \text{SS}_{\text{tot}}\). |
+| `ml.silhouette_score(X, labels)` | `(array, array) -> float` | Mean cluster silhouette coefficient in \([-1, 1]\) (ignoring `-1` noise points). |
 
 ### K-Fold Cross-Validation
 
@@ -160,7 +160,7 @@ scores = ml.cross_val_score(model_template, X, y, 5, 42)
 print(format("Mean CV score = {}, Std = {}", scores.mean(), scores.stdev()))
 ```
 
-`ml.cross_val_score(model, X, y, k_folds[, seed])` clones the hyperparameters of `model` without mutating it, shuffles row indices deterministically using `seed` (default `42`), fits a fresh estimator on each training split, and returns a 1D `ndarray` of length `k_folds` containing accuracy (for classifiers) or \(R^2\) (for regressors).
+`ml.cross_val_score(model, X, y, k_folds[, seed])` clones the hyperparameters of `model` without mutating it, shuffles row indices deterministically using `seed` (default `42`), fits a fresh estimator on each training split, and returns a 1D `array` of length `k_folds` containing accuracy (for classifiers) or \(R^2\) (for regressors).
 
 ---
 
@@ -179,4 +179,4 @@ preds = reloaded.predict(X_new)
 ## Complete Examples
 
 - **`examples/machine_learning/ml_pipeline/`** — Full workbench exercising all 19 algorithms across regression, binary & 3-class classification, K-Means++, DBSCAN outlier detection, PCA, scalers, 5-fold CV, and `.smod` round-trip persistence.
-- **`examples/machine_learning/customer_churn/`** — End-to-end production workflow: `open_csv` -> `np.from_table` -> `StandardScaler` -> model comparison & CV -> native SVG ROC curve & feature importance charts via `viz.chart` -> `.smod` model export & reload for new-customer scoring.
+- **`examples/machine_learning/customer_churn/`** — End-to-end production workflow: `open_csv` -> `array.from_table` -> `StandardScaler` -> model comparison & CV -> native SVG ROC curve & feature importance charts via `viz.chart` -> `.smod` model export & reload for new-customer scoring.

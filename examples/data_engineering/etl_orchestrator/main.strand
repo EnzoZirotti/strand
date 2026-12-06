@@ -1,5 +1,5 @@
 // Step 10 Showcase (Example 4): Production ETL & Data Engineering Orchestrator
-// Pure C11 / Native Strand — Zero Python, Zero External Dependencies
+// Pure C11 / Native Strand — Zero External Dependencies
 //
 // Demonstrates:
 //   - Multi-threaded DAG orchestration with retries & dependency ordering (dag.*)

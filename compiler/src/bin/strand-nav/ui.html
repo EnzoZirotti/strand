@@ -503,7 +503,7 @@
   <section id="page-home">
     <div class="wrap">
       <h1>Strand</h1>
-      <p class="lede">A systems language that compiles to a native program. The same file can hold a table, a thread pool, an enum, or a notebook.</p>
+      <p class="lede">A general-purpose compiled language for systems, data, web services, visualization, scientific computing, machine learning, and GPU kernels — built into standalone native binaries with zero external runtime dependencies.</p>
       <h2 class="section">Start a project</h2>
       <form class="create" id="create-form">
         <label>Name <input id="new-name" name="name" autocomplete="off" required pattern="[A-Za-z][A-Za-z0-9_-]{0,40}" title="A letter, then letters, digits, _ or -"></label>
@@ -635,8 +635,8 @@ strand-nav</pre>
 <div id="complete" role="listbox" hidden></div>
 <div id="sig" hidden><div class="sig-name"></div><div class="sig-scroll"></div></div>
 <script>
-const KEYWORDS = new Set("fn def gpu var if else elif end while for parallel in reduce return overlap cpu atomic extern spawn break continue switch case struct enum match import true false null True False None and or not is as sizeof file thread data csv table math".split(" "));
-const TYPES = new Set("i8 i32 i64 f32 f64 bool void csv int byte float text table".split(" "));
+const KEYWORDS = new Set("fn def gpu var if else elif end while for parallel in reduce return overlap cpu atomic extern spawn break continue switch case struct enum match import true false null True False None and or not is as sizeof file thread data csv table math list map random crypto logger db web auth api ws viz dash array linalg numerics stats ml neural nlp img etl parquet xml html dag cli term testing".split(" "));
+const TYPES = new Set("i8 i32 i64 f32 f64 bool void csv int byte float text table list map db app web ws task chart dash array model tensor layer optimizer vocab vecindex image dom dag cli suite".split(" "));
 const MATH = new Set("pi e inf nan abs min max sqrt cbrt sin cos tan asin acos atan atan2 sinh cosh tanh asinh acosh atanh exp exp2 expm1 log log2 log10 log1p floor ceil round trunc erf erfc tgamma lgamma hypot pow fmod copysign fma isnan isinf isfinite".split(" "));
 const CONSTANTS = new Set(["pi", "e", "inf", "nan"]);
 const FUNCTIONS = new Set(`print alloc free open read write close join clock_ns atomic_load atomic_store atomic_add range pi e inf nan abs min max sqrt cbrt sin cos tan asin acos atan atan2 sinh cosh tanh asinh acosh atanh exp exp2 expm1 log log2 log10 log1p floor ceil round trunc erf erfc tgamma lgamma hypot pow fmod copysign fma isnan isinf isfinite
@@ -658,7 +658,23 @@ sqrt_col pow_col zscore minmax percent_rank dense_rank row_number ntile rolling_
 outliers group_nunique linreg logistic predict resid mae rmse mape errors histogram crosstab ewma acf kmeans mark chart
 apply_line profile date_col group_linreg group_corr mlinreg replace_part
 csv tsv json ini parse
-len slice find contains starts ends lower upper trim replace_all lines split`.split(/\s+/);
+len slice find contains starts ends lower upper trim replace_all lines split
+push pop get get_or has del keys values reverse
+open close exec exec_params query query_params query_one query_one_params scalar scalar_params begin commit rollback tables schema load_table load_csv dump_sql last_error changes last_id
+route use after on_error static_dir templates secret attach_db listen listen_host start stop dispatch api_info enable_docs doc_route ws background task_status task_result wait_tasks
+method path param header form body json_body json_list cookie session_get session_set session_clear local_set local_get config db status set_header set_cookie clear_cookie text html json_table json_row json_error redirect send_file send_chart_png render abort validate is_aborted bearer require_jwt require_role
+send recv broadcast is_open
+size theme axis labels palette bins add_series add_xy add_group add_row_data add_ohlc from_table from_table_groups from_table_matrix from_table_ohlc svg embed_html save_svg save_png save_html
+subtitle filter_select kpi add_chart add_table
+shape ndim at3 set3 at_nd mask reshape flatten squeeze unsqueeze permute dot matmul sum_axis mean_axis min_axis max_axis argmin argmax norm trace to_table
+fit predict_proba transform inverse_transform score weights intercept feature_importances labels inertia components explained_variance_ratio summary save
+backward zero_grad item grad detach to_array relu leaky_relu sigmoid gelu silu softmax log_softmax forward train weight bias param_count load_weights step clip_grad set_lr add_tensor
+encode decode tfidf tfidf_query embed search search_l2
+width height get_pixel set_pixel fill_rect draw_circle resize crop flip_h flip_v rotate90 grayscale invert brightness contrast threshold blur sharpen edges convolve save_ppm to_tensor to_gray_tensor
+select select_one select_attr extract
+task retry_delay has_cycle order report attempts
+flag option required parse_argv parse_str positionals help error
+case assert_true assert_eq assert_ne assert_near assert_contains ok passed failed total`.split(/\s+/);
 const MODULES = {
   file: ["open", "read", "write", "close"],
   thread: ["spawn", "join"],
@@ -666,27 +682,30 @@ const MODULES = {
   list: ["new", "parse_json"],
   map: ["new", "parse_json"],
   random: ["seed", "float", "range", "uniform", "normal", "shuffle", "choice"],
-  crypto: ["sha256", "hmac_sha256", "pbkdf2", "b64_enc", "b64_dec", "random_hex"],
-  logger: ["level", "debug", "info", "warn", "error"],
-  db: ["open", "memory", "connect_http"],
-  web: ["app", "jwt_sign", "jwt_verify", "hash_password", "verify_password"],
-  viz: ["line", "bar", "scatter", "hist", "box", "violin", "heatmap", "pie", "area", "candlestick"],
+  crypto: ["sha256", "hmac_sha256", "hmac_sha256_b64url", "pbkdf2", "eq", "base64_encode", "base64_decode", "base64url_encode", "base64url_decode", "url_encode", "url_decode", "random_hex", "uuid"],
+  logger: ["level", "json", "file", "debug", "info", "warn", "error"],
+  db: ["open", "close", "exec", "exec_params", "query", "query_params", "query_one", "query_one_params", "scalar", "scalar_params", "begin", "commit", "rollback", "tables", "schema", "load_table", "load_csv", "dump_sql", "last_error", "changes", "last_id"],
+  web: ["app", "html_escape", "render_string", "render_file"],
+  auth: ["hash_password", "hash_password_iters", "verify_password", "jwt_sign", "jwt_verify", "jwt_valid", "jwt_decode", "bearer_token", "has_role", "has_any_role"],
+  api: ["validate", "to_json", "schema_json", "table_json", "row_json"],
+  ws: ["connect"],
+  viz: ["chart"],
   dash: ["new"],
-  np: ["zeros", "ones", "full", "arange", "linspace", "eye", "rand", "randn", "from_list", "from_table"],
-  linalg: ["solve", "inv", "det", "lu", "qr", "svd", "eig", "cholesky"],
-  sci: ["minimize", "root", "integrate", "interp1d", "fft", "ifft"],
-  stats: ["ttest", "chi2", "anova", "normal_cdf", "normal_pdf"],
-  ml: ["linear", "ridge", "lasso", "logistic", "tree", "random_forest", "gbdt", "knn", "svm", "nb", "kmeans", "dbscan", "pca", "scaler", "load"],
-  nn: ["tensor", "zeros", "ones", "randn", "linear", "conv2d", "maxpool2d", "flatten", "rnn", "attention", "layernorm", "sequential", "sgd", "adam", "use_gpu", "clear_graph"],
-  nlp: ["tokenize", "ngrams", "word_freq", "bm25_search", "vocab", "index", "load_index"],
-  img: ["new", "load", "from_ndarray"],
-  etl: ["validate", "is_valid", "valid_rows", "invalid_rows", "profile", "dedup", "dedup_keep", "duplicates", "cdc", "apply_cdc", "watermark_get", "watermark_set", "filter_since"],
+  array: ["new", "zeros", "ones", "full", "range", "linspace", "logspace", "eye", "diag", "rand", "randn", "uniform", "seed", "from_table", "concat", "stack", "vstack", "hstack", "where", "outer"],
+  linalg: ["solve", "inv", "pinv", "det", "lstsq", "cholesky", "lu_l", "lu_u", "lu_p", "qr_q", "qr_r", "svd_u", "svd_s", "svd_vt", "eigvals", "eigvecs", "eig_real", "rank", "cond", "trace", "norm"],
+  numerics: ["fft_real", "fft_imag", "ifft_real", "ifft_imag", "rfft_mag", "fftfreq", "convolve", "trapz", "simpson", "quad", "ode_rk4", "ode_rk45", "ode_sys_rk4", "interp_linear", "interp_cubic", "polyfit", "polyval", "brentq", "newton", "minimize_1d", "minimize_nm", "minimize_bfgs"],
+  stats: ["norm_pdf", "norm_cdf", "norm_ppf", "t_pdf", "t_cdf", "t_ppf", "chi2_pdf", "chi2_cdf", "chi2_ppf", "f_cdf", "binom_pmf", "binom_cdf", "poisson_pmf", "poisson_cdf", "ttest_1samp", "ttest_ind", "ttest_rel", "chisquare", "chi2_contingency", "anova", "pearsonr", "spearmanr", "mannwhitneyu"],
+  ml: ["linear_reg", "ridge", "lasso", "logistic_reg", "decision_tree_clf", "decision_tree_reg", "random_forest_clf", "random_forest_reg", "gbdt_clf", "gbdt_reg", "knn_clf", "knn_reg", "svm_clf", "naive_bayes", "kmeans", "dbscan", "pca", "standard_scaler", "minmax_scaler", "split_mask", "take_rows", "cross_val_score", "load"],
+  neural: ["tensor", "from_array", "zeros", "ones", "randn", "rand", "linear", "conv2d", "maxpool2d", "flatten", "rnn", "rnn_last", "attention", "layernorm", "embedding", "dropout", "relu", "gelu", "tanh", "sigmoid", "sequential", "mse_loss", "mae_loss", "bce_loss", "cross_entropy", "sgd", "adam", "seed", "use_gpu", "gpu_available", "device", "set_grad", "clear_graph"],
+  nlp: ["tokenize", "ngrams", "word_freq", "dot_sim", "cosine_sim", "l2_dist", "bm25_search", "vocab", "index", "load_index"],
+  img: ["new", "load", "from_array"],
+  etl: ["validate", "is_valid", "valid_rows", "invalid_rows", "profile", "dedup", "dedup_keep", "duplicates", "cdc", "apply_cdc", "watermark_get", "watermark_set", "filter_since", "write_parquet", "read_parquet", "parquet_schema", "parquet_info"],
   parquet: ["write", "read", "schema", "info"],
   xml: ["parse", "open"],
   html: ["parse", "open"],
   dag: ["new"],
   cli: ["new"],
-  term: ["set_color", "bold", "green", "red", "yellow", "cyan", "badge", "strip", "rule", "box", "table", "progress", "kv"],
+  term: ["set_color", "bold", "dim", "underline", "red", "green", "yellow", "blue", "magenta", "cyan", "gray", "badge", "strip", "rule", "box", "table", "progress", "kv"],
   testing: ["new", "suite"],
   math: [...MATH]
 };
@@ -959,6 +978,62 @@ function helpFor(name, kind, src, owner) {
   }
   if (owner === "file" && "open read write close".split(" ").includes(name)) {
     return helpFor(name, "method", src, "");
+  }
+  if (owner && MODULES[owner] && owner !== "data" && owner !== "math" && owner !== "thread" && owner !== "file") {
+    const modDesc = {
+      list: "Dynamic ordered list collection (`list`).",
+      map: "Insertion-ordered string-keyed map (`map`).",
+      random: "Seeded xoshiro256** random sampling.",
+      crypto: "Native SHA-256, HMAC, PBKDF2, Base64, URL encoding, and UUIDs.",
+      logger: "Structured leveled logging (`logger`).",
+      db: "Pure-C11 relational SQL database engine (`db`).",
+      web: "Native HTTP/1.1 web application and template engine (`app` / `web`).",
+      auth: "PBKDF2 password hashing, HS256 JWTs, and RBAC helpers.",
+      api: "Declarative JSON validation and OpenAPI schema helpers.",
+      ws: "Native RFC 6455 WebSocket client (`ws`).",
+      viz: "Pure-C11 SVG, PNG, and interactive HTML chart builder (`chart`).",
+      dash: "Interactive HTML dashboard builder (`dash`).",
+      array: "Multi-dimensional numeric array (`array`) with slicing and broadcasting.",
+      linalg: "Matrix solvers, inverses, and decompositions (LU, QR, SVD, Cholesky, eig).",
+      numerics: "FFT, convolution, quadrature, ODE solvers, splines, root finding, and optimization.",
+      stats: "Probability distributions and statistical hypothesis tests.",
+      ml: "Classical machine learning models, scalers, metrics, and cross-validation (`model`).",
+      neural: "Autograd tensors, neural network layers, losses, and optimizers (`tensor` / `layer` / `optimizer`).",
+      nlp: "Tokenization, n-grams, TF-IDF, BM25, embeddings, and vector search (`vocab` / `vecindex`).",
+      img: "Pure-C11 RGBA image processing with PNG, BMP, and PPM codecs (`image`).",
+      etl: "Schema validation, profiling, deduplication, CDC, and watermarks.",
+      parquet: "Native Apache Parquet v1 reader and writer.",
+      xml: "Native XML DOM parser with CSS selectors (`dom`).",
+      html: "Native HTML5 DOM parser with CSS selectors (`dom`).",
+      dag: "Multi-threaded dependency-ordered DAG pipeline runner (`dag`).",
+      cli: "Command-line flag and option parser (`cli`).",
+      term: "ANSI colors, tables, boxes, and progress bars for terminals.",
+      testing: "Native unit test suite and assertion runner (`suite`)."
+    }[owner] || ("Native Strand `" + owner + "` module.");
+    const examples = {
+      "array.new": "a = array.new('1, 2, 3; 4, 5, 6')",
+      "array.zeros": "z = array.zeros('3,4')",
+      "array.ones": "o = array.ones('3,4')",
+      "array.range": "r = array.range(0.0, 10.0, 1.0)",
+      "array.linspace": "x = array.linspace(0.0, 1.0, 50)",
+      "array.from_table": "X = array.from_table(tbl, 'col1,col2')",
+      "numerics.quad": "area = numerics.quad(fn_sin, 0.0, pi)",
+      "numerics.rfft_mag": "mag = numerics.rfft_mag(sig)",
+      "numerics.ode_rk4": "sol = numerics.ode_rk4(ode_fn, 1.0, 0.0, 4.0, 200)",
+      "numerics.minimize_bfgs": "opt = numerics.minimize_bfgs(obj_fn, x0, 1e-8, 500)",
+      "neural.tensor": "t = neural.tensor('1.0, 2.0; 3.0, 4.0', True)",
+      "neural.from_array": "t = neural.from_array(arr, False)",
+      "neural.sequential": "net = neural.sequential()\nnet.add(neural.linear(4, 16))",
+      "neural.adam": "opt = neural.adam(0.01)\nopt.add(net)",
+      "neural.cross_entropy": "loss = neural.cross_entropy(logits, targets)",
+      "img.from_array": "im = img.from_array(arr)",
+      "db.open": "conn = db.open('app.sdb')",
+      "web.app": "server = web.app()\nserver.get('/', home)",
+      "viz.chart": "ch = viz.chart('line', 'Revenue')",
+      "dash.new": "board = dash.new('Sales Dashboard')"
+    };
+    const ex = examples[owner + "." + name] || ("res = " + owner + "." + name + "(...)");
+    return { sig: owner + "." + name + "(...)", ways: [way(modDesc, ex)] };
   }
   const known = kind === "method"
     ? METHODS.includes(name) || Object.values(MODULES).some(list => list.includes(name))
@@ -2299,10 +2374,10 @@ const STARTERS = [
   ["data_science/sales_analytics", "Data Science · Native tables, stats & SVG analytics"],
   ["automation/core_toolkit", "Core Stdlib · Imports, lists, maps, random, crypto & logger"],
   ["data_engineering/database_etl", "SQL Database · Native SQL engine, joins & transactions"],
-  ["web_development/hello_flask", "Web App · Flask-style HTTP/1.1 routing, templates & sessions"],
+  ["web_development/hello_web", "Web App · Native HTTP/1.1 routing, templates & sessions"],
   ["web_development/rest_api", "REST API · Schema validation, SQL CRUD, OpenAPI & WebSockets"],
   ["web_development/dashboard", "Dashboard · Interactive analytics dashboard & charts"],
-  ["scientific_computing/numerical_lab", "Scientific · N-D arrays, linear algebra, FFT & SciPy"],
+  ["scientific_computing/numerical_lab", "Scientific · N-D arrays, linear algebra, FFT & ODEs"],
   ["machine_learning/ml_pipeline", "Machine Learning · Trees, RF, GBDT, SVM, PCA & CV"],
   ["deep_learning/neural_workbench", "Deep Learning · Autograd, MLP, RNN, Attention & CUDA"],
   ["data_engineering/etl_orchestrator", "ETL Pipeline · Parallel DAG, CDC, Parquet & HTML/XML"],
