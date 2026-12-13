@@ -158,7 +158,8 @@ server.get('/admin/panel', handle_admin)
 server.on_error(404, handle_404)
 server.on_error(403, handle_403)
 
-if env('STRAND_WEB_TEST').eq('1') or env('STRAND_NAV').eq('1'):
+// Automated self-test only (CI / STRAND_WEB_TEST). Navigator Run opens the live app below.
+if env('STRAND_WEB_TEST').eq('1'):
   port = server.start(0)
   base = 'http://127.0.0.1:' + to_text(port)
   home_html = http_get(base + '/')
@@ -179,8 +180,24 @@ if env('STRAND_WEB_TEST').eq('1') or env('STRAND_NAV').eq('1'):
 end
 
 port_str = env('PORT')
-port = 8080
-if port_str.len() > 0: port = to_int(port_str)
-print(format('Strand Web server listening on http://127.0.0.1:{}', port))
-server.listen(port)
-server.free()
+want = 8080
+if port_str.len() > 0: want = to_int(port_str)
+// Under Strand Navigator, pick a free ephemeral port so a leftover 8080 never blocks Run.
+if env('STRAND_NAV').eq('1'): want = 0
+
+port = server.start(want)
+if port == 0:
+  print('Failed to bind the Strand Web server')
+  server.free()
+  return 1
+end
+
+url = 'http://127.0.0.1:' + to_text(port) + '/'
+print(format('Strand Web server listening on {}', url))
+print('Opening the home page in your browser. Stop Run (or wait for the project timeout) to shut the server down.')
+run('cmd /c start "" "' + url + '"')
+
+// Keep the background listener alive for interactive browsing.
+while True:
+  run('cmd /c timeout /t 1 /nobreak >nul 2>nul')
+end
