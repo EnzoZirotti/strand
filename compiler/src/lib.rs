@@ -460,6 +460,11 @@ fn compiler_can_link(path: &Path) -> bool {
 }
 
 pub fn find_nvcc() -> Option<PathBuf> {
+    static CACHED: std::sync::OnceLock<Option<PathBuf>> = std::sync::OnceLock::new();
+    CACHED.get_or_init(probe_nvcc).clone()
+}
+
+fn probe_nvcc() -> Option<PathBuf> {
     if command_ok("nvcc") {
         return Some(PathBuf::from("nvcc"));
     }
@@ -586,7 +591,12 @@ fn find_vcvars64() -> Option<PathBuf> {
 /// nvcc on Windows compiles the host half with cl.exe. The Visual C++ environment
 /// supplies that compiler, the Windows SDK, and link.exe. Programs stay on gcc
 /// when this environment is not installed.
-fn msvc_env() -> Option<MsvcEnv> {
+fn msvc_env() -> Option<&'static MsvcEnv> {
+    static CACHED: std::sync::OnceLock<Option<MsvcEnv>> = std::sync::OnceLock::new();
+    CACHED.get_or_init(probe_msvc_env).as_ref()
+}
+
+fn probe_msvc_env() -> Option<MsvcEnv> {
     let vcvars = find_vcvars64()?;
     let mut vc = Command::new("cmd");
     #[cfg(windows)]
@@ -711,80 +721,12 @@ pub fn drive(opts: &Options) -> std::result::Result<(), String> {
         ));
     }
     let cc = find_c_compiler().ok_or("no C compiler that can link was found; install gcc or clang")?;
-    let runtime = runtime_dir().join("strand_rt.c");
-    let core = runtime_dir().join("strand_core.c");
-    let db_core = runtime_dir().join("strand_db_core.c");
-    let db_sql = runtime_dir().join("strand_db_sql.c");
-    let web = runtime_dir().join("strand_web.c");
-    let api = runtime_dir().join("strand_api.c");
-    let viz_canvas = runtime_dir().join("strand_viz_canvas.c");
-    let viz = runtime_dir().join("strand_viz.c");
-    let ndarray = runtime_dir().join("strand_ndarray.c");
-    let linalg = runtime_dir().join("strand_linalg.c");
-    let sci = runtime_dir().join("strand_sci.c");
-    let ml_trees = runtime_dir().join("strand_ml_trees.c");
-    let ml = runtime_dir().join("strand_ml.c");
-    let dl_ag = runtime_dir().join("strand_dl_autograd.c");
-    let dl_nn = runtime_dir().join("strand_dl_nn.c");
-    let nlp = runtime_dir().join("strand_nlp.c");
-    let img = runtime_dir().join("strand_img.c");
-    let etl = runtime_dir().join("strand_etl.c");
-    let dom = runtime_dir().join("strand_dom.c");
-    let dag = runtime_dir().join("strand_dag.c");
-    let cli = runtime_dir().join("strand_cli.c");
-    let files = runtime_dir().join("strand_files.c");
-    let model = runtime_dir().join("strand_model.c");
-    let office = runtime_dir().join("strand_office.c");
-    let extra = runtime_dir().join("strand_extra.c");
-    let gpu_runtime = runtime_dir().join("strand_gpu.cu");
     if cuda_link {
         if let Some(nvcc) = find_nvcc() {
             if let Some(msvc) = msvc_env() {
-                let mut cmd = Command::new(&nvcc);
-                for (key, value) in &msvc.vars {
-                    if matches!(key.to_ascii_uppercase().as_str(), "INCLUDE" | "LIB" | "LIBPATH") {
-                        cmd.env(key, value);
-                    }
-                }
-                // nvcc looks up cl.exe through a fixed buffer. A long inherited PATH
-                // makes that lookup fail even when cl.exe is on it, so the GPU link
-                // gets only the compiler, CUDA, and the Windows SDK.
-                cmd.env("PATH", nvcc_path(&msvc.cl_dir));
-                cmd.arg("-O3")
-                    .arg("-DSTRAND_CUDA")
-                    .arg("-D_CRT_SECURE_NO_WARNINGS")
-                    .arg("-D_CRT_NONSTDC_NO_DEPRECATE")
-                    .arg("-ccbin")
-                    .arg(&msvc.cl_dir)
-                    .arg("-o")
-                    .arg(&output)
-                    .arg(&c_path)
-                    .arg(&runtime)
-                    .arg(&core)
-                    .arg(&db_core)
-                    .arg(&db_sql)
-                    .arg(&web)
-                    .arg(&api)
-                    .arg(&viz_canvas)
-                    .arg(&viz)
-                    .arg(&ndarray)
-                    .arg(&linalg)
-                    .arg(&sci)
-                    .arg(&ml_trees)
-                    .arg(&ml)
-                    .arg(&dl_ag)
-                    .arg(&dl_nn)
-                    .arg(&nlp)
-                    .arg(&img)
-                    .arg(&etl)
-                    .arg(&dom)
-                    .arg(&dag)
-                    .arg(&cli)
-                    .arg(&files)
-                    .arg(&model)
-                    .arg(&office)
-                    .arg(&extra)
-                    .arg(&gpu_runtime);
+                let runtime = runtime_objects(&Toolchain::Cuda { nvcc: &nvcc, msvc })?;
+                let mut cmd = Toolchain::Cuda { nvcc: &nvcc, msvc }.command();
+                cmd.arg("-o").arg(&output).arg(&c_path).args(&runtime);
                 if let Some(cu) = cu_path {
                     cmd.arg(cu);
                 }
@@ -799,40 +741,9 @@ pub fn drive(opts: &Options) -> std::result::Result<(), String> {
             }
         }
     }
-    let mut cmd = Command::new(&cc);
-    cmd.arg("-std=c11")
-        .arg("-O3")
-        .arg("-fwrapv")
-        .arg("-Wno-unused-parameter")
-        .arg("-Wno-unused-function")
-        .arg("-o")
-        .arg(&output)
-        .arg(&c_path)
-        .arg(&runtime)
-        .arg(&core)
-        .arg(&db_core)
-        .arg(&db_sql)
-        .arg(&web)
-        .arg(&api)
-        .arg(&viz_canvas)
-        .arg(&viz)
-        .arg(&ndarray)
-        .arg(&linalg)
-        .arg(&sci)
-        .arg(&ml_trees)
-        .arg(&ml)
-        .arg(&dl_ag)
-        .arg(&dl_nn)
-        .arg(&nlp)
-        .arg(&img)
-        .arg(&etl)
-        .arg(&dom)
-        .arg(&dag)
-        .arg(&cli)
-        .arg(&files)
-        .arg(&model)
-        .arg(&office)
-        .arg(&extra);
+    let runtime = runtime_objects(&Toolchain::Host { cc: &cc })?;
+    let mut cmd = Toolchain::Host { cc: &cc }.command();
+    cmd.arg("-o").arg(&output).arg(&c_path).args(&runtime);
     if cfg!(windows) {
         cmd.arg("-lwinhttp").arg("-lws2_32");
     } else {
@@ -843,6 +754,215 @@ pub fn drive(opts: &Options) -> std::result::Result<(), String> {
     Ok(())
 }
 
+const RUNTIME_SOURCES: &[&str] = &[
+    "strand_rt.c", "strand_core.c", "strand_db_core.c", "strand_db_sql.c", "strand_web.c",
+    "strand_api.c", "strand_viz_canvas.c", "strand_viz.c", "strand_ndarray.c", "strand_linalg.c",
+    "strand_sci.c", "strand_ml_trees.c", "strand_ml.c", "strand_dl_autograd.c", "strand_dl_nn.c",
+    "strand_nlp.c", "strand_img.c", "strand_etl.c", "strand_dom.c", "strand_dag.c", "strand_cli.c",
+    "strand_files.c", "strand_model.c", "strand_office.c", "strand_extra.c",
+];
+
+enum Toolchain<'a> {
+    Host { cc: &'a Path },
+    Cuda { nvcc: &'a Path, msvc: &'a MsvcEnv },
+}
+
+impl Toolchain<'_> {
+    fn name(&self) -> &'static str {
+        match self {
+            Toolchain::Host { .. } => "host",
+            Toolchain::Cuda { .. } => "cuda",
+        }
+    }
+
+    fn tool(&self) -> &Path {
+        match self {
+            Toolchain::Host { cc } => cc,
+            Toolchain::Cuda { nvcc, .. } => nvcc,
+        }
+    }
+
+    /// The compiler with the flags that the runtime and the program share.
+    fn command(&self) -> Command {
+        let mut cmd = Command::new(self.tool());
+        match self {
+            Toolchain::Host { .. } => {
+                cmd.args(["-std=c11", "-O3", "-fwrapv", "-Wno-unused-parameter", "-Wno-unused-function"]);
+            }
+            Toolchain::Cuda { msvc, .. } => {
+                for (key, value) in &msvc.vars {
+                    if matches!(key.to_ascii_uppercase().as_str(), "INCLUDE" | "LIB" | "LIBPATH") {
+                        cmd.env(key, value);
+                    }
+                }
+                // nvcc looks up cl.exe through a fixed buffer. A long inherited PATH
+                // makes that lookup fail even when cl.exe is on it, so the GPU link
+                // gets only the compiler, CUDA, and the Windows SDK.
+                cmd.env("PATH", nvcc_path(&msvc.cl_dir));
+                cmd.args(["-O3", "-DSTRAND_CUDA", "-D_CRT_SECURE_NO_WARNINGS", "-D_CRT_NONSTDC_NO_DEPRECATE"])
+                    .arg("-ccbin")
+                    .arg(&msvc.cl_dir);
+            }
+        }
+        cmd
+    }
+
+    fn sources(&self) -> Vec<PathBuf> {
+        let dir = runtime_dir();
+        let mut list: Vec<PathBuf> = RUNTIME_SOURCES.iter().map(|name| dir.join(name)).collect();
+        if matches!(self, Toolchain::Cuda { .. }) {
+            list.push(dir.join("strand_gpu.cu"));
+        }
+        list
+    }
+
+    /// Names one compiled runtime. An edit to any runtime file, another compiler,
+    /// or another flag gives a new name, so a stale object is never linked.
+    fn key(&self) -> std::io::Result<String> {
+        use std::hash::{Hash, Hasher};
+        fn tool_id(path: &Path, hash: &mut impl Hasher) {
+            path.hash(hash);
+            match std::fs::metadata(path) {
+                Ok(meta) => (meta.len(), meta.modified().ok()).hash(hash),
+                // A bare name such as gcc is found through PATH.
+                Err(_) => Command::new(path).arg("--version").output().map(|out| out.stdout).ok().hash(hash),
+            }
+        }
+        let mut hash = std::collections::hash_map::DefaultHasher::new();
+        env!("CARGO_PKG_VERSION").hash(&mut hash);
+        tool_id(self.tool(), &mut hash);
+        let command = self.command();
+        command.get_args().for_each(|arg| arg.hash(&mut hash));
+        if let Toolchain::Cuda { msvc, .. } = self {
+            tool_id(&msvc.cl_dir.join("cl.exe"), &mut hash);
+            command.get_envs().for_each(|pair| pair.hash(&mut hash));
+        }
+        let mut files: Vec<PathBuf> = std::fs::read_dir(runtime_dir())?.flatten().map(|entry| entry.path()).collect();
+        files.sort();
+        for file in files {
+            if matches!(file.extension().and_then(|ext| ext.to_str()), Some("c" | "h" | "cu")) {
+                file.file_name().hash(&mut hash);
+                std::fs::read(&file)?.hash(&mut hash);
+            }
+        }
+        Ok(format!("{}-{:016x}", self.name(), hash.finish()))
+    }
+}
+
+fn runtime_cache_dir() -> PathBuf {
+    let base = if cfg!(windows) {
+        std::env::var_os("LOCALAPPDATA").map(PathBuf::from)
+    } else {
+        std::env::var_os("XDG_CACHE_HOME")
+            .map(PathBuf::from)
+            .or_else(|| std::env::var_os("HOME").map(|home| PathBuf::from(home).join(".cache")))
+    };
+    base.unwrap_or_else(std::env::temp_dir).join("strand").join("runtime")
+}
+
+/// The runtime as object files. It is the same for every program, so it is
+/// compiled once and kept. Compiling it again was nearly all of a build.
+fn runtime_objects(tools: &Toolchain) -> std::result::Result<Vec<PathBuf>, String> {
+    static HOST: std::sync::Mutex<()> = std::sync::Mutex::new(());
+    static CUDA: std::sync::Mutex<()> = std::sync::Mutex::new(());
+    // A second build in this process waits for the first one's objects.
+    let _guard = match tools {
+        Toolchain::Host { .. } => &HOST,
+        Toolchain::Cuda { .. } => &CUDA,
+    }
+    .lock()
+    .unwrap_or_else(|err| err.into_inner());
+    let sources = tools.sources();
+    let objects_in = |dir: &Path| -> Vec<PathBuf> {
+        sources
+            .iter()
+            .map(|src| dir.join(src.file_stem().unwrap_or_default()).with_extension(if cfg!(windows) { "obj" } else { "o" }))
+            .collect()
+    };
+    let complete = |dir: &Path| objects_in(dir).iter().all(|path| path.is_file());
+    let key = tools.key().map_err(|err| format!("cannot read the runtime in {}: {err}", runtime_dir().display()))?;
+    let cache = runtime_cache_dir();
+    let ready = cache.join(&key);
+    if complete(&ready) {
+        return Ok(objects_in(&ready));
+    }
+    // Compile in a private folder and rename it, so another process never sees half a runtime.
+    let stamp = std::time::SystemTime::now().duration_since(std::time::UNIX_EPOCH).map(|d| d.as_nanos()).unwrap_or(0);
+    let work = cache.join(format!("{key}.{}-{stamp}", std::process::id()));
+    if std::fs::create_dir_all(&work).is_err() {
+        // With nowhere to keep objects, the sources go on the link line as they are.
+        return Ok(sources);
+    }
+    if let Err(err) = compile_all(tools, &sources, &objects_in(&work)) {
+        let _ = std::fs::remove_dir_all(&work);
+        return Err(err);
+    }
+    prune_runtime_cache(&cache);
+    if std::fs::rename(&work, &ready).is_ok() {
+        return Ok(objects_in(&ready));
+    }
+    if complete(&ready) {
+        // Another process finished the same runtime first.
+        let _ = std::fs::remove_dir_all(&work);
+        return Ok(objects_in(&ready));
+    }
+    let _ = std::fs::remove_dir_all(&ready);
+    if std::fs::rename(&work, &ready).is_ok() {
+        return Ok(objects_in(&ready));
+    }
+    Ok(objects_in(&work))
+}
+
+fn compile_all(tools: &Toolchain, sources: &[PathBuf], objects: &[PathBuf]) -> std::result::Result<(), String> {
+    let next = std::sync::atomic::AtomicUsize::new(0);
+    let failed = std::sync::Mutex::new(None);
+    let workers = std::thread::available_parallelism().map(|n| n.get()).unwrap_or(4).min(sources.len());
+    std::thread::scope(|scope| {
+        for _ in 0..workers {
+            scope.spawn(|| loop {
+                let index = next.fetch_add(1, std::sync::atomic::Ordering::Relaxed);
+                if index >= sources.len() || failed.lock().map(|err| err.is_some()).unwrap_or(true) {
+                    break;
+                }
+                let mut cmd = tools.command();
+                cmd.arg("-c").arg("-o").arg(&objects[index]).arg(&sources[index]);
+                if let Err(err) = finish_tool(&mut cmd, &tools.tool().to_string_lossy()) {
+                    if let Ok(mut slot) = failed.lock() {
+                        slot.get_or_insert(err);
+                    }
+                }
+            });
+        }
+    });
+    match failed.into_inner() {
+        Ok(None) => Ok(()),
+        Ok(Some(err)) => Err(err),
+        Err(_) => Err("the runtime build stopped".into()),
+    }
+}
+
+/// Drops runtimes made over two weeks ago. One that is still wanted is compiled again.
+fn prune_runtime_cache(cache: &Path) {
+    let Ok(entries) = std::fs::read_dir(cache) else {
+        return;
+    };
+    for entry in entries.flatten() {
+        let age = entry.metadata().and_then(|meta| meta.modified()).ok().and_then(|at| at.elapsed().ok());
+        if age.is_some_and(|age| age.as_secs() > 14 * 24 * 60 * 60) {
+            let _ = std::fs::remove_dir_all(entry.path());
+        }
+    }
+}
+
+/// Compiles the runtime ahead of the first build. The Navigator calls this when it starts.
+pub fn warm_runtime() {
+    if let Some(cc) = find_c_compiler() {
+        let _ = runtime_objects(&Toolchain::Host { cc: &cc });
+    }
+    if let (Some(nvcc), Some(msvc)) = (find_nvcc(), msvc_env()) {
+        let _ = runtime_objects(&Toolchain::Cuda { nvcc: &nvcc, msvc });
+    }
+}
 fn program_uses_gpu(program: &ir::Program) -> bool {
     const NAMES: &[&str] = &[
         "csv_sum", "csv_min", "csv_max", "csv_select_num", "csv_between", "csv_scale_col",
@@ -1069,6 +1189,19 @@ fn kernel_run(cwd: &Path, source: &str, timeout: u64) -> (i32, String, String, u
         Ok(child) => child,
         Err(err) => return (1, String::new(), err.to_string(), 0, 0),
     };
+    // Drain both pipes while the program runs. A full pipe blocks the program
+    // on its next print, and it would sit there until the timeout.
+    fn drain(pipe: Option<impl Read + Send + 'static>) -> std::thread::JoinHandle<String> {
+        std::thread::spawn(move || {
+            let mut buf = Vec::new();
+            if let Some(mut pipe) = pipe {
+                let _ = pipe.read_to_end(&mut buf);
+            }
+            String::from_utf8_lossy(&buf).into_owned()
+        })
+    }
+    let out = drain(child.stdout.take());
+    let err = drain(child.stderr.take());
     let started = std::time::Instant::now();
     let code = loop {
         match child.try_wait() {
@@ -1082,14 +1215,8 @@ fn kernel_run(cwd: &Path, source: &str, timeout: u64) -> (i32, String, String, u
             Err(_) => break -1,
         }
     };
-    let mut out = String::new();
-    let mut err = String::new();
-    if let Some(mut pipe) = child.stdout.take() {
-        let _ = pipe.read_to_string(&mut out);
-    }
-    if let Some(mut pipe) = child.stderr.take() {
-        let _ = pipe.read_to_string(&mut err);
-    }
+    let out = out.join().unwrap_or_default();
+    let err = err.join().unwrap_or_default();
     let (cpu_us, life_us) = child_times(&child);
     let _ = std::fs::remove_dir_all(&dir);
     (code, out.replace("\r\n", "\n"), err.replace("\r\n", "\n"), cpu_us, life_us)

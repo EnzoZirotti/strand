@@ -1,3 +1,4 @@
+use std::collections::BTreeMap;
 use std::fs;
 use std::io::{Read, Write};
 use std::net::{TcpListener, TcpStream};
@@ -5,7 +6,7 @@ use std::path::{Path, PathBuf};
 use std::process::{Child, ChildStdin, ChildStdout, Command, Stdio};
 use std::sync::{Arc, Mutex, OnceLock};
 use std::thread;
-use std::time::{Duration, Instant};
+use std::time::{Duration, Instant, SystemTime};
 
 const EMPTY_PROGRAM: &str = "\
 print(0)
@@ -65,6 +66,7 @@ fn main() {
     if open {
         open_browser(&url);
     }
+    thread::spawn(strandc::warm_runtime);
     for conn in listener.incoming() {
         let Ok(stream) = conn else { continue };
         let _ = thread::Builder::new()
@@ -108,10 +110,20 @@ fn handle(mut stream: TcpStream) -> std::io::Result<()> {
                 &mut stream,
                 400,
                 "application/json; charset=utf-8",
+                "",
                 br#"{"ok":false,"message":"bad request"}"#,
             );
         }
     };
+    if !from_this_page(req.host.as_deref(), req.origin.as_deref()) {
+        return write_response(
+            &mut stream,
+            403,
+            "application/json; charset=utf-8",
+            "",
+            br#"{"ok":false,"message":"this request came from another page"}"#,
+        );
+    }
     let body = String::from_utf8_lossy(&req.body).into_owned();
     let path = req.path.split('?').next().unwrap_or("/");
     let segs: Vec<String> = path
@@ -120,7 +132,29 @@ fn handle(mut stream: TcpStream) -> std::io::Result<()> {
         .map(percent_decode)
         .collect();
     let reply = dispatch(&req.method, &segs, &body);
-    write_response(&mut stream, reply.status, reply.content_type, &reply.body)
+    let extra = if segs.get(3).is_some_and(|seg| seg == "raw") { RAW_HEADERS } else { "" };
+    write_response(&mut stream, reply.status, reply.content_type, extra, &reply.body)
+}
+
+/// A page a program wrote runs its scripts in an origin of its own, so it cannot
+/// use the editor's API to read or change projects.
+const RAW_HEADERS: &str = "Content-Security-Policy: sandbox allow-scripts allow-forms allow-popups allow-modals allow-downloads\r\nX-Content-Type-Options: nosniff\r\n";
+
+/// Browsers send `Origin` when a page posts somewhere. Another site, or an app
+/// running in the preview, must not drive the editor. Checking `Host` stops a
+/// site that points its own domain name at this machine.
+fn from_this_page(host: Option<&str>, origin: Option<&str>) -> bool {
+    let Some(host) = host else {
+        return origin.is_none();
+    };
+    let name = match host.rsplit_once(':') {
+        Some((name, port)) if port.bytes().all(|b| b.is_ascii_digit()) => name,
+        _ => host,
+    };
+    if !matches!(name.to_ascii_lowercase().as_str(), "127.0.0.1" | "localhost" | "[::1]") {
+        return false;
+    }
+    origin.map_or(true, |origin| origin.eq_ignore_ascii_case(&format!("http://{host}")))
 }
 
 fn dispatch(method: &str, segs: &[String], body: &str) -> Reply {
@@ -146,8 +180,13 @@ fn dispatch(method: &str, segs: &[String], body: &str) -> Reply {
         ("DELETE", ["api", "projects", name]) => delete_project(name),
         ("GET", ["api", "projects", name, "files", file]) => read_file(name, file),
         ("PUT", ["api", "projects", name, "files", file]) => write_file(name, file, body),
+        ("POST", ["api", "projects", name, "files", file]) => create_file(name, file, body),
         ("DELETE", ["api", "projects", name, "files", file]) => delete_file(name, file),
+        ("GET", ["api", "projects", name, "raw", file @ ..]) => raw_file(name, &file.join("/")),
+        ("GET", ["api", "projects", name, "live"]) => live_project(name),
+        ("POST", ["api", "projects", name, "stop"]) => stop_project(name),
         ("POST", ["api", "projects", name, "settings"]) => save_settings(name, body),
+        ("POST", ["api", "projects", name, "check"]) => check_project(name, body),
         ("POST", ["api", "projects", name, "build"]) => build_project(name, body),
         ("POST", ["api", "projects", name, "run"]) => run_project(name, body),
         ("POST", ["api", "projects", name, "continue"]) => continue_project(name),
@@ -422,6 +461,26 @@ fn copy_example_dir(src: &Path, dst: &Path) -> std::io::Result<()> {
     Ok(())
 }
 
+/// The recorded data a single-file example reads. It sits outside `examples`.
+const EXAMPLE_DATA: &[(&str, &str)] = &[
+    ("quakes.strand", "quakes.csv"),
+    ("ships.strand", "ships.csv"),
+    ("stars.strand", "stars.csv"),
+    ("sequences.strand", "flu_ha.fasta"),
+    ("live.strand", "usgs_week.csv"),
+];
+
+/// Runs before each run too, so a project made before this copy existed works.
+fn supply_data(dir: &Path) {
+    let (_, from) = read_meta(dir);
+    for (example, data) in EXAMPLE_DATA {
+        let to = dir.join(data);
+        if from == *example && !to.exists() {
+            let _ = fs::copy(examples_dir().join("../test files").join(data), to);
+        }
+    }
+}
+
 fn create_project(body: &str) -> Reply {
     let name = json_string_field(body, "name").unwrap_or_default();
     if !valid_name(&name) {
@@ -471,6 +530,7 @@ fn create_project(body: &str) -> Reply {
         let _ = fs::remove_dir_all(&dir);
         return json_err(500, "could not write the project");
     }
+    supply_data(&dir);
     json_ok(project_json(&name))
 }
 
@@ -482,6 +542,7 @@ fn delete_project(name: &str) -> Reply {
     if !dir.join("project.json").is_file() {
         return json_err(404, "no such project");
     }
+    stop_live_in(name);
     match fs::remove_dir_all(&dir) {
         Ok(()) => json_ok(r#"{"ok":true}"#.to_string()),
         Err(err) => json_err(500, &format!("could not delete the project: {err}")),
@@ -503,6 +564,37 @@ fn read_file(name: &str, file: &str) -> Reply {
     }
 }
 
+/// A project file as it is on disk, for the preview.
+fn raw_file(name: &str, file: &str) -> Reply {
+    let Some(path) = project_dir(name).and_then(|dir| project_path(&dir, file)) else {
+        return json_err(400, "bad path");
+    };
+    match fs::read(&path) {
+        Ok(body) => Reply { status: 200, content_type: content_type(file), body },
+        Err(_) => json_err(404, "no such file"),
+    }
+}
+
+fn content_type(file: &str) -> &'static str {
+    let ext = file.rsplit_once('.').map(|(_, ext)| ext.to_ascii_lowercase()).unwrap_or_default();
+    match ext.as_str() {
+        "html" | "htm" => "text/html; charset=utf-8",
+        "svg" => "image/svg+xml",
+        "png" => "image/png",
+        "jpg" | "jpeg" => "image/jpeg",
+        "gif" => "image/gif",
+        "webp" => "image/webp",
+        "bmp" => "image/bmp",
+        "pdf" => "application/pdf",
+        "css" => "text/css; charset=utf-8",
+        "js" => "text/javascript; charset=utf-8",
+        "json" => "application/json; charset=utf-8",
+        "csv" => "text/csv; charset=utf-8",
+        "txt" | "tsv" | "md" | "log" | "ini" | "xml" | "yaml" | "yml" | "sql" => "text/plain; charset=utf-8",
+        _ => "application/octet-stream",
+    }
+}
+
 fn write_file(name: &str, file: &str, body: &str) -> Reply {
     let Some(path) = project_file(name, file) else {
         return json_err(400, "bad path");
@@ -519,6 +611,22 @@ fn write_file(name: &str, file: &str, body: &str) -> Reply {
         Ok(()) => json_ok(format!(r#"{{"ok":true,"file":"{}"}}"#, js_escape(file))),
         Err(err) => json_err(500, &format!("could not write the file: {err}")),
     }
+}
+
+/// Adds a new file. Saving goes through `write_file`; this one never replaces
+/// a file that is already there.
+fn create_file(name: &str, file: &str, body: &str) -> Reply {
+    let Some(path) = project_file(name, file) else {
+        return json_err(400, "use a file name such as notes.snb or other.strand");
+    };
+    if path.exists() {
+        return json_err(400, "a file with that name already exists");
+    }
+    let leaf = file_leaf(file).unwrap_or_default();
+    if path.parent().is_some_and(|parent| generated_beside_strand(parent, leaf)) {
+        return json_err(400, "Emit C writes to that name. Choose another one");
+    }
+    write_file(name, file, body)
 }
 
 fn delete_file(name: &str, file: &str) -> Reply {
@@ -566,6 +674,30 @@ fn save_settings(name: &str, body: &str) -> Reply {
 
 fn check_source(body: &str) -> Reply {
     match strandc::inspect(body) {
+        Ok(_) => json_ok(r#"{"ok":true,"problems":[]}"#.to_string()),
+        Err(err) => json_ok(problem_json(err.line, err.col, &err.message, "", "")),
+    }
+}
+
+/// Typechecks a file the way Build does, so `import` finds the files beside it.
+fn check_project(name: &str, body: &str) -> Reply {
+    let Some(dir) = project_dir(name) else {
+        return json_err(404, "no such project");
+    };
+    let file = json_string_field(body, "file").unwrap_or_else(|| "main.strand".into());
+    let Some(path) = project_path(&dir, &file) else {
+        return json_err(400, "bad path");
+    };
+    let Some(source) = json_string_field(body, "source") else {
+        return json_err(400, "missing source");
+    };
+    // A notebook runs in the project folder. A program imports from its own folder.
+    let base = if file_leaf(&file).is_some_and(valid_notebook) {
+        dir.as_path()
+    } else {
+        path.parent().unwrap_or(&dir)
+    };
+    match strandc::inspect_in(&source, Some(base)) {
         Ok(_) => json_ok(r#"{"ok":true,"problems":[]}"#.to_string()),
         Err(err) => json_ok(problem_json(err.line, err.col, &err.message, "", "")),
     }
@@ -630,6 +762,10 @@ fn build_project(name: &str, body: &str) -> Reply {
     let cu_path = with_ext(&input, "cu");
     if !info.has_gpu {
         let _ = fs::remove_file(&cu_path);
+    }
+    if link {
+        // A program paused on a breakpoint holds its executable open, and the linker cannot replace it.
+        stop_live_in(name);
     }
     let compile_label = compile_input.display().to_string();
     let saved_label = input.display().to_string();
@@ -750,7 +886,8 @@ fn ident_at(source: &str, i: usize, name: &str) -> bool {
         return false;
     }
     let end = i + name.len();
-    if end > bytes.len() || &source[i..end] != name {
+    // Bytes, because i and end can fall inside a multi-byte character.
+    if end > bytes.len() || &bytes[i..end] != name.as_bytes() {
         return false;
     }
     end == bytes.len() || !(bytes[end].is_ascii_alphanumeric() || bytes[end] == b'_')
@@ -1052,7 +1189,7 @@ fn run_project(name: &str, body: &str) -> Reply {
     }
     if valid_source(leaf) {
         let source = json_string_field(body, "source").unwrap_or_default();
-        return run_source(&dir, &file, &source);
+        return run_source(name, &dir, &file, &source);
     }
     if !valid_file(leaf) {
         return json_err(400, "bad file name");
@@ -1061,15 +1198,13 @@ fn run_project(name: &str, body: &str) -> Reply {
     if !exe.is_file() {
         return json_err(400, "build the program before running it");
     }
-    let break_line = json_u64_field(body, "break") as u32;
-    if break_line > 0 {
-        return json_ok(run_paused(name, &exe, &dir, project_timeout(&dir)));
-    }
-    stop_live();
-    json_ok(run_exe(&exe, &dir, project_timeout(&dir)))
+    supply_data(&dir);
+    stop_live_in(name);
+    let breaks = json_u64_field(body, "break") > 0;
+    json_ok(run_exe(name, &exe, &dir, project_timeout(&dir), breaks))
 }
 
-fn run_source(dir: &Path, file: &str, source: &str) -> Reply {
+fn run_source(name: &str, dir: &Path, file: &str, source: &str) -> Reply {
     let Some(path) = project_path(dir, file) else {
         return json_err(400, "bad path");
     };
@@ -1104,7 +1239,7 @@ fn run_source(dir: &Path, file: &str, source: &str) -> Reply {
             js_escape(&message)
         ));
     }
-    json_ok(run_exe(&exe, dir, project_timeout(dir)))
+    json_ok(run_exe(name, &exe, dir, project_timeout(dir), false))
 }
 
 fn run_notebook(name: &str, dir: &Path, file: &str, source: &str, cell: &str, body: &str) -> Reply {
@@ -1171,7 +1306,7 @@ fn run_notebook(name: &str, dir: &Path, file: &str, source: &str, cell: &str, bo
         .map(|(slot, (index, _))| {
             format!(
                 r#"{{"index":{index},"output":"{}","error":""}}"#,
-                js_escape(outputs.get(slot).map(String::as_str).unwrap_or(""))
+                js_escape(&clip(outputs.get(slot).map(String::as_str).unwrap_or("")))
             )
         })
         .collect::<Vec<_>>()
@@ -1179,7 +1314,7 @@ fn run_notebook(name: &str, dir: &Path, file: &str, source: &str, cell: &str, bo
     let gpu = if reported_gpu > 0 { reported_gpu } else { gpu_cores() as u64 };
     let ok = if ran.code == 0 && !ran.timed_out { "true" } else { "false" };
     let code = ran.code;
-    let stderr = js_escape(&stderr);
+    let stderr = js_escape(&clip(&stderr));
     let timed = if ran.timed_out { "true" } else { "false" };
     let ms = started.elapsed().as_millis();
     let cpu_us = ran.cpu_us;
@@ -1192,14 +1327,30 @@ fn run_notebook(name: &str, dir: &Path, file: &str, source: &str, cell: &str, bo
     ))
 }
 
+/// A program started by Run. It moves to `lives` when it pauses on a breakpoint
+/// or turns out to be a server, and stays there until it is stopped.
 struct LiveRun {
-    name: String,
+    dir: PathBuf,
     child: Child,
     stdout: Arc<Mutex<Vec<u8>>>,
     stderr: Arc<Mutex<Vec<u8>>>,
+    pumps: Vec<thread::JoinHandle<()>>,
     go: PathBuf,
+    mark: usize,
     limit: Duration,
     started: Instant,
+    deadline: Instant,
+    looked: Instant,
+    listening: Option<(u16, Instant)>,
+    port: Option<u16>,
+    before: BTreeMap<String, (SystemTime, u64)>,
+}
+
+/// What a look at a running program found. `Held` is still running.
+enum Seen {
+    Running,
+    Held(String),
+    Done(String),
 }
 
 struct KernelProc {
@@ -1218,9 +1369,10 @@ struct KernelResult {
     timed_out: bool,
 }
 
-fn lives() -> &'static Mutex<Option<LiveRun>> {
-    static SLOT: OnceLock<Mutex<Option<LiveRun>>> = OnceLock::new();
-    SLOT.get_or_init(|| Mutex::new(None))
+/// One per project, so a run in one window leaves an app in another alone.
+fn lives() -> &'static Mutex<BTreeMap<String, LiveRun>> {
+    static SLOT: OnceLock<Mutex<BTreeMap<String, LiveRun>>> = OnceLock::new();
+    SLOT.get_or_init(|| Mutex::new(BTreeMap::new()))
 }
 
 fn kernels() -> &'static Mutex<Vec<(String, KernelProc)>> {
@@ -1228,19 +1380,19 @@ fn kernels() -> &'static Mutex<Vec<(String, KernelProc)>> {
     SLOT.get_or_init(|| Mutex::new(Vec::new()))
 }
 
-fn stop_live() {
-    if let Ok(mut slot) = lives().lock() {
-        if let Some(mut live) = slot.take() {
-            let _ = live.child.kill();
-            let _ = live.child.wait();
-            let _ = fs::remove_file(&live.go);
-        }
+fn take_live(name: &str) -> Option<LiveRun> {
+    lives().lock().ok()?.remove(name)
+}
+
+fn stop_live_in(name: &str) {
+    if let Some(mut live) = take_live(name) {
+        live.kill();
     }
 }
 
-fn pump(mut pipe: impl Read + Send + 'static, slot: Arc<Mutex<Vec<u8>>>) {
+fn pump(mut pipe: impl Read + Send + 'static, slot: Arc<Mutex<Vec<u8>>>) -> thread::JoinHandle<()> {
     thread::spawn(move || {
-        let mut buf = [0u8; 512];
+        let mut buf = [0u8; 4096];
         loop {
             match pipe.read(&mut buf) {
                 Ok(0) | Err(_) => break,
@@ -1251,134 +1403,346 @@ fn pump(mut pipe: impl Read + Send + 'static, slot: Arc<Mutex<Vec<u8>>>) {
                 }
             }
         }
-    });
+    })
 }
 
-fn run_paused(name: &str, exe: &Path, cwd: &Path, limit_secs: u64) -> String {
-    stop_live();
+fn pumped(slot: &Mutex<Vec<u8>>) -> String {
+    slot.lock().map(|buf| String::from_utf8_lossy(&buf).into_owned()).unwrap_or_default()
+}
+
+impl LiveRun {
+    fn kill(&mut self) {
+        let _ = self.child.kill();
+        let _ = self.child.wait();
+        let _ = fs::remove_file(&self.go);
+    }
+
+    fn look(&mut self) -> Seen {
+        if let Some((line, locals)) = parse_break_from(&pumped(&self.stderr), self.mark) {
+            return Seen::Held(format!(
+                r#"{{"ok":true,"paused":true,"line":{line},"locals":"{}","stdout":"{}","stderr":"{}","code":null,"times":""}}"#,
+                js_escape(&locals),
+                js_escape(&clip(&pumped(&self.stdout))),
+                js_escape(&clip(&strip_break(&pumped(&self.stderr))))
+            ));
+        }
+        match self.child.try_wait() {
+            Ok(Some(status)) => return Seen::Done(self.report(status.code().unwrap_or(1), "")),
+            Ok(None) => {}
+            Err(_) => return Seen::Done(self.report(1, "")),
+        }
+        if self.port.is_none() && self.looked.elapsed() > Duration::from_millis(100) {
+            self.looked = Instant::now();
+            // A self-test that starts a server and closes it again is not an app to keep open.
+            match (listening_port(self.child.id(), &pumped(&self.stdout)), self.listening) {
+                (Some(port), Some((seen, since))) if seen == port => {
+                    if since.elapsed() > Duration::from_millis(500) {
+                        self.port = Some(port);
+                    }
+                }
+                (Some(port), _) => self.listening = Some((port, Instant::now())),
+                (None, _) => self.listening = None,
+            }
+        }
+        if let Some(port) = self.port {
+            let out = pumped(&self.stdout);
+            return Seen::Held(format!(
+                r#"{{"ok":true,"paused":false,"live":true,"url":"{}","stdout":"{}","stderr":"{}","code":null,"times":"","files":[]}}"#,
+                js_escape(&app_url(port, &out)),
+                js_escape(&clip(&out)),
+                js_escape(&clip(&take_marks(&strip_break(&pumped(&self.stderr))).0))
+            ));
+        }
+        if Instant::now() > self.deadline {
+            self.kill();
+            return Seen::Done(self.report(-1, r#""timed_out":true,"#));
+        }
+        Seen::Running
+    }
+
+    /// The result of a program that has ended.
+    fn report(&mut self, code: i32, how: &str) -> String {
+        // Something the program started can hold the pipes open after it ends.
+        let wait = Instant::now();
+        while self.pumps.iter().any(|pump| !pump.is_finished()) && wait.elapsed() < Duration::from_secs(1) {
+            thread::sleep(Duration::from_millis(2));
+        }
+        let _ = fs::remove_file(&self.go);
+        let (stderr, gpu_us, reported_gpu, times) = take_marks(&strip_break(&pumped(&self.stderr)));
+        let (cpu_us, life_us) = process_cpu(&self.child);
+        let gpu = if reported_gpu > 0 { reported_gpu } else { gpu_cores() as u64 };
+        let files = written_files(&self.dir, &self.before)
+            .iter()
+            .map(|file| format!("\"{}\"", js_escape(file)))
+            .collect::<Vec<_>>()
+            .join(",");
+        format!(
+            r#"{{"ok":{},"paused":false,"code":{code},{how}"stdout":"{}","stderr":"{}","limit":{},"ms":{},"cpu_us":{cpu_us},"life_us":{life_us},"cores":{cpu},"cpu_cores":{cpu},"gpu_cores":{gpu},"gpu_us":{gpu_us},"times":"{}","files":[{files}]}}"#,
+            code == 0,
+            js_escape(&clip(&pumped(&self.stdout))),
+            js_escape(&clip(&stderr)),
+            self.limit.as_secs(),
+            self.started.elapsed().as_millis(),
+            js_escape(&times),
+            cpu = machine_cores(),
+        )
+    }
+}
+
+/// Runs a program until it ends, pauses, or is serving.
+fn run_exe(name: &str, exe: &Path, cwd: &Path, limit_secs: u64, breaks: bool) -> String {
     let go = std::env::temp_dir().join(format!("strand-go-{}-{name}", std::process::id()));
     let _ = fs::remove_file(&go);
-    let mut child = match Command::new(exe)
+    let before = file_marks(cwd);
+    let mut command = Command::new(exe);
+    command
         .current_dir(cwd)
         .env("STRAND_GPU_REPORT", "1")
         .env("STRAND_TIME_REPORT", "1")
-        .env("STRAND_DEBUG_GO", &go)
+        .env("STRAND_PREVIEW", "1")
         .stdout(Stdio::piped())
-        .stderr(Stdio::piped())
-        .spawn()
-    {
+        .stderr(Stdio::piped());
+    if breaks {
+        command.env("STRAND_DEBUG_GO", &go);
+    }
+    // An app that reads PORT gets one nothing else is using.
+    if let Ok(port) = TcpListener::bind(("127.0.0.1", 0)).and_then(|free| free.local_addr()) {
+        command.env("PORT", port.port().to_string());
+    }
+    let mut child = match command.spawn() {
         Ok(child) => child,
         Err(err) => {
             return format!(
-                r#"{{"ok":false,"paused":false,"code":1,"stdout":"","stderr":"{}","timed_out":false,"ms":0,"times":""}}"#,
-                js_escape(&err.to_string())
+                r#"{{"ok":false,"paused":false,"code":1,"stdout":"","stderr":"{}","ms":0,"times":"","files":[]}}"#,
+                js_escape(&format!("could not start {}: {err}", exe.display()))
             );
         }
     };
+    end_with_editor(&child);
     let stdout = Arc::new(Mutex::new(Vec::new()));
     let stderr = Arc::new(Mutex::new(Vec::new()));
-    pump(child.stdout.take().expect("stdout"), stdout.clone());
-    pump(child.stderr.take().expect("stderr"), stderr.clone());
-    if let Ok(mut slot) = lives().lock() {
-        *slot = Some(LiveRun {
-            name: name.to_string(),
-            child,
-            stdout,
-            stderr,
-            go,
-            limit: Duration::from_secs(limit_secs.max(1)),
-            started: Instant::now(),
-        });
+    let pumps = vec![
+        pump(child.stdout.take().expect("stdout"), stdout.clone()),
+        pump(child.stderr.take().expect("stderr"), stderr.clone()),
+    ];
+    let limit = Duration::from_secs(limit_secs.max(1));
+    let started = Instant::now();
+    let mut live = LiveRun {
+        dir: cwd.to_path_buf(),
+        child,
+        stdout,
+        stderr,
+        pumps,
+        go,
+        mark: 0,
+        limit,
+        started,
+        deadline: started + limit,
+        looked: started,
+        listening: None,
+        port: None,
+        before,
+    };
+    loop {
+        match live.look() {
+            Seen::Running => thread::sleep(Duration::from_millis(10)),
+            Seen::Done(reply) => return reply,
+            Seen::Held(reply) => {
+                stop_live_in(name);
+                if let Ok(mut lives) = lives().lock() {
+                    lives.insert(name.to_string(), live);
+                }
+                return reply;
+            }
+        }
     }
-    finish_live(0)
 }
 
 fn continue_project(name: &str) -> Reply {
-    let mark = {
-        let Ok(mut slot) = lives().lock() else {
+    {
+        let Ok(mut lives) = lives().lock() else {
             return json_err(500, "could not continue");
         };
-        let Some(live) = slot.as_mut() else {
+        let Some(live) = lives.get_mut(name) else {
             return json_err(400, "nothing is paused");
         };
-        if live.name != name {
-            return json_err(400, "nothing is paused");
-        }
-        let mark = live.stderr.lock().map(|buf| buf.len()).unwrap_or(0);
+        // Time spent paused does not count against the program.
+        live.deadline = Instant::now() + live.limit;
+        live.mark = live.stderr.lock().map(|buf| buf.len()).unwrap_or(0);
         if fs::write(&live.go, b"go\n").is_err() {
             return json_err(500, "could not continue");
         }
-        mark
-    };
-    json_ok(finish_live(mark))
+    }
+    loop {
+        if let Some(reply) = look_at_live(name) {
+            return reply;
+        }
+        thread::sleep(Duration::from_millis(10));
+    }
 }
 
-fn finish_live(mark: usize) -> String {
-    let deadline = {
-        let Ok(slot) = lives().lock() else {
-            return r#"{"ok":false,"paused":false,"code":1,"stdout":"","stderr":"could not read the pause","timed_out":false,"ms":0,"times":""}"#.into();
-        };
-        match slot.as_ref() {
-            Some(live) => live.started + live.limit,
-            None => return r#"{"ok":false,"paused":false,"code":1,"stdout":"","stderr":"nothing is paused","timed_out":false,"ms":0,"times":""}"#.into(),
-        }
+/// `None` while the program is running and has nothing new to say.
+fn look_at_live(name: &str) -> Option<Reply> {
+    let Ok(mut lives) = lives().lock() else {
+        return Some(json_err(500, "could not read the running program"));
     };
-    loop {
-        {
-            let Ok(mut slot) = lives().lock() else {
-                return r#"{"ok":false,"paused":false,"code":1,"stdout":"","stderr":"could not read the pause","timed_out":false,"ms":0,"times":""}"#.into();
-            };
-            let Some(live) = slot.as_mut() else {
-                return r#"{"ok":false,"paused":false,"code":1,"stdout":"","stderr":"nothing is paused","timed_out":false,"ms":0,"times":""}"#.into();
-            };
-            let out = live.stdout.lock().map(|buf| String::from_utf8_lossy(&buf).into_owned()).unwrap_or_default();
-            let err = live.stderr.lock().map(|buf| String::from_utf8_lossy(&buf).into_owned()).unwrap_or_default();
-            if let Some((line, locals)) = parse_break_from(&err, mark) {
-                let shown = strip_break(&err);
-                return format!(
-                    r#"{{"ok":true,"paused":true,"line":{line},"locals":"{}","stdout":"{}","stderr":"{}","code":null,"times":""}}"#,
-                    js_escape(&locals),
-                    js_escape(&clip(&out)),
-                    js_escape(&clip(&shown))
-                );
-            }
-            match live.child.try_wait() {
-                Ok(Some(status)) => {
-                    let code = status.code().unwrap_or(1);
-                    let (cpu_us, life_us) = process_cpu(&live.child);
-                    let elapsed = live.started.elapsed().as_millis();
-                    let (stderr, gpu_us, reported_gpu, times) = take_marks(&strip_break(&err));
-                    let gpu = if reported_gpu > 0 { reported_gpu } else { gpu_cores() as u64 };
-                    slot.take();
-                    return format!(
-                        r#"{{"ok":{},"paused":false,"code":{code},"stdout":"{}","stderr":"{}","timed_out":false,"ms":{elapsed},"cpu_us":{cpu_us},"life_us":{life_us},"cores":{cpu},"cpu_cores":{cpu},"gpu_cores":{gpu},"gpu_us":{gpu_us},"times":"{}"}}"#,
-                        if code == 0 { "true" } else { "false" },
-                        js_escape(&clip(&out)),
-                        js_escape(&clip(&stderr)),
-                        js_escape(&times),
-                        cpu = machine_cores(),
-                    );
-                }
-                Ok(None) if Instant::now() > deadline => {
-                    let _ = live.child.kill();
-                    let _ = live.child.wait();
-                    let elapsed = live.started.elapsed().as_millis();
-                    slot.take();
-                    return format!(
-                        r#"{{"ok":false,"paused":false,"code":-1,"stdout":"{}","stderr":"{}","timed_out":true,"ms":{elapsed},"times":""}}"#,
-                        js_escape(&clip(&out)),
-                        js_escape(&clip(&strip_break(&err)))
-                    );
-                }
-                Ok(None) => {}
-                Err(_) => {
-                    slot.take();
-                    return r#"{"ok":false,"paused":false,"code":1,"stdout":"","stderr":"the program stopped","timed_out":false,"ms":0,"times":""}"#.into();
-                }
+    let Some(live) = lives.get_mut(name) else {
+        return Some(json_ok(r#"{"ok":true,"gone":true}"#.into()));
+    };
+    match live.look() {
+        Seen::Running => None,
+        Seen::Held(reply) => Some(json_ok(reply)),
+        Seen::Done(reply) => {
+            lives.remove(name);
+            Some(json_ok(reply))
+        }
+    }
+}
+
+fn live_project(name: &str) -> Reply {
+    look_at_live(name).unwrap_or_else(|| json_ok(r#"{"ok":true,"running":true}"#.into()))
+}
+
+fn stop_project(name: &str) -> Reply {
+    match take_live(name) {
+        Some(mut live) => {
+            live.kill();
+            json_ok(live.report(-1, r#""stopped":true,"#))
+        }
+        None => json_ok(r#"{"ok":true,"gone":true}"#.into()),
+    }
+}
+
+/// The address to show. A program that printed one with a path, such as `/docs`, means that page.
+fn app_url(port: u16, stdout: &str) -> String {
+    let mut path = "/";
+    for host in ["http://127.0.0.1", "http://localhost"] {
+        let base = format!("{host}:{port}");
+        for (at, _) in stdout.match_indices(&base) {
+            let rest = &stdout[at + base.len()..];
+            let end = rest
+                .find(|c: char| c.is_whitespace() || matches!(c, '"' | '\'' | '<' | '>' | ')' | ','))
+                .unwrap_or(rest.len());
+            let found = rest[..end].trim_end_matches('.');
+            if found.starts_with('/') && found.len() > path.len() {
+                path = found;
             }
         }
-        thread::sleep(Duration::from_millis(20));
     }
+    format!("http://127.0.0.1:{port}{path}")
+}
+
+/// The port this process accepts connections on. Asking the system, not the port,
+/// matters: a program that answers one request would spend it on the question.
+#[cfg(windows)]
+fn listening_port(pid: u32, _stdout: &str) -> Option<u16> {
+    use core::ffi::c_void;
+    #[link(name = "iphlpapi")]
+    extern "system" {
+        fn GetExtendedTcpTable(table: *mut c_void, size: *mut u32, order: i32, family: u32, class: u32, reserved: u32) -> u32;
+    }
+    const AF_INET: u32 = 2;
+    const LISTENERS_WITH_PID: u32 = 3;
+    let mut size = 0u32;
+    unsafe { GetExtendedTcpTable(std::ptr::null_mut(), &mut size, 0, AF_INET, LISTENERS_WITH_PID, 0) };
+    // Room for sockets opened between the two calls.
+    size += 1024;
+    let mut table = vec![0u32; size as usize / 4 + 1];
+    let got = unsafe { GetExtendedTcpTable(table.as_mut_ptr().cast(), &mut size, 0, AF_INET, LISTENERS_WITH_PID, 0) };
+    if got != 0 {
+        return None;
+    }
+    // Each row is state, address, port, remote address, remote port, process.
+    table[1..]
+        .chunks_exact(6)
+        .take(table[0] as usize)
+        .find(|row| row[5] == pid)
+        .map(|row| u16::from_be(row[2] as u16))
+}
+
+/// Elsewhere, the address the program printed.
+#[cfg(not(windows))]
+fn listening_port(_pid: u32, stdout: &str) -> Option<u16> {
+    ["http://127.0.0.1:", "http://localhost:"].iter().find_map(|base| {
+        let rest = &stdout[stdout.find(base)? + base.len()..];
+        let end = rest.find(|c: char| !c.is_ascii_digit()).unwrap_or(rest.len());
+        rest[..end].parse().ok()
+    })
+}
+
+/// Windows ends the program when the editor ends, even if the editor is killed.
+/// Programs it starts, such as a browser, are left alone.
+#[cfg(windows)]
+fn end_with_editor(child: &Child) {
+    use core::ffi::c_void;
+    use std::os::windows::io::AsRawHandle;
+    #[repr(C)]
+    #[derive(Default)]
+    struct Limits {
+        process_time: i64,
+        job_time: i64,
+        flags: u32,
+        min_working_set: usize,
+        max_working_set: usize,
+        active_processes: u32,
+        affinity: usize,
+        priority: u32,
+        scheduling: u32,
+        io: [u64; 6],
+        memory: [usize; 4],
+    }
+    extern "system" {
+        fn CreateJobObjectW(attributes: *const c_void, name: *const u16) -> *mut c_void;
+        fn SetInformationJobObject(job: *mut c_void, class: i32, info: *const c_void, size: u32) -> i32;
+        fn AssignProcessToJobObject(job: *mut c_void, process: *mut c_void) -> i32;
+    }
+    const EXTENDED_LIMITS: i32 = 9;
+    const SILENT_BREAKAWAY_OK: u32 = 0x1000;
+    const KILL_ON_JOB_CLOSE: u32 = 0x2000;
+    static JOB: OnceLock<usize> = OnceLock::new();
+    let job = *JOB.get_or_init(|| unsafe {
+        let job = CreateJobObjectW(std::ptr::null(), std::ptr::null());
+        let limits = Limits { flags: SILENT_BREAKAWAY_OK | KILL_ON_JOB_CLOSE, ..Limits::default() };
+        SetInformationJobObject(job, EXTENDED_LIMITS, (&limits as *const Limits).cast(), std::mem::size_of::<Limits>() as u32);
+        job as usize
+    });
+    unsafe { AssignProcessToJobObject(job as *mut c_void, child.as_raw_handle().cast()) };
+}
+
+#[cfg(not(windows))]
+fn end_with_editor(_child: &Child) {}
+
+fn file_marks(dir: &Path) -> BTreeMap<String, (SystemTime, u64)> {
+    fn walk(dir: &Path, rel: &str, marks: &mut BTreeMap<String, (SystemTime, u64)>) {
+        let Ok(entries) = fs::read_dir(dir) else { return };
+        for entry in entries.flatten() {
+            let name = entry.file_name().to_string_lossy().to_string();
+            if marks.len() >= 5000 || path_segments(&name).is_none() {
+                continue;
+            }
+            let path = if rel.is_empty() { name.clone() } else { format!("{rel}/{name}") };
+            let Ok(meta) = entry.metadata() else { continue };
+            if meta.is_dir() {
+                walk(&entry.path(), &path, marks);
+            } else if !hidden_output(dir, &name) {
+                marks.insert(path, (meta.modified().unwrap_or(SystemTime::UNIX_EPOCH), meta.len()));
+            }
+        }
+    }
+    let mut marks = BTreeMap::new();
+    walk(dir, "", &mut marks);
+    marks
+}
+
+/// The files a run added or changed, newest first.
+fn written_files(dir: &Path, before: &BTreeMap<String, (SystemTime, u64)>) -> Vec<String> {
+    let mut files: Vec<_> = file_marks(dir)
+        .into_iter()
+        .filter(|(path, mark)| before.get(path) != Some(mark))
+        .collect();
+    files.sort_by(|a, b| b.1 .0.cmp(&a.1 .0).then(a.0.cmp(&b.0)));
+    files.truncate(200);
+    files.into_iter().map(|(path, _)| path).collect()
 }
 
 fn parse_break_from(err: &str, from: usize) -> Option<(u32, String)> {
@@ -1515,71 +1879,6 @@ fn read_pipe_line(pipe: &mut ChildStdout) -> std::io::Result<String> {
         }
     }
     Ok(String::from_utf8_lossy(&line).into_owned())
-}
-
-fn run_exe(exe: &Path, cwd: &Path, limit_secs: u64) -> String {
-    let started = Instant::now();
-    let mut command = Command::new(exe);
-    command
-        .current_dir(cwd)
-        .env("STRAND_GPU_REPORT", "1")
-        .env("STRAND_TIME_REPORT", "1")
-        .env("STRAND_NAV", "1")
-        .stdout(Stdio::piped())
-        .stderr(Stdio::piped());
-    let mut child = match command.spawn() {
-        Ok(child) => child,
-        Err(err) => {
-            return format!(
-                r#"{{"ok":false,"code":1,"stdout":"","stderr":"{}","timed_out":false,"ms":0}}"#,
-                js_escape(&format!("could not start {}: {err}", exe.display()))
-            );
-        }
-    };
-    let mut stdout_pipe = child.stdout.take().expect("stdout");
-    let mut stderr_pipe = child.stderr.take().expect("stderr");
-    let out_handle = thread::spawn(move || {
-        let mut buf = Vec::new();
-        let _ = stdout_pipe.read_to_end(&mut buf);
-        buf
-    });
-    let err_handle = thread::spawn(move || {
-        let mut buf = Vec::new();
-        let _ = stderr_pipe.read_to_end(&mut buf);
-        buf
-    });
-    let mut timed_out = false;
-    let code = loop {
-        match child.try_wait() {
-            Ok(Some(status)) => break status.code().unwrap_or(1),
-            Ok(None) if started.elapsed() > Duration::from_secs(limit_secs) => {
-                timed_out = true;
-                let _ = child.kill();
-                let _ = child.wait();
-                break -1;
-            }
-            Ok(None) => thread::sleep(Duration::from_millis(20)),
-            Err(_) => break -1,
-        }
-    };
-    let stdout = String::from_utf8_lossy(&out_handle.join().unwrap_or_default()).into_owned();
-    let raw_err = String::from_utf8_lossy(&err_handle.join().unwrap_or_default()).into_owned();
-    let (stderr, gpu_us, reported_gpu, times) = take_marks(&raw_err);
-    let elapsed = started.elapsed().as_millis();
-    let proc = process_cpu(&child);
-    let cpu_us = proc.0;
-    let life_us = proc.1;
-    let gpu = if reported_gpu > 0 { reported_gpu } else { gpu_cores() as u64 };
-    format!(
-        r#"{{"ok":{},"code":{code},"stdout":"{}","stderr":"{}","timed_out":{},"ms":{},"cpu_us":{cpu_us},"life_us":{life_us},"cores":{cpu},"cpu_cores":{cpu},"gpu_cores":{gpu},"gpu_us":{gpu_us},"times":"{}","paused":false}}"#,
-        if code == 0 && !timed_out { "true" } else { "false" },
-        js_escape(&clip(&stdout)),
-        js_escape(&clip(&stderr)),
-        if timed_out { "true" } else { "false" },
-        elapsed,
-        js_escape(&times),
-        cpu = machine_cores(),
-    )
 }
 
 fn take_gpu_mark(stderr: &str) -> (String, u64, u64) {
@@ -2231,7 +2530,8 @@ fn percent_decode(text: &str) -> String {
     let mut i = 0;
     while i < bytes.len() {
         if bytes[i] == b'%' && i + 2 < bytes.len() {
-            if let Ok(value) = u8::from_str_radix(&text[i + 1..i + 3], 16) {
+            let hex = std::str::from_utf8(&bytes[i + 1..i + 3]).unwrap_or("");
+            if let Ok(value) = u8::from_str_radix(hex, 16) {
                 out.push(value);
                 i += 3;
                 continue;
@@ -2246,6 +2546,8 @@ fn percent_decode(text: &str) -> String {
 struct Request {
     method: String,
     path: String,
+    host: Option<String>,
+    origin: Option<String>,
     body: Vec<u8>,
 }
 
@@ -2279,7 +2581,16 @@ fn read_request(stream: &mut TcpStream) -> std::io::Result<Request> {
     let method = parts.next().unwrap_or("").to_string();
     let path = parts.next().unwrap_or("/").to_string();
     let mut content_length = 0usize;
+    let mut host = None;
+    let mut origin = None;
     for line in lines {
+        if let Some((key, value)) = line.split_once(':') {
+            if key.eq_ignore_ascii_case("host") {
+                host = Some(value.trim().to_string());
+            } else if key.eq_ignore_ascii_case("origin") {
+                origin = Some(value.trim().to_string());
+            }
+        }
         if let Some(rest) = line.to_ascii_lowercase().strip_prefix("content-length:") {
             content_length = rest.trim().parse().unwrap_or(0);
         }
@@ -2299,18 +2610,19 @@ fn read_request(stream: &mut TcpStream) -> std::io::Result<Request> {
         body.extend_from_slice(&tmp[..n]);
     }
     body.truncate(content_length);
-    Ok(Request { method, path, body })
+    Ok(Request { method, path, host, origin, body })
 }
 
-fn write_response(stream: &mut TcpStream, status: u16, content_type: &str, body: &[u8]) -> std::io::Result<()> {
+fn write_response(stream: &mut TcpStream, status: u16, content_type: &str, extra: &str, body: &[u8]) -> std::io::Result<()> {
     let reason = match status {
         200 => "OK",
         400 => "Bad Request",
+        403 => "Forbidden",
         404 => "Not Found",
         _ => "Error",
     };
     let header = format!(
-        "HTTP/1.1 {status} {reason}\r\nContent-Type: {content_type}\r\nContent-Length: {}\r\nCache-Control: no-store\r\nConnection: close\r\n\r\n",
+        "HTTP/1.1 {status} {reason}\r\nContent-Type: {content_type}\r\nContent-Length: {}\r\nCache-Control: no-store\r\n{extra}Connection: close\r\n\r\n",
         body.len()
     );
     stream.write_all(header.as_bytes())?;
@@ -2321,6 +2633,44 @@ fn write_response(stream: &mut TcpStream, status: u16, content_type: &str, body:
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn answers_only_its_own_page() {
+        let host = Some("127.0.0.1:47321");
+        assert!(from_this_page(host, None));
+        assert!(from_this_page(host, Some("http://127.0.0.1:47321")));
+        assert!(from_this_page(Some("localhost:47321"), Some("http://localhost:47321")));
+        assert!(!from_this_page(host, Some("https://example.com")));
+        assert!(!from_this_page(host, Some("http://127.0.0.1:8083")));
+        assert!(!from_this_page(host, Some("null")));
+        assert!(!from_this_page(Some("example.com:47321"), None));
+        assert!(!from_this_page(Some("example.com"), None));
+    }
+
+    #[test]
+    fn opens_the_page_the_program_named() {
+        assert_eq!(app_url(80, ""), "http://127.0.0.1:80/");
+        assert_eq!(app_url(8081, "on http://127.0.0.1:8081\nDocs: http://127.0.0.1:8081/docs.\n"), "http://127.0.0.1:8081/docs");
+        assert_eq!(app_url(8081, "http://127.0.0.1:9000/other"), "http://127.0.0.1:8081/");
+        assert_eq!(app_url(8081, "http://127.0.0.1:80812/other"), "http://127.0.0.1:8081/");
+    }
+
+    #[test]
+    fn lists_only_what_a_run_wrote() {
+        let dir = std::env::temp_dir().join(format!("strand-written-{}", std::process::id()));
+        fs::create_dir_all(dir.join("out")).unwrap();
+        fs::write(dir.join("main.strand"), "print(1)").unwrap();
+        fs::write(dir.join("old.csv"), "a").unwrap();
+        let before = file_marks(&dir);
+        fs::write(dir.join("old.csv"), "a,b").unwrap();
+        fs::write(dir.join("out/page.html"), "x").unwrap();
+        fs::write(dir.join("main.exe"), "x").unwrap();
+        fs::write(dir.join("main.c"), "x").unwrap();
+        let mut got = written_files(&dir, &before);
+        got.sort();
+        let _ = fs::remove_dir_all(&dir);
+        assert_eq!(got, ["old.csv", "out/page.html"]);
+    }
 
     #[test]
     fn parses_json_fields_without_taking_text_inside_source() {
@@ -2356,6 +2706,14 @@ mod tests {
         assert!(!valid_source("../hi.py"));
         assert!(valid_notebook("notes.snb"));
         assert!(!valid_notebook("notes.strand"));
+    }
+
+    #[test]
+    fn a_source_outside_ascii_is_scanned_by_bytes() {
+        assert_eq!(shown_source("name = '😀'\n"), "name = '😀'\nprint(name)\n");
+        assert_eq!(shown_source("a='日本'\nprint(a)\n"), "a='日本'\nprint(a)\n");
+        assert_eq!(percent_decode("caf%C3%A9"), "café");
+        assert_eq!(percent_decode("%é"), "%é");
     }
 
     #[test]

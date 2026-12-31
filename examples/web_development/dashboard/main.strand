@@ -131,7 +131,7 @@ server.get('/api/export.csv', handle_export_csv)
 server.get('/api/chart/revenue.svg', handle_chart_svg)
 server.get('/api/chart/revenue.png', handle_chart_png)
 
-if env('STRAND_DASH_TEST').eq('1') or env('STRAND_NAV').eq('1'):
+if env('STRAND_DASH_TEST').eq('1'):
   port = server.start(0)
   base = 'http://127.0.0.1:' + to_text(port)
 
@@ -140,7 +140,7 @@ if env('STRAND_DASH_TEST').eq('1') or env('STRAND_NAV').eq('1'):
   csv_west = http_get(base + '/api/export.csv?region=West&category=Software')
   svg_live = http_get(base + '/api/chart/revenue.svg?region=North')
 
-  print(format('DASH_ALL_OK={}', html_all.contains('Strand Executive Sales Dashboard') and html_all.contains('Quarterly Revenue') and html_all.contains('sd-table')))
+  print(format('DASH_ALL_OK={}', html_all.contains('Strand Executive Sales Dashboard') and html_all.contains('Quarterly Revenue') and html_all.contains('Download SVG</button>') and html_all.contains('sd-table')))
   print(format('DASH_FILTER_OK={}', html_west.contains('value="West" selected') and html_west.contains('$69700')))
   print(format('CSV_EXPORT_OK={}', csv_west.contains('order_id,quarter,region,category,revenue') and csv_west.contains('West,Software') and not csv_west.contains('North')))
   print(format('SVG_LIVE_OK={}', svg_live.contains('<svg') and svg_live.contains('Quarterly Revenue')))

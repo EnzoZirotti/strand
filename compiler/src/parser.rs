@@ -1085,7 +1085,10 @@ impl<'a> Parser<'a> {
                 };
                 args.insert(0, left);
                 let span = name_tok.span;
+                // text.replace(find, repl), or sheet.replace(column, find, repl).
+                let text_replace = name_tok.text == "replace" && args.len() == 3;
                 let name = data_method(&name_tok.text)
+                    .map(|name| if text_replace { "text_replace" } else { name })
                     .map(|name| name.to_string())
                     .unwrap_or(name_tok.text);
                 left = Expr {

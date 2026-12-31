@@ -97,7 +97,7 @@ fn programs_match_their_expected_output() {
         ("records.strand", "[\"section\", \"key\", \"value\"]\n[\"pet\", \"name\", \"ada\"]\n[\"name\", \"n\"]\n[\"ada\", \"1\"]\nyes\n[\"a\", \"b\"]\n"),
         (
             "open_kinds.strand",
-            "hello\nprint(1)\n\nprint(8)\n\npub fn main() void {}\n\n[\"name\", \"n\"]\n[\"ada\", \"2\"]\n2\n[\"a\", \"b\"]\n[\"section\", \"key\", \"value\"]\n[\"pet\", \"name\", \"ada\"]\n[\"name\"]\n[\"ada\"]\n[\"name\", \"n\"]\n[\"ada\", \"2\"]\n[\"name\", \"n\"]\n[\"ada\", \"2\"]\n[\"name\", \"size\"]\n[\"note.txt\", \"6\"]\ninside\nHello Ada\nHello Ada\nHello Ada\n3\n3\ncustom\nAda\n0\nname,n\nada,2\n\n",
+            "hello\nprint(1)\n\nprint(8)\n\npub fn main() void {}\n\n[\"name\", \"n\"]\n[\"ada\", \"2\"]\n2\n[\"a\", \"b\"]\n[\"section\", \"key\", \"value\"]\n[\"pet\", \"name\", \"ada\"]\n[\"name\"]\n[\"ada\"]\n[\"name\", \"n\"]\n[\"ada\", \"2\"]\n[\"name\", \"n\"]\n[\"ada\", \"2\"]\n[\"name\", \"size\"]\n[\"note.txt\", \"6\"]\ninside\nHello Ada\nHello Ada\nHello Ada\n3\n3\ncustom\nAda\n0\n[\"name\", \"n\"]\n[\"ada\", \"2\"]\n",
         ),
         (
             "run_kinds.strand",
@@ -2654,9 +2654,13 @@ fn native_viz_and_dashboard() {
             && line_html.contains("sv-leg")
             && line_html.contains("wheel")
             && line_html.contains("Reset Zoom")
+            && line_html.contains("Download SVG</button></div>")
     );
     let dash_html = fs::read_to_string(viz_temp.join("gallery_dashboard.html")).unwrap();
     assert!(dash_html.contains("Strand Native Visualization Gallery") && dash_html.contains("sd-table") && dash_html.contains("Export CSV"));
+    // Each chart sits in a card whose markup is complete, or the browser shows its labels as text.
+    assert_eq!(dash_html.matches("class=\"sv-card\"").count(), 5);
+    assert_eq!(dash_html.matches("Download SVG</button></div><div style=\"width:100%;overflow:auto\"><svg").count(), 5);
     let _ = fs::remove_dir_all(&viz_temp);
 
     // 2) End-to-end compile & run of examples/web_development/dashboard (STRAND_DASH_TEST=1)
@@ -3511,6 +3515,54 @@ fn main() -> i32 {
     }
 
     let _ = fs::remove_dir_all(&temp);
+}
+
+#[test]
+fn text_replace_and_text_outside_ascii() {
+    if cc().is_none() {
+        eprintln!("skipping run tests: clang is not installed");
+        return;
+    }
+    let temp = std::env::temp_dir().join(format!("strand-utf8-{}", std::process::id()));
+    let _ = fs::remove_dir_all(&temp);
+    fs::create_dir_all(&temp).unwrap();
+    fs::write(temp.join("names.csv"), "name,n\nZoë,2\n").unwrap();
+    let src = temp.join("utf8.strand");
+    // The letters after é are hex digits, which must not join its C escape.
+    fs::write(
+        &src,
+        "note = 'hello hello'\nprint(note.replace('hello', 'jello'))\n\
+         word = 'éabc 日本 😀'\nprint(word)\nprint('é'.len())\nprint(r'C:\\né')\n\
+         sheet = open_file('names.csv')\nprint(sheet[1, 0])\n\
+         sheet.replace('name', 'Zoë', 'Ada')\nprint(sheet[1, 0])\n",
+    )
+    .unwrap();
+    let exe = temp.join("utf8.exe");
+    compile(&src, &exe);
+    assert_eq!(run(&exe, &temp), "jello hello\néabc 日本 😀\n2\nC:\\né\nZoë\nAda\n");
+    let _ = fs::remove_dir_all(&temp);
+}
+
+#[test]
+fn notebook_cell_prints_more_than_a_pipe_holds() {
+    use std::io::{Read, Write};
+    if cc().is_none() {
+        eprintln!("skipping run tests: clang is not installed");
+        return;
+    }
+    let source = "for i in range(20000): print(i)\n";
+    let mut kernel = Command::new(env!("CARGO_BIN_EXE_strand-nav"))
+        .arg("--kernel")
+        .stdin(std::process::Stdio::piped())
+        .stdout(std::process::Stdio::piped())
+        .spawn()
+        .expect("start the kernel");
+    write!(kernel.stdin.as_mut().unwrap(), "RUN {} 20\n{source}QUIT\n", source.len()).unwrap();
+    let mut reply = String::new();
+    kernel.stdout.as_mut().unwrap().read_to_string(&mut reply).unwrap();
+    kernel.wait().unwrap();
+    assert!(reply.contains("\nCODE 0\n"), "{}", &reply[..reply.len().min(400)]);
+    assert!(reply.contains("\n19999\n"), "the last line is missing");
 }
 
 #[test]

@@ -57,12 +57,16 @@ The app opens a browser. Projects are folders under `.strand/projects` in your h
 | Check | Typecheck the open file. Nothing is linked or run. |
 | Emit C | Write the generated C, and CUDA when the program uses the GPU. |
 | Build | Link a native executable next to the file. It does not run it. |
-| Run | Build, then run the program and show its output. A Strand program stops after 20 seconds. |
-| Guide | Open [docs/language.md](docs/language.md) inside the app. |
+| Run | Build, then run the program and show its output. A program stops after 20 seconds unless `"timeout"` in `project.json` says otherwise. |
+| Stop | End a running web app. It is there while one runs. |
+
+The Preview tab shows what a program made. A web app opens there and runs until you press Stop, run again, or leave the project. A report written as HTML opens there after the run. Charts saved as SVG or PNG appear under the printed output, and every file the run wrote is listed below that.
+
+Ctrl+K searches projects, files, commands, templates, and the guide. Ctrl+B collapses the sidebar and Ctrl+J collapses the output panel. Documentation in the sidebar is [docs/language.md](docs/language.md).
 
 Hover a button for the same note. Run is the everyday button. Build is the one to use when you want the executable and do not want the program to start.
 
-The gauge at the top is the program that just finished, and that process only. The green arc is its share of the CPU cores. 100% means every CPU core was busy for the whole run. When a GPU is present, the amber arc is how much of the run its kernels occupied.
+The gauge on the output panel is the program that just finished, and that process only. The green arc is its share of the CPU cores. 100% means every CPU core was busy for the whole run. When a GPU is present, the amber arc is how much of the run its kernels occupied.
 
 ## The language
 
@@ -200,7 +204,7 @@ Every file in [examples/](examples/) compiles. These are the ones to read first:
 2. `compiler/src/parser.rs` builds the syntax tree in `ast.rs`.
 3. `compiler/src/check.rs` typechecks it and lowers it to the IR in `ir.rs`.
 4. `compiler/src/codegen.rs` writes C, and CUDA when the program uses the GPU.
-5. `compiler/src/lib.rs` asks `gcc` or `clang` to compile that C with the runtime. If the program uses the GPU and `nvcc` exists, `nvcc` does the link instead.
+5. `compiler/src/lib.rs` asks `gcc` or `clang` to compile that C with the runtime. If the program uses the GPU and `nvcc` exists, `nvcc` does the link instead. The runtime is compiled once and its objects are kept in `%LOCALAPPDATA%\strand\runtime` (`~/.cache/strand/runtime` elsewhere). An edit under `runtime/` or a different compiler makes a new set.
 
 The runtime linked into every program is `runtime/strand_rt.c`, plus `strand_files.c`, `strand_extra.c`, `strand_model.c`, and `strand_office.c`. GPU kernels are in `runtime/strand_gpu.cu`. Declarations shared with the generated code are in `runtime/strand_rt.h`.
 

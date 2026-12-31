@@ -105,4 +105,4 @@ else: print(gone)
 path = 'scores.csv'
 exported = open_file(path)
 print(exported)
-data.free(exported)
+exported.free()

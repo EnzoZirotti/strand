@@ -1,5 +1,8 @@
-// Answers one request, then returns. Open http://127.0.0.1:8080/ while this runs.
-// A request whose text contains json, such as http://127.0.0.1:8080/json, is answered as JSON.
+// Answers one request, then returns. Open the printed address while this runs.
+// A request whose text contains json, such as /json at the end of the address, is answered as JSON.
 sheet = table.parse('name,n\nada,2\nbea,5\n', 'csv')
-ok = serve(8080, sheet)
+port = 8080
+if env('PORT').len() > 0: port = to_int(env('PORT'))
+print(format('Open http://127.0.0.1:{}/', port))
+ok = serve(port, sheet)
 print(ok)

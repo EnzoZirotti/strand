@@ -766,8 +766,8 @@ char *strand_csv_chart(const void *table, const char *kind, int64_t col, int64_t
             n++;
         }
         int64_t shown = 0;
-        int width = n > 0 ? 520 / (int)n : 36;
-        if (width > 48) width = 48;
+        int width = n > 0 ? 544 / (int)n - 4 : 36;
+        if (width > 132) width = 132;
         for (int64_t r = start; r < rows && shown < 24; r++) {
             double height;
             if (!num_at(table, r, col2, &height)) continue;
@@ -860,8 +860,8 @@ char *strand_csv_chart(const void *table, const char *kind, int64_t col, int64_t
                 return svg_note("no values");
             }
             int64_t peak = hits[0] > 0 ? hits[0] : 1;
-            int width = 520 / n;
-            if (width > 48) width = 48;
+            int width = 544 / n - 6;
+            if (width > 132) width = 132;
             for (int i = 0; i < n; i++) {
                 int x = 56 + i * (width + 6);
                 int h = (int)((double)hits[i] / (double)peak * 230.0);

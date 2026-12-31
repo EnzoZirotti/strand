@@ -217,7 +217,7 @@ map.free(rs)
 map.free(ls)
 map.free(as_map)
 
-if env('STRAND_AUTH_TEST').eq('1') or env('STRAND_NAV').eq('1'):
+if env('STRAND_AUTH_TEST').eq('1'):
   // Register viewer + admin
   r1 = server.dispatch('POST', '/auth/register', 'Content-Type: application/json\r\n', '{"username":"alice","email":"alice@example.com","password":"password123","role":"viewer"}')
   r2 = server.dispatch('POST', '/auth/register', 'Content-Type: application/json\r\n', '{"username":"boss","email":"boss@example.com","password":"supersecret99","role":"admin"}')
@@ -275,6 +275,7 @@ port_str = env('PORT')
 port = 8082
 if port_str.len() > 0: port = to_int(port_str)
 print(format('Strand Auth & RBAC API running on http://127.0.0.1:{}', port))
+print(format('Interactive API Docs: http://127.0.0.1:{}/docs', port))
 server.listen(port)
 server.free()
 conn.close()

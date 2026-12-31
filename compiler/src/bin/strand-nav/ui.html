@@ -24,28 +24,18 @@
   html, body { height: 100%; margin: 0; }
   body {
     display: grid;
-    grid-template-columns: 228px minmax(0, 1fr);
-    grid-template-rows: auto minmax(0, 1fr);
+    grid-template-columns: 224px minmax(0, 1fr);
+    grid-template-rows: minmax(0, 1fr);
     color: var(--text);
     background: var(--paper);
     font: 15px/1.45 "Segoe UI", sans-serif;
   }
-  .speedbar {
-    grid-column: 1 / -1;
-    display: flex;
-    align-items: center;
-    gap: 18px;
-    padding: 8px 16px;
-    background: #0c1612;
-    color: #d7eee2;
-    border-bottom: 1px solid #24362c;
-  }
-  .gauge { display: flex; align-items: center; gap: 8px; min-width: 168px; }
+  .gauge { display: flex; align-items: center; gap: 8px; flex: none; }
   .gauge svg { display: block; }
-  .gauge-read { display: flex; flex-direction: column; line-height: 1.15; }
-  .gauge-read strong { font-size: 16px; font-weight: 650; }
-  .gauge-read span, .run-stats { color: #8eaa9b; font-size: 12px; }
-  .run-stats { min-width: 0; }
+  .gauge-read { display: flex; align-items: baseline; gap: 6px; white-space: nowrap; }
+  .gauge-read strong { font-size: 14px; font-weight: 650; color: #f7fffb; }
+  .gauge-read span, .run-stats { color: #a9c4b6; font-size: 12px; }
+  .run-stats { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
   button, input, select { font: inherit; color: inherit; }
   button { cursor: pointer; }
   button:focus-visible, input:focus-visible, select:focus-visible, textarea:focus-visible {
@@ -63,16 +53,31 @@
   .brand h1 { font-size: 16px; margin: 0; letter-spacing: 0.08em; }
   .brand p { margin: 2px 0 0; color: #8eaa9b; font-size: 12px; }
   aside nav { display: flex; flex-direction: column; gap: 4px; padding: 8px; }
-  aside nav button {
+  aside nav button, .aside-tool {
+    display: flex;
+    align-items: center;
+    gap: 12px;
+    width: 100%;
     text-align: left;
     background: transparent;
-    color: #d7eee2;
+    color: #c3dccf;
     border: 0;
     border-radius: 8px;
     padding: 9px 12px;
+    white-space: nowrap;
   }
-  aside nav button.active, aside nav button:hover { background: #1b3328; }
-  .aside-foot { margin-top: auto; padding: 14px 16px 18px; color: #8eaa9b; font-size: 12px; }
+  aside svg.icon { flex: none; width: 18px; height: 18px; fill: none; stroke: currentColor; stroke-width: 1.8; stroke-linecap: round; stroke-linejoin: round; }
+  aside nav button:hover, .aside-tool:hover { background: #172b21; color: white; }
+  aside nav button.active { background: #21402f; color: white; font-weight: 650; box-shadow: inset 3px 0 0 #3dbe78; }
+  aside nav hr { width: 100%; border: 0; border-top: 1px solid #24362c; margin: 6px 0; }
+  .finder { margin: 4px 8px; width: auto; border: 1px solid #345444; background: #0c1612; }
+  .finder kbd { margin-left: auto; }
+  kbd {
+    font: 12px/1.4 "Segoe UI", sans-serif; padding: 1px 6px; border-radius: 5px;
+    border: 1px solid #345444; background: #14221c; color: #c3dccf; white-space: nowrap;
+  }
+  .aside-end { margin-top: auto; padding: 8px; }
+  .aside-foot { padding: 6px 12px 10px; color: #a9c4b6; font-size: 12px; white-space: nowrap; overflow: hidden; }
   .dot { display: inline-block; width: 8px; height: 8px; border-radius: 50%; margin-right: 6px; }
   .dot.ok { background: #3dbe78; }
   .dot.bad { background: #e06c6c; }
@@ -97,8 +102,41 @@
     padding: 7px 12px;
     border: 1px solid transparent;
   }
-  .card button, .primary { margin-top: auto; align-self: flex-start; background: var(--green); color: white; }
-  .card button:hover, .primary:hover { background: var(--green-dark); }
+  .card button, .primary { background: var(--green-dark); color: white; }
+  .card button { margin-top: auto; align-self: flex-start; }
+  .card button:hover, .primary:hover { background: #185636; }
+  .page-head { display: flex; justify-content: space-between; align-items: flex-start; gap: 16px; }
+  .page-head .primary { flex: none; margin-top: 4px; }
+  .section-head { display: flex; justify-content: space-between; align-items: baseline; gap: 12px; }
+  .link { background: transparent; border: 0; padding: 4px 6px; border-radius: 6px; color: var(--green-dark); font-weight: 650; }
+  .link:hover { text-decoration: underline; }
+  .empty { color: var(--muted); margin: 0; padding: 18px; border: 1px dashed #b9cbc1; border-radius: 12px; }
+  .filter { display: flex; align-items: center; gap: 12px; margin: 0 0 14px; }
+  .filter input { flex: 1; max-width: 420px; }
+  .filter span { color: var(--muted); font-size: 13px; }
+  .hint { color: var(--muted); font-size: 13px; margin: 0; }
+  dialog { border: 0; border-radius: 14px; padding: 0; color: var(--text); background: var(--card); box-shadow: 0 24px 64px rgba(8, 20, 14, 0.4); }
+  dialog::backdrop { background: rgba(8, 20, 14, 0.5); }
+  #create-dialog { width: min(480px, calc(100vw - 32px)); }
+  #create-dialog form { display: flex; flex-direction: column; gap: 14px; padding: 22px 24px; }
+  #create-dialog h2 { margin: 0; font-size: 20px; }
+  #create-dialog input, #create-dialog select { width: 100%; }
+  #create-dialog .error { margin: 0; }
+  .dialog-actions { display: flex; justify-content: flex-end; gap: 8px; }
+  #palette { width: min(620px, calc(100vw - 32px)); margin-top: 12vh; overflow: hidden; }
+  #palette input { width: 100%; border: 0; border-bottom: 1px solid var(--line); border-radius: 0; padding: 15px 18px; font-size: 16px; outline: none; }
+  #palette-list { max-height: min(420px, 56vh); overflow: auto; padding: 6px; }
+  #palette-list .group { padding: 10px 12px 4px; font-size: 12px; font-weight: 650; color: var(--muted); }
+  #palette-list .item { display: flex; align-items: center; justify-content: space-between; gap: 12px; padding: 8px 12px; border-radius: 8px; cursor: pointer; }
+  #palette-list .item span:first-child { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+  #palette-list .item .meta { flex: none; max-width: 50%; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; color: var(--muted); font-size: 12px; }
+  #palette-list .item.on { background: #dcefe4; }
+  #palette-list .none { padding: 18px 12px; color: var(--muted); }
+  .palette-foot { display: flex; gap: 16px; padding: 8px 18px; border-top: 1px solid var(--line); color: var(--muted); font-size: 12px; }
+  #toast {
+    position: fixed; z-index: 50; left: 50%; bottom: 40px; transform: translateX(-50%); max-width: min(520px, calc(100vw - 32px));
+    padding: 10px 16px; border-radius: 10px; background: #10211a; color: white; border: 1px solid #e0a3a3; box-shadow: 0 12px 32px rgba(0, 0, 0, 0.35);
+  }
   .ghost { background: white; border-color: var(--line); }
   .danger { background: white; color: var(--danger); border-color: #e4c1c1; }
   h2.section { margin: 28px 0 10px; font-size: 18px; }
@@ -124,7 +162,6 @@
     padding: 6px 12px;
   }
   .file { border-radius: 8px; }
-  form.create { display: flex; flex-wrap: wrap; gap: 10px; align-items: end; margin-top: 12px; }
   label { display: flex; flex-direction: column; gap: 4px; font-size: 13px; color: var(--muted); }
   input, select {
     background: white;
@@ -133,7 +170,6 @@
     padding: 8px 10px;
     min-width: 180px;
   }
-  form.create select { width: 280px; max-width: 100%; }
   .error { color: var(--danger); min-height: 1.2em; margin: 8px 0 0; }
   table { width: 100%; border-collapse: collapse; background: white; border-radius: 12px; overflow: hidden; }
   th, td { text-align: left; padding: 8px 10px; border-bottom: 1px solid var(--line); vertical-align: top; }
@@ -141,8 +177,11 @@
   code, .mono { font-family: "Cascadia Code", Consolas, monospace; font-size: 13px; }
   p code, td code, li code { background: #e7f2eb; border-radius: 4px; padding: 0 4px; }
   .envs { display: flex; flex-direction: column; gap: 10px; }
-  .env { display: flex; justify-content: space-between; gap: 12px; align-items: center; }
-  .env .row, .toolbar .row { display: flex; gap: 8px; }
+  .env { display: grid; grid-template-columns: minmax(0, 1fr) auto; gap: 4px 12px; align-items: center; padding: 12px 16px; }
+  .env h3 { overflow: hidden; text-overflow: ellipsis; }
+  .env p { font-size: 13px; }
+  .env .row { display: flex; gap: 8px; }
+  .env .nest { grid-column: 1 / -1; padding-top: 8px; border-top: 1px solid var(--line); }
   .tools { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 14px; }
   .tool .state.ready { color: var(--green-dark); }
   .tool .state.missing { color: var(--danger); }
@@ -158,7 +197,8 @@
     overflow: auto;
   }
   .learn { display: grid; grid-template-columns: minmax(0, 760px) 200px; gap: 24px; padding: 28px 32px 64px; align-items: start; }
-  .doc-tabs { display: flex; gap: 8px; flex-wrap: wrap; margin: 0 0 18px; }
+  .doc-tabs { display: flex; gap: 8px; flex-wrap: wrap; margin: 0 0 18px; position: sticky; top: 0; z-index: 2; padding: 10px 0; background: var(--paper); }
+  .doc h2 { scroll-margin-top: 110px; }
   .doc-tabs button { background: white; border: 1px solid var(--line); border-radius: 999px; padding: 6px 14px; font-weight: 650; }
   .doc-tabs button.on { background: var(--green); border-color: var(--green); color: white; }
   .doc h1 { font-size: 32px; }
@@ -172,14 +212,28 @@
   #ide-welcome h2 { margin-bottom: 8px; }
   #ide-welcome p { color: #d7eee2; }
   #ide-welcome .chip { color: var(--green-dark); }
-  #ide-app { flex: 1; min-height: 0; display: grid; grid-template-rows: auto minmax(0, 1fr) minmax(260px, 40vh) auto; }
+  #ide-app { flex: 1; min-height: 0; display: grid; grid-template-columns: minmax(0, 1fr); grid-template-rows: auto minmax(0, 1fr) 7px var(--panel, 32vh) auto; }
+  #ide-app.panel-closed { grid-template-rows: auto minmax(0, 1fr) 0 auto auto; }
+  #ide-app.panel-closed .panel > .view { display: none; }
+  #splitter { background: #0c1612; border-top: 1px solid #24362c; cursor: row-resize; touch-action: none; position: relative; }
+  #splitter::after { content: ""; position: absolute; left: 50%; top: 2px; width: 40px; height: 3px; margin-left: -20px; border-radius: 2px; background: #345444; }
+  #splitter:hover::after, #splitter:focus-visible::after { background: #3dbe78; }
+  #splitter:focus-visible { outline: 2px solid #3dbe78; outline-offset: -1px; }
+  .panel-closed #splitter { visibility: hidden; }
   .toolbar {
     display: flex; gap: 8px; align-items: center; padding: 8px 12px;
     background: #0c1612; border-bottom: 1px solid #24362c;
   }
-  .toolbar .name { font-weight: 650; }
-  .toolbar .name { color: #f7fffb; }
-  .toolbar .file-label { color: #d7eee2; }
+  .toolbar button { flex: none; white-space: nowrap; }
+  .toolbar .rule { width: 1px; height: 22px; background: #345444; margin: 0 4px; }
+  .crumbs { display: flex; align-items: center; gap: 6px; min-width: 0; color: #a9c4b6; }
+  .crumbs button { background: transparent; border: 0; border-radius: 6px; padding: 5px 6px; color: #a9c4b6; }
+  .crumbs button:hover { background: #1c3328; color: white; }
+  .crumbs .name, .crumbs .file-label { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+  .crumbs .name { color: #d7eee2; }
+  .crumbs .file-label { color: #f7fffb; font-weight: 650; }
+  .icon-btn { width: 30px; height: 30px; padding: 0; border: 0; border-radius: 6px; background: transparent; color: #a9c4b6; font-size: 15px; line-height: 1; }
+  .icon-btn:hover { background: #1c3328; color: white; }
   .spacer { flex: 1; }
   .seg { display: flex; border: 1px solid #345444; border-radius: 8px; overflow: hidden; }
   .seg button { background: transparent; color: #f4fff8; border: 0; padding: 6px 10px; }
@@ -188,17 +242,29 @@
   .act:disabled { opacity: 0.55; cursor: default; }
   .act.primary { background: var(--green); border-color: var(--green); color: white; }
   .unsaved { color: #e3b341; font-size: 12px; }
-  .workspace { display: grid; grid-template-columns: 210px minmax(0, 1fr); min-height: 0; }
-  .tree { background: #0c1612; border-right: 1px solid #24362c; padding: 8px; overflow: auto; display: flex; flex-direction: column; gap: 4px; }
+  .act:hover:not(:disabled) { background: #28473a; }
+  .act.primary { background: var(--green-dark); border-color: #3dbe78; font-weight: 650; padding: 6px 18px; }
+  .act.primary:hover:not(:disabled) { background: #26804e; }
+  .act.armed { background: #6d2323; border-color: #e06c6c; }
+  .workspace { display: grid; grid-template-columns: 224px minmax(0, 1fr); min-height: 0; }
+  .tree { background: #0c1612; border-right: 1px solid #24362c; padding: 8px; min-height: 0; display: flex; flex-direction: column; gap: 6px; }
+  .tree h2 { margin: 2px 8px; font-size: 12px; font-weight: 650; color: #a9c4b6; }
+  #file-tree { flex: 1; min-height: 48px; overflow: auto; }
+  .tree .error { color: #ffb4b4; font-size: 13px; margin: 0; min-height: 0; }
+  .tree #remove-file { font-size: 13px; overflow: hidden; text-overflow: ellipsis; flex: none; }
+  .tree button.runlet { opacity: 0; }
+  .tree .node:hover button.runlet, .tree .node:focus-within button.runlet, .tree button.file.on + .runlet { opacity: 1; }
+  .tree button.file:hover, .tree button.folder:hover { background: #14261d; }
   .tree .node { display: flex; align-items: center; gap: 4px; }
   .tree button.folder, .tree button.file { display: block; width: 100%; text-align: left; background: transparent; color: #f4fff8; border: 0; border-radius: 6px; padding: 6px 8px; }
-  .tree button.file.on, .tree button.folder.on { background: #1c3328; }
+  .tree button.file { overflow: hidden; text-overflow: ellipsis; }
+  .tree button.file.on, .tree button.folder.on { background: #21402f; box-shadow: inset 3px 0 0 #3dbe78; }
   .tree button.runlet { flex: none; background: transparent; color: #b6f5cf; border: 1px solid #345444; border-radius: 6px; padding: 2px 6px; font-size: 12px; }
   .nest { margin-top: 8px; }
   .nest .node { display: flex; align-items: center; gap: 6px; }
   .nest button.folder, .nest button.file { background: transparent; border: 0; text-align: left; padding: 2px 0; color: var(--text); }
   .nest button.runlet { background: white; border: 1px solid var(--line); border-radius: 6px; padding: 2px 8px; font-size: 12px; }
-  .tree form { display: flex; gap: 4px; margin-top: auto; }
+  .tree form { display: flex; gap: 4px; flex: none; }
   .tree input { min-width: 0; flex: 1; background: #14221c; color: #f7fffb; border-color: #345444; }
   .stage { min-width: 0; min-height: 0; display: grid; }
   .cell-mark {
@@ -288,8 +354,14 @@
   .st { color: #ffd7a3; }
   .cm { color: #d5e6dc; }
   .nu { color: #ffc48a; }
-  .panel { background: #0c1612; border-top: 1px solid #24362c; display: grid; grid-template-rows: auto minmax(0, 1fr); min-height: 0; }
-  .tabs { display: flex; gap: 4px; padding: 4px 8px 0; }
+  .panel { background: #0c1612; display: grid; grid-template-rows: auto minmax(0, 1fr); min-height: 0; min-width: 0; }
+  .panel-closed .panel { grid-template-rows: auto; border-top: 1px solid #24362c; }
+  .panel-bar { display: flex; align-items: center; gap: 14px; padding-right: 8px; min-width: 0; border-bottom: 1px solid #24362c; }
+  .panel-bar .run-stats { flex: 1; text-align: right; }
+  .badge { display: inline-block; min-width: 18px; margin-left: 6px; padding: 0 5px; border-radius: 9px; background: #a83a3a; color: white; font-size: 12px; line-height: 18px; text-align: center; }
+  #output:empty::before { content: "Output appears here after a run. Press Ctrl+Enter to start one."; padding: 12px; color: #a9c4b6; font-family: "Segoe UI", sans-serif; font-size: 14px; }
+  .tabs { display: flex; gap: 4px; padding: 2px 8px 0; flex: none; }
+  .tabs button:hover { color: white; border-bottom-color: #345444; }
   .tabs button { background: transparent; color: #d7eee2; border: 0; border-bottom: 2px solid transparent; padding: 6px 10px; }
   .tabs button.on { color: white; border-bottom-color: var(--green); }
   .view { margin: 0; border-radius: 0; white-space: pre-wrap; min-height: 0; }
@@ -433,14 +505,40 @@
   .sheet-line > span.sel, table.sheet td.sel { box-shadow: inset 0 0 0 2px #1f6d42; background: #e5f6eb !important; }
   .chart-fig { margin: 8px 0; overflow: auto; }
   .chart-fig svg { max-width: 100%; height: auto; display: block; }
+  .chart-fig img { max-width: 100%; height: auto; display: block; background: white; }
+  .made { flex: none; display: flex; flex-wrap: wrap; gap: 6px; align-items: center; padding: 8px 12px 12px; color: #a9c4b6; font-size: 13px; }
+  .made button { background: #1c3328; color: #e9fff2; border: 1px solid #345444; border-radius: 999px; padding: 3px 11px; font-size: 13px; }
+  .made button:hover { background: #28483a; }
+  .panel > #preview { display: grid; grid-template-rows: auto minmax(0, 1fr); white-space: normal; overflow: hidden; padding: 0; }
+  .panel > #preview[hidden] { display: none; }
+  .preview-bar { display: flex; gap: 8px; align-items: center; padding: 6px 12px; min-width: 0; border-bottom: 1px solid #24362c; }
+  .preview-bar button, .preview-bar a { flex: none; background: transparent; color: #d7eee2; border: 1px solid #345444; border-radius: 6px; padding: 3px 10px; font-size: 13px; text-decoration: none; }
+  .preview-bar button:hover, .preview-bar a:hover { background: #1c3328; color: white; }
+  .preview-bar select { min-width: 0; max-width: 340px; background: #14221c; color: #f4fff8; border: 1px solid #345444; border-radius: 6px; padding: 3px 6px; font-size: 13px; }
+  .preview-bar .where { flex: 1; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; color: #a9c4b6; font-size: 13px; }
+  .live-dot { flex: none; width: 9px; height: 9px; border-radius: 50%; background: #3dbe78; }
+  .live-dot.off { background: #6d7f76; }
+  [hidden].live-dot, .preview-bar [hidden] { display: none; }
+  #preview-body { min-height: 0; min-width: 0; overflow: auto; display: flex; flex-direction: column; }
+  #preview-body iframe { flex: 1; width: 100%; min-height: 0; border: 0; background: white; }
+  #preview-body .picture { flex: 1; min-height: 0; display: flex; padding: 12px; }
+  #preview-body .picture img { margin: auto; max-width: 100%; max-height: 100%; background: white; }
+  #preview-body pre { margin: 0; padding: 10px 12px; color: #f4fff8; background: transparent; white-space: pre-wrap; }
+  #preview-body .note { margin: 0; padding: 14px 12px; color: #a9c4b6; }
+  #ide-app.panel-full { grid-template-rows: auto 0 0 minmax(0, 1fr) auto; }
+  #ide-app.panel-full .workspace, #ide-app.panel-full #splitter { visibility: hidden; overflow: hidden; min-height: 0; }
+  .act.stop { background: #8c2f2f; border-color: #8c2f2f; color: white; }
+  .act.stop:hover { background: #a83a3a; }
   #problems { padding: 8px 12px; overflow: auto; }
   #problems button { display: block; width: 100%; text-align: left; background: transparent; color: #ffb4b4; border: 0; padding: 4px 0; font-family: Consolas, monospace; font-size: 13px; }
   #problems .ok { color: #d7eee2; margin: 0; }
   .statusbar {
     display: flex; gap: 16px; align-items: center; padding: 4px 12px;
-    background: #0c1612; color: #d7eee2; font-size: 13px; border-top: 1px solid #24362c;
+    background: #0c1612; color: #d7eee2; font-size: 13px; border-top: 1px solid #24362c; white-space: nowrap;
   }
-  .mode-note { color: #d7eee2; font-size: 13px; }
+  .statusbar > span { flex: none; }
+  .statusbar #activity { flex: 1; min-width: 0; overflow: hidden; text-overflow: ellipsis; }
+  .mode-note { color: #a9c4b6; }
   #tip {
     position: fixed; z-index: 40; max-width: 260px;
     padding: 8px 10px; background: #0c1612; color: #f4fff8;
@@ -450,35 +548,39 @@
   }
   #tip[hidden] { display: none; }
   @media (max-width: 980px) {
-    .cards, .starters, .tools, .learn { grid-template-columns: 1fr; }
+    .cards, .starters, .tools, .learn { grid-template-columns: minmax(0, 1fr); }
     #doc-toc { position: static; }
   }
+  @media (max-width: 1240px) { .mode-note, .run-stats { display: none; } .panel-bar .gauge { margin-left: auto; } }
+  @media (min-width: 801px) {
+    body.rail { grid-template-columns: 60px minmax(0, 1fr); }
+    .rail .label, .rail .brand div, .rail .finder kbd, .rail .aside-foot .words { display: none; }
+    .rail .brand { justify-content: center; padding: 18px 0 12px; }
+    .rail aside nav button, .rail .aside-tool { justify-content: center; padding: 11px 0; }
+    .rail .aside-foot { text-align: center; padding: 6px 0 10px; }
+    .rail .dot { margin: 0; }
+  }
   @media (max-width: 800px) {
-    body { grid-template-columns: 1fr; grid-template-rows: auto minmax(0, 1fr); }
+    body { grid-template-columns: minmax(0, 1fr); grid-template-rows: auto minmax(0, 1fr); }
     aside { flex-direction: row; align-items: center; }
-    aside nav { flex-direction: row; }
-    .brand p, .aside-foot { display: none; }
-    .workspace { grid-template-columns: 1fr; }
-    .tree { max-height: 140px; }
+    aside nav { flex-direction: row; flex: 1; justify-content: space-around; }
+    aside nav button { justify-content: center; }
+    aside nav hr, .brand div, .aside-end, aside .label, .finder kbd { display: none; }
+    .brand { padding: 8px 12px; }
+    .finder { margin: 4px; }
+    .wrap { padding: 20px 16px 48px; }
+    .toolbar { flex-wrap: wrap; }
+    .workspace { grid-template-columns: minmax(0, 1fr); grid-template-rows: 190px minmax(0, 1fr); }
+    .env { grid-template-columns: minmax(0, 1fr); }
+    .statusbar .keys, .gauge-read span { display: none; }
+    .learn { padding: 12px 16px 48px; }
+    .doc-tabs { position: static; }
+    .doc h2 { scroll-margin-top: 12px; }
+    .doc table { display: block; overflow-x: auto; }
   }
 </style>
 </head>
 <body>
-<div class="speedbar">
-  <div class="gauge" title="Green is the CPU cores used by the last run. Amber is the GPU.">
-    <svg viewBox="0 0 120 68" width="92" height="52" aria-hidden="true">
-      <path d="M12 58 A 48 48 0 0 1 108 58" fill="none" stroke="#24362c" stroke-width="8" stroke-linecap="round"/>
-      <path id="cpu-arc" d="M12 58 A 48 48 0 0 1 108 58" fill="none" stroke="#3dbe78" stroke-width="8" stroke-linecap="round" stroke-dasharray="150.8" stroke-dashoffset="150.8"/>
-      <path id="gpu-track" d="M24 58 A 36 36 0 0 1 96 58" fill="none" stroke="#3a3424" stroke-width="6" stroke-linecap="round" hidden/>
-      <path id="gpu-arc" d="M24 58 A 36 36 0 0 1 96 58" fill="none" stroke="#e3b341" stroke-width="6" stroke-linecap="round" stroke-dasharray="113.1" stroke-dashoffset="113.1" hidden/>
-    </svg>
-    <div class="gauge-read">
-      <strong id="cpu-read">0%</strong>
-      <span id="cpu-cores">of all cores</span>
-    </div>
-  </div>
-  <div class="run-stats" id="run-stats">No run yet</div>
-</div>
 <aside>
   <div class="brand">
     <svg viewBox="0 0 32 32" width="28" height="28" aria-hidden="true">
@@ -490,43 +592,60 @@
       <p>Navigator</p>
     </div>
   </div>
-  <nav>
-    <button type="button" data-page="home" class="active">Home</button>
-    <button type="button" data-page="ide">IDE</button>
-    <button type="button" data-page="projects">Projects</button>
-    <button type="button" data-page="learn">Learning</button>
-    <button type="button" data-page="toolchain">Toolchain</button>
+  <button type="button" class="aside-tool finder" id="open-palette" title="Quick search (Ctrl+K)" aria-label="Quick search">
+    <svg class="icon" viewBox="0 0 24 24" aria-hidden="true"><circle cx="11" cy="11" r="6.5"/><path d="M16 16l4.5 4.5"/></svg>
+    <span class="label">Search</span><kbd>Ctrl K</kbd>
+  </button>
+  <nav aria-label="Primary">
+    <button type="button" data-page="home" class="active" title="Home" aria-current="page"><svg class="icon" viewBox="0 0 24 24" aria-hidden="true"><path d="M4 11l8-7 8 7v9h-5.5v-6h-5v6H4z"/></svg><span class="label">Home</span></button>
+    <button type="button" data-page="projects" title="Projects"><svg class="icon" viewBox="0 0 24 24" aria-hidden="true"><path d="M3 6h6l2 2.5h10V19H3z"/></svg><span class="label">Projects</span></button>
+    <button type="button" data-page="ide" title="Workspace"><svg class="icon" viewBox="0 0 24 24" aria-hidden="true"><path d="M8.5 7L3.5 12l5 5M15.5 7l5 5-5 5"/></svg><span class="label">Workspace</span></button>
+    <hr>
+    <button type="button" data-page="learn" title="Documentation"><svg class="icon" viewBox="0 0 24 24" aria-hidden="true"><path d="M12 6.5C10 5 7 4.5 3.5 5v13c3.500-.5 6.500 0 8.500 1.500 2-1.500 5-2 8.500-1.500V5C17 4.500 14 5 12 6.500zM12 6.500v13"/></svg><span class="label">Documentation</span></button>
+    <button type="button" data-page="toolchain" title="Toolchain"><svg class="icon" viewBox="0 0 24 24" aria-hidden="true"><rect x="6" y="6" width="12" height="12" rx="2"/><path d="M9.500 2.500V6M14.500 2.500V6M9.500 18v3.500M14.500 18v3.500M2.500 9.500H6M2.500 14.500H6M18 9.500h3.500M18 14.500h3.500"/></svg><span class="label">Toolchain</span></button>
   </nav>
-  <div class="aside-foot" id="aside-status">Looking for a C compiler…</div>
+  <div class="aside-end">
+    <button type="button" class="aside-tool" id="toggle-rail" title="Collapse sidebar (Ctrl+B)" aria-label="Collapse sidebar">
+      <svg class="icon" viewBox="0 0 24 24" aria-hidden="true"><rect x="3.500" y="5" width="17" height="14" rx="2"/><path d="M9.500 5v14"/></svg><span class="label">Collapse</span>
+    </button>
+    <div class="aside-foot" id="aside-status">Looking for a C compiler…</div>
+  </div>
 </aside>
 <main>
   <section id="page-home">
     <div class="wrap">
-      <h1>Strand</h1>
-      <p class="lede">A general-purpose compiled language for systems, data, web services, visualization, scientific computing, machine learning, and GPU kernels — built into standalone native binaries with zero external runtime dependencies.</p>
-      <h2 class="section">Start a project</h2>
-      <form class="create" id="create-form">
-        <label>Name <input id="new-name" name="name" autocomplete="off" required pattern="[A-Za-z][A-Za-z0-9_-]{0,40}" title="A letter, then letters, digits, _ or -"></label>
-        <label>Start from
-          <select id="new-example"><option value="">Empty program</option></select>
-        </label>
-        <button class="primary" type="submit">Create and open</button>
-      </form>
-      <p class="error" id="create-error"></p>
-      <h2 class="section">Projects</h2>
-      <div class="chips" id="home-projects"></div>
-      <h2 class="section">Try a program</h2>
-      <p class="lede">Each one opens in the IDE. The full list is in Start from.</p>
+      <div class="page-head">
+        <div>
+          <h1>Strand</h1>
+          <p class="lede">Build native programs for data, web, science, and GPU work.</p>
+        </div>
+        <button type="button" class="primary" id="home-new">New project</button>
+      </div>
+      <div class="section-head">
+        <h2 class="section" id="home-heading">Recent projects</h2>
+        <button type="button" class="link" id="home-all">View all projects</button>
+      </div>
+      <div class="starters" id="home-projects"></div>
+      <h2 class="section">Templates</h2>
+      <p class="lede">Each template opens as a new project that you can edit.</p>
       <div class="starters" id="example-chips"></div>
     </div>
   </section>
 
   <section id="page-projects" hidden>
     <div class="wrap">
-      <h1>Projects</h1>
-      <p class="lede">A parallel for uses the CPU and the GPU together when nvcc is installed. Use <code>import 'helpers'</code> to share code across files. Files live in <span id="project-root" class="mono"></span></p>
-      <button type="button" class="primary" id="projects-new">New project</button>
-      <div class="envs" id="project-list" style="margin-top:16px"></div>
+      <div class="page-head">
+        <div>
+          <h1>Projects</h1>
+          <p class="lede">Stored in <span id="project-root" class="mono"></span></p>
+        </div>
+        <button type="button" class="primary" id="projects-new">New project</button>
+      </div>
+      <div class="filter">
+        <input type="search" id="project-filter" placeholder="Filter by name or template" aria-label="Filter projects" autocomplete="off">
+        <span id="project-count" role="status"></span>
+      </div>
+      <div class="envs" id="project-list"></div>
     </div>
   </section>
 
@@ -568,36 +687,42 @@ strand-nav</pre>
 
   <section id="page-ide" hidden>
     <div id="ide-welcome">
-      <h2>No project is open</h2>
-      <p>Choose a project to edit. Close project clears the editor and its files.</p>
-      <div class="chips" id="welcome-projects"></div>
-      <p><button type="button" class="primary" id="welcome-create">Create a project</button></p>
+      <h2>No project open</h2>
+      <p>Pick up a recent project, or create a new one.</p>
+      <div class="chips" id="welcome-projects" style="justify-content:center"></div>
+      <p><button type="button" class="primary" id="welcome-create">New project</button></p>
     </div>
     <div id="ide-app" hidden>
       <div class="toolbar">
-        <span class="name" id="ide-project"></span>
-        <button type="button" class="act" id="close-project" data-tip="Leave this project. The editor, file list, and output clear so another project can open.">Close project</button>
-        <span class="file-label" id="ide-file">main.strand</span>
+        <nav class="crumbs" aria-label="Breadcrumb">
+          <button type="button" data-page="projects">Projects</button>
+          <span aria-hidden="true">/</span>
+          <span class="name" id="ide-project"></span>
+          <span aria-hidden="true">/</span>
+          <span class="file-label" id="ide-file">main.strand</span>
+        </nav>
         <span class="unsaved" id="dirty" hidden>Unsaved</span>
+        <button type="button" class="icon-btn" id="close-project" aria-label="Close project" data-tip="Close this project. Your edits are saved first.">✕</button>
         <span class="spacer"></span>
-        <span class="mode-note" id="mode-note"></span>
         <button type="button" class="act" id="check" data-tip="Typecheck this file. Nothing is linked or run.">Check</button>
         <button type="button" class="act" id="emit" data-tip="Write the generated C, and CUDA when this program uses the GPU. Does not link.">Emit C</button>
         <button type="button" class="act" id="build" data-tip="Link a native executable next to this file. Does not run it.">Build</button>
-        <button type="button" class="act primary" id="run" data-tip="Build, then run it and show the output. A Strand program stops after 20 seconds.">Run</button>
-        <button type="button" class="act" id="continue" data-tip="Resume the program paused on a breakpoint." hidden>Continue</button>
+        <span class="rule" aria-hidden="true"></span>
         <button type="button" class="act" id="restart" data-tip="Clear this notebook so the next cell starts fresh." hidden>Restart</button>
-        <button type="button" class="act" data-page="learn" data-tip="Open the language guide.">Guide</button>
+        <button type="button" class="act" id="continue" data-tip="Resume the program paused on a breakpoint." hidden>Continue</button>
+        <button type="button" class="act stop" id="stop" data-tip="Stop the app that is running." hidden>Stop</button>
+        <button type="button" class="act primary" id="run" data-tip="Build, then run it and show the output (Ctrl+Enter). A web app keeps running until you stop it. Anything else has a time limit, 20 seconds unless project.json sets another.">Run</button>
       </div>
       <div class="workspace">
         <div class="tree">
+          <h2>Files</h2>
           <div id="file-tree"></div>
+          <p class="error" id="tree-error" role="alert"></p>
           <form id="new-file-form">
-            <input id="new-file-name" placeholder="notes.snb or other.strand" autocomplete="off">
+            <input id="new-file-name" placeholder="New file name" aria-label="New file name" title="A name without an extension becomes a .strand file. Use .snb for a notebook." autocomplete="off">
             <button type="submit" class="act">Add</button>
           </form>
-          <button type="button" class="act" id="remove-file">Remove file</button>
-          <p class="error" id="tree-error"></p>
+          <button type="button" class="act" id="remove-file">Delete file</button>
         </div>
         <div class="stage">
         <div class="editor" id="editor-pane">
@@ -610,28 +735,78 @@ strand-nav</pre>
         <div id="notebook" class="notebook" hidden></div>
         </div>
       </div>
+      <div id="splitter" role="separator" aria-orientation="horizontal" aria-label="Resize output panel" tabindex="0"></div>
       <div class="panel">
+        <div class="panel-bar">
         <div class="tabs">
-          <button type="button" id="tab-problems" data-tab="problems" data-tip="Errors from the last check or build.">Problems</button>
+          <button type="button" id="tab-problems" data-tab="problems" data-tip="Errors from the last check or build.">Problems<span class="badge" id="problem-count" hidden></span></button>
           <button type="button" id="tab-output" data-tab="output" class="on" data-tip="What the program printed, and the exit code.">Output</button>
+          <button type="button" id="tab-preview" data-tab="preview" data-tip="The running app, or a page, chart, or table the program wrote.">Preview</button>
           <button type="button" id="tab-c" data-tab="c" data-tip="The C this file compiled to.">C</button>
           <button type="button" id="tab-cuda" data-tab="cuda" data-tip="The CUDA written when this program uses the GPU.">CUDA</button>
         </div>
+        <div class="run-stats" id="run-stats">No run yet</div>
+        <div class="gauge" title="Green is the CPU cores used by the last run. Amber is the GPU.">
+          <svg viewBox="0 0 120 68" width="42" height="24" aria-hidden="true">
+            <path d="M12 58 A 48 48 0 0 1 108 58" fill="none" stroke="#24362c" stroke-width="10" stroke-linecap="round"/>
+            <path id="cpu-arc" d="M12 58 A 48 48 0 0 1 108 58" fill="none" stroke="#3dbe78" stroke-width="10" stroke-linecap="round" stroke-dasharray="150.8" stroke-dashoffset="150.8"/>
+            <path id="gpu-track" d="M24 58 A 36 36 0 0 1 96 58" fill="none" stroke="#3a3424" stroke-width="8" stroke-linecap="round" hidden/>
+            <path id="gpu-arc" d="M24 58 A 36 36 0 0 1 96 58" fill="none" stroke="#e3b341" stroke-width="8" stroke-linecap="round" stroke-dasharray="113.1" stroke-dashoffset="113.1" hidden/>
+          </svg>
+          <div class="gauge-read">
+            <strong id="cpu-read">0%</strong>
+            <span id="cpu-cores">of all cores</span>
+          </div>
+        </div>
+        <button type="button" class="icon-btn" id="toggle-panel" aria-expanded="true" aria-label="Toggle output panel" data-tip="Collapse or expand this panel (Ctrl+J).">▾</button>
+        </div>
         <div id="problems" class="view" hidden><p class="ok">No problems.</p></div>
         <div id="output" class="view" role="region" aria-label="Program output"></div>
+        <div id="preview" class="view" role="region" aria-label="Preview" hidden>
+          <div class="preview-bar">
+            <span class="live-dot" id="live-dot" hidden></span>
+            <select id="preview-file" aria-label="File to preview" hidden></select>
+            <span class="where" id="preview-where"></span>
+            <button type="button" id="preview-reload">Reload</button>
+            <a id="preview-open" target="_blank" rel="noopener">Open in browser</a>
+            <button type="button" id="preview-full" aria-pressed="false">Full height</button>
+          </div>
+          <div id="preview-body"></div>
+        </div>
         <pre id="c-view" class="view" hidden></pre>
         <pre id="cuda-view" class="view" hidden></pre>
       </div>
       <div class="statusbar">
         <span id="cursor">Ln 1, Col 1</span>
-        <span id="activity"></span>
-        <span class="spacer"></span>
-        <span>Ctrl+Space complete · Ctrl+S save · Ctrl+Enter run</span>
+        <span id="activity" role="status"></span>
+        <span class="mode-note" id="mode-note"></span>
+        <span class="keys"><kbd>Ctrl Enter</kbd> Run &nbsp; <kbd>Ctrl S</kbd> Save &nbsp; <kbd>Ctrl K</kbd> Search</span>
       </div>
       <div id="tip" hidden role="tooltip"></div>
     </div>
   </section>
 </main>
+<dialog id="create-dialog" aria-labelledby="create-title">
+  <form id="create-form">
+    <h2 id="create-title">New project</h2>
+    <label>Project name <input id="new-name" name="name" autocomplete="off" required pattern="\s*[A-Za-z][A-Za-z0-9_\-]{0,40}\s*" title="Start with a letter, then use letters, numbers, - or _" aria-describedby="name-hint"></label>
+    <p class="hint" id="name-hint">Start with a letter, then use letters, numbers, - or _.</p>
+    <label>Template
+      <select id="new-example"><option value="">Empty program</option></select>
+    </label>
+    <p class="error" id="create-error" role="alert"></p>
+    <div class="dialog-actions">
+      <button type="button" class="ghost" id="create-cancel">Cancel</button>
+      <button class="primary" type="submit">Create project</button>
+    </div>
+  </form>
+</dialog>
+<dialog id="palette" aria-label="Quick search">
+  <input id="palette-input" role="combobox" aria-expanded="true" aria-controls="palette-list" aria-label="Search projects, files, commands, and documentation" placeholder="Search projects, files, commands, and documentation" autocomplete="off" spellcheck="false">
+  <div id="palette-list" role="listbox" aria-label="Results"></div>
+  <div class="palette-foot"><span>↑ ↓ to move</span><span>Enter to select</span><span>Esc to dismiss</span></div>
+</dialog>
+<div id="toast" role="alert" hidden></div>
 <div id="complete" role="listbox" hidden></div>
 <div id="sig" hidden><div class="sig-name"></div><div class="sig-scroll"></div></div>
 <script>
@@ -711,14 +886,14 @@ const MODULES = {
 };
 let completeItems = [];
 let completeIndex = 0;
-const state = { page: "home", status: null, projects: [], examples: [], project: null, file: "main.strand", dirty: false, problems: [], busy: false, docs: "", docTabs: [], docTab: 0, notebookRan: new Set(), notebookShown: {}, notebookHidden: new Set(), breakLine: 0, openFolders: new Set() };
+const state = { page: "home", status: null, projects: [], examples: [], project: null, file: "main.strand", dirty: false, problems: [], busy: false, docs: "", docTabs: [], docTab: 0, notebookRan: new Set(), notebookShown: {}, notebookHidden: new Set(), breakLine: 0, breakFile: "", openFolders: new Set(), openCards: new Set() };
 let workspaceGen = 0;
 const input = document.getElementById("src");
 const hl = document.getElementById("hl");
 const gutter = document.getElementById("gutter");
 
 function esc(text) {
-  return text.replace(/&/g, "&amp;").replace(/</g, "&lt;").replace(/>/g, "&gt;");
+  return text.replace(/&/g, "&amp;").replace(/</g, "&lt;").replace(/>/g, "&gt;").replace(/"/g, "&quot;");
 }
 
 function formatPct(pct) {
@@ -802,6 +977,7 @@ function showRunStats(info) {
   else if (info && info.code != null && info.code !== "") parts.push("exit " + info.code);
   if (info && info.times) parts.push(info.times);
   box.textContent = parts.length ? parts.join(" · ") : "No run yet";
+  box.title = box.textContent;
   showProgramCpu(info);
 }
 
@@ -1726,11 +1902,17 @@ function completeOnKey(event, area) {
   return false;
 }
 
+// The breakpoint belongs to the file it was set in.
+function breakHere() {
+  return state.breakFile === state.file ? state.breakLine : 0;
+}
+
 function paint() {
+  const stop = breakHere();
   hl.innerHTML = highlight(input.value);
   const lines = input.value.split("\n");
   const bad = new Set(state.problems.map(p => p.line));
-  gutter.innerHTML = lines.map((_, n) => `<div data-line="${n + 1}" class="${bad.has(n + 1) ? "bad" : ""}${state.breakLine === n + 1 ? " stop" : ""}">${n + 1}</div>`).join("");
+  gutter.innerHTML = lines.map((_, n) => `<div data-line="${n + 1}" class="${bad.has(n + 1) ? "bad" : ""}${stop === n + 1 ? " stop" : ""}">${n + 1}</div>`).join("");
   document.getElementById("dirty").hidden = !state.dirty;
   syncScroll();
 }
@@ -1760,21 +1942,73 @@ function jump(line, col) {
   const pos = i + Math.max(0, col - 1);
   input.focus();
   input.setSelectionRange(pos, pos);
-  input.scrollTop = Math.max(0, (line - 3) * 22);
+  input.scrollTop = Math.max(0, (line - 3) * 24);
   syncScroll();
   updateCursor();
 }
 
 function selectTab(name) {
-  const panes = { problems: "problems", output: "output", c: "c-view", cuda: "cuda-view" };
+  const panes = { problems: "problems", output: "output", preview: "preview", c: "c-view", cuda: "cuda-view" };
   for (const [tab, id] of Object.entries(panes)) {
     document.getElementById("tab-" + tab).classList.toggle("on", tab === name);
     document.getElementById(id).hidden = tab !== name;
   }
+  if (name !== "preview") setPreviewFull(false);
+  setPanel(true);
+}
+
+function setPanel(open) {
+  if (!open) setPreviewFull(false);
+  document.getElementById("ide-app").classList.toggle("panel-closed", !open);
+  const toggle = document.getElementById("toggle-panel");
+  toggle.textContent = open ? "▾" : "▴";
+  toggle.setAttribute("aria-expanded", String(open));
+}
+
+function togglePanel() {
+  setPanel(document.getElementById("ide-app").classList.contains("panel-closed"));
+}
+
+function setPanelHeight(px) {
+  const room = document.getElementById("ide-app").clientHeight || window.innerHeight;
+  const height = Math.round(Math.max(110, Math.min(px, room - 240)));
+  document.getElementById("ide-app").style.setProperty("--panel", height + "px");
+  localStorage.setItem("strand-nav-panel", String(height));
+}
+
+function notify(text) {
+  const toast = document.getElementById("toast");
+  toast.textContent = text;
+  toast.hidden = false;
+  clearTimeout(notify.timer);
+  notify.timer = setTimeout(() => { toast.hidden = true; }, 6000);
+}
+
+// A destructive button asks once, then goes back to normal when it is left alone.
+function confirmFirst(button, label, ask, act) {
+  let timer = 0;
+  const reset = () => {
+    clearTimeout(timer);
+    delete button.dataset.arm;
+    button.classList.remove("armed");
+    button.textContent = label;
+  };
+  button.textContent = label;
+  button.addEventListener("blur", reset);
+  button.addEventListener("click", () => {
+    if (button.dataset.arm === "1") { reset(); act(); return; }
+    button.dataset.arm = "1";
+    button.classList.add("armed");
+    button.textContent = ask();
+    timer = setTimeout(reset, 5000);
+  });
 }
 
 function showProblems(list) {
   state.problems = list || [];
+  const count = document.getElementById("problem-count");
+  count.hidden = !state.problems.length;
+  count.textContent = state.problems.length ? String(state.problems.length) : "";
   paint();
   const box = document.getElementById("problems");
   if (!state.problems.length) {
@@ -2131,11 +2365,272 @@ function showIn(el, text, textClass) {
   }
 }
 
-function showOutput(text) {
+const PAGE_EXT = new Set(["html", "htm"]);
+const IMAGE_EXT = new Set("svg png jpg jpeg gif webp bmp".split(" "));
+const TABLE_EXT = new Set(["csv", "tsv"]);
+const TEXT_EXT = new Set("txt md json log ini xml yaml yml sql fasta fa".split(" "));
+let livePoll = 0;
+
+function rawUrl(file) {
+  return `/api/projects/${encodeURIComponent(state.project.name)}/raw/${file.split("/").map(encodeURIComponent).join("/")}`;
+}
+
+function setPreviewFull(full) {
+  const app = document.getElementById("ide-app");
+  app.classList.toggle("panel-full", full);
+  const button = document.getElementById("preview-full");
+  button.textContent = full ? "Show editor" : "Full height";
+  button.setAttribute("aria-pressed", String(full));
+}
+
+// A page is unreadable in a short panel. This does not change the height the user saved.
+function roomForPage() {
+  const app = document.getElementById("ide-app");
+  const want = Math.round(app.clientHeight * 0.6);
+  if (document.querySelector(".panel").offsetHeight < want) app.style.setProperty("--panel", want + "px");
+}
+
+function clearPreview() {
+  clearTimeout(livePoll);
+  state.live = null;
+  state.preview = "";
+  state.made = [];
+  document.getElementById("stop").hidden = true;
+  document.getElementById("live-dot").hidden = true;
+  document.getElementById("preview-file").hidden = true;
+  document.getElementById("preview-where").textContent = "";
+  document.getElementById("preview-reload").hidden = true;
+  document.getElementById("preview-open").hidden = true;
+  const note = document.createElement("p");
+  note.className = "note";
+  note.textContent = "A running web app, or a page, chart, or table your program writes, appears here.";
+  document.getElementById("preview-body").replaceChildren(note);
+}
+
+function pageFrame(src) {
+  const frame = document.createElement("iframe");
+  frame.title = "Preview";
+  frame.setAttribute("sandbox", "allow-scripts allow-same-origin allow-forms allow-popups allow-modals allow-downloads");
+  frame.src = src;
+  return frame;
+}
+
+async function previewFile(file) {
+  if (!state.project) return;
+  const project = state.project.name;
+  state.preview = file;
+  const pick = document.getElementById("preview-file");
+  const files = state.made.includes(file) ? state.made : [file, ...state.made];
+  pick.replaceChildren(...files.map(name => new Option(name, name, false, name === file)));
+  pick.hidden = false;
+  document.getElementById("live-dot").hidden = true;
+  document.getElementById("preview-where").textContent = "";
+  document.getElementById("preview-reload").hidden = false;
+  const url = rawUrl(file) + "?v=" + Date.now();
+  const open = document.getElementById("preview-open");
+  open.href = url;
+  open.hidden = false;
+  const body = document.getElementById("preview-body");
+  const ext = fileExt(file);
+  selectTab("preview");
+  if (PAGE_EXT.has(ext) || ext === "pdf") {
+    roomForPage();
+    body.replaceChildren(pageFrame(url));
+    return;
+  }
+  if (IMAGE_EXT.has(ext)) {
+    roomForPage();
+    const box = document.createElement("div");
+    box.className = "picture";
+    const img = document.createElement("img");
+    img.alt = file;
+    img.src = url;
+    box.append(img);
+    body.replaceChildren(box);
+    return;
+  }
+  const note = document.createElement("p");
+  note.className = "note";
+  if (!TABLE_EXT.has(ext) && !TEXT_EXT.has(ext)) {
+    note.textContent = "This kind of file has no preview. Open in browser saves a copy.";
+    body.replaceChildren(note);
+    return;
+  }
+  let text = "";
+  try {
+    const res = await fetch(url);
+    if (!res.ok) throw new Error();
+    text = await res.text();
+  } catch {
+    note.textContent = "The file could not be read.";
+    body.replaceChildren(note);
+    return;
+  }
+  if (state.preview !== file || !state.project || state.project.name !== project) return;
+  const lines = text.replace(/\r\n?/g, "\n").replace(/\n+$/, "").split("\n");
+  const rows = TABLE_EXT.has(ext) ? lines.slice(0, 1000).map(line => ext === "tsv" ? line.split("\t") : splitCsv(line)) : [];
+  if (rows.length && rows[0].length > 1) {
+    const width = Math.max(...rows.map(row => row.length));
+    for (const row of rows) while (row.length < width) row.push("");
+    if (lines.length > rows.length) document.getElementById("preview-where").textContent = `First ${rows.length} of ${lines.length} rows`;
+    body.replaceChildren(mountSheet(rows));
+    return;
+  }
+  const pre = document.createElement("pre");
+  pre.textContent = text.length > 200000 ? text.slice(0, 200000) + "\n…" : text;
+  body.replaceChildren(pre);
+}
+
+function previewApp(url) {
+  state.preview = "";
+  document.getElementById("preview-file").hidden = true;
+  const dot = document.getElementById("live-dot");
+  dot.hidden = false;
+  dot.classList.remove("off");
+  document.getElementById("preview-where").textContent = url;
+  document.getElementById("preview-reload").hidden = false;
+  const open = document.getElementById("preview-open");
+  open.href = url;
+  open.hidden = false;
+  selectTab("preview");
+  roomForPage();
+  document.getElementById("preview-body").replaceChildren(pageFrame(url));
+}
+
+function reloadPreview() {
+  if (state.live) previewApp(state.live.url);
+  else if (state.preview) previewFile(state.preview);
+}
+
+// Charts sit under the text that describes them. The rest are one click away.
+function showMade(files) {
+  const box = document.getElementById("output");
+  const charts = files.filter(file => IMAGE_EXT.has(fileExt(file)));
+  // The same chart is often saved in two formats.
+  const drawn = charts.filter(file => fileExt(file) === "svg" || !charts.includes(file.replace(/\.[^.]+$/, ".svg")));
+  if (!files.some(file => PAGE_EXT.has(fileExt(file)))) {
+    for (const file of drawn.slice(0, 12).reverse()) {
+      const fig = document.createElement("div");
+      fig.className = "chart-fig";
+      fig.style.flex = "none";
+      const img = document.createElement("img");
+      img.alt = file;
+      img.src = rawUrl(file) + "?v=" + Date.now();
+      fig.append(img);
+      box.append(fig);
+    }
+  }
+  const row = document.createElement("div");
+  row.className = "made";
+  row.append(files.length === 1 ? "File written" : "Files written");
+  for (const file of files) {
+    const button = document.createElement("button");
+    button.type = "button";
+    button.textContent = file;
+    button.addEventListener("click", () => previewFile(file));
+    row.append(button);
+  }
+  box.append(row);
+}
+
+// A page with a chart, table, or styling opens by itself. A few words saved as HTML do not replace the printed output.
+async function openReport(file) {
+  const gen = workspaceGen;
+  const made = state.made;
+  const text = await fetch(rawUrl(file)).then(res => res.ok ? res.text() : "").catch(() => "");
+  if (/<(svg|img|canvas|table|style|link|script)\b/i.test(text) && gen === workspaceGen && state.made === made) previewFile(file);
+}
+
+async function refreshTree() {
+  const gen = workspaceGen;
+  const data = await api("/api/projects/" + encodeURIComponent(state.project.name));
+  if (gen !== workspaceGen || !data.ok || !state.project) return;
+  state.project.files = data.files;
+  state.project.tree = data.tree;
+  renderTree();
+}
+
+function watchLive() {
+  clearTimeout(livePoll);
+  const gen = workspaceGen;
+  const live = state.live;
+  if (!live) return;
+  livePoll = setTimeout(async () => {
+    const data = await api(`/api/projects/${encodeURIComponent(live.project)}/live`);
+    if (gen !== workspaceGen || state.live !== live || live.stopping) return;
+    if (data.live) {
+      const said = (data.stdout || "") + (data.stderr || "");
+      if (said !== live.said) {
+        live.said = said;
+        fillOutput(liveText(data));
+      }
+      watchLive();
+      return;
+    }
+    if (data.running) { watchLive(); return; }
+    endLive(data);
+  }, 1000);
+}
+
+function liveText(data) {
+  return `Running at ${data.url}\n\n` + (data.stdout || "") + (data.stderr || "");
+}
+
+function endLive(data) {
+  clearTimeout(livePoll);
+  state.live = null;
+  document.getElementById("stop").hidden = true;
+  document.getElementById("live-dot").classList.add("off");
+  if (data.paused) { presentRun(null, data); return; }
+  // Reload would ask a server that is no longer there.
+  document.getElementById("preview-reload").hidden = true;
+  document.getElementById("preview-open").hidden = true;
+  if (data.stopped || data.gone || data.ok === false && data.code == null) {
+    document.getElementById("preview-where").textContent = "Stopped";
+    document.getElementById("activity").textContent = "Stopped";
+    const note = document.createElement("p");
+    note.className = "note";
+    note.textContent = "The app is stopped. Run starts it again.";
+    document.getElementById("preview-body").replaceChildren(note);
+    if (!data.stopped) return;
+    fillOutput((data.stdout || "") + (data.stderr || "") + "\nstopped");
+  } else {
+    // The answer a one-request server gave is still worth reading.
+    document.getElementById("preview-where").textContent = "The program has ended";
+    document.getElementById("activity").textContent = `Exited ${data.code}`;
+    fillOutput((data.stdout || "") + (data.stderr || "") + `\nexited ${data.code}`);
+  }
+  if (data.files && data.files.length) {
+    state.made = data.files;
+    showMade(data.files);
+    refreshTree();
+  }
+}
+
+async function stopLive() {
+  const live = state.live;
+  if (!live || live.stopping) return;
+  // A status check already on its way would report the app gone, without what it printed.
+  live.stopping = true;
+  const data = await api(`/api/projects/${encodeURIComponent(live.project)}/stop`, { method: "POST" });
+  if (state.live === live) endLive(data);
+}
+
+// Leaving a project ends its app, so nothing is left running out of sight.
+function leaveLive() {
+  if (state.live) api(`/api/projects/${encodeURIComponent(state.live.project)}/stop`, { method: "POST" });
+  clearPreview();
+}
+
+function fillOutput(text) {
   const box = document.getElementById("output");
   const blocks = outputBlocks(text);
   box.classList.toggle("only-text", blocks.every(block => block.kind === "text"));
   showIn(box, text, "out-text");
+}
+
+function showOutput(text) {
+  fillOutput(text);
   selectTab("output");
 }
 
@@ -2218,6 +2713,9 @@ function showDeviceNote() {
   if (!note) return;
   const missing = !state.status || !state.status.nvcc;
   note.textContent = missing
+    ? "CPU only"
+    : "CPU + GPU";
+  note.title = missing
     ? "No NVIDIA compiler. parallel for uses the CPU thread pool."
     : "parallel for uses the CPU and the GPU at the same time.";
 }
@@ -2230,12 +2728,17 @@ async function show(page) {
       return;
     }
   }
+  const main = document.querySelector("main");
+  if (state.page !== page) main.scrollTop = 0;
   state.page = page;
   for (const id of ["home", "projects", "learn", "toolchain", "ide"]) {
     document.getElementById("page-" + id).hidden = id !== page;
-    document.querySelector(`aside [data-page="${id}"]`).classList.toggle("active", id === page);
+    const link = document.querySelector(`aside [data-page="${id}"]`);
+    link.classList.toggle("active", id === page);
+    if (id === page) link.setAttribute("aria-current", "page");
+    else link.removeAttribute("aria-current");
   }
-  document.querySelector("main").style.overflow = page === "ide" ? "hidden" : "auto";
+  main.style.overflow = page === "ide" ? "hidden" : "auto";
   if (page === "projects") { await refreshProjects(); renderProjects(); }
   if (page === "home") renderHomeLists();
   if (page === "toolchain") renderToolchain();
@@ -2252,24 +2755,54 @@ async function refreshProjects() {
 function renderHomeLists() {
   const host = document.getElementById("home-projects");
   host.innerHTML = "";
+  const recent = recentProjects();
+  document.getElementById("home-heading").textContent = recent.length ? "Recent projects" : "Projects";
+  const all = document.getElementById("home-all");
+  all.hidden = !state.projects.length;
+  all.textContent = `View all projects (${state.projects.length})`;
   if (!state.projects.length) {
-    host.innerHTML = `<p class="lede">No projects yet.</p>`;
+    host.innerHTML = `<p class="empty">No projects yet. Create one, or start from a template below.</p>`;
     return;
   }
-  for (const project of state.projects) {
+  for (const project of (recent.length ? recent : state.projects).slice(0, 6)) {
     const button = document.createElement("button");
     button.type = "button";
-    button.className = "chip";
-    button.textContent = project.name;
+    button.className = "starter";
+    const title = document.createElement("strong");
+    title.textContent = project.name;
+    const sub = document.createElement("span");
+    sub.textContent = projectMeta(project);
+    button.append(title, sub);
     button.addEventListener("click", () => openProject(project.name));
     host.appendChild(button);
   }
 }
 
+function recentNames() {
+  try {
+    const names = JSON.parse(localStorage.getItem("strand-nav-recent") || "[]");
+    return Array.isArray(names) ? names : [];
+  } catch { return []; }
+}
+
+function recentProjects() {
+  return recentNames().map(name => state.projects.find(p => p.name === name)).filter(Boolean);
+}
+
+function rememberProject(name) {
+  localStorage.setItem("strand-nav-recent", JSON.stringify([name, ...recentNames().filter(n => n !== name)].slice(0, 12)));
+}
+
+function projectMeta(project) {
+  const count = project.files.length;
+  return `${count} program${count === 1 ? "" : "s"}${project.from ? " · from " + project.from : ""}`;
+}
+
 function renderWelcome() {
   const host = document.getElementById("welcome-projects");
   host.innerHTML = "";
-  for (const project of state.projects) {
+  const recent = recentProjects();
+  for (const project of (recent.length ? recent : state.projects).slice(0, 8)) {
     const button = document.createElement("button");
     button.type = "button";
     button.className = "chip";
@@ -2283,19 +2816,21 @@ function renderProjects() {
   document.getElementById("project-root").textContent = state.status ? state.status.projects : "";
   const host = document.getElementById("project-list");
   host.innerHTML = "";
-  if (!state.projects.length) {
-    host.innerHTML = `<p class="lede">No projects yet.</p>`;
+  const query = document.getElementById("project-filter").value.trim().toLowerCase();
+  const shown = state.projects.filter(p => (p.name + " " + (p.from || "")).toLowerCase().includes(query));
+  document.getElementById("project-count").textContent = query ? `${shown.length} of ${state.projects.length}` : `${shown.length} total`;
+  if (!shown.length) {
+    host.innerHTML = `<p class="empty">${state.projects.length ? "No projects match this filter." : "No projects yet. Create one to get started."}</p>`;
     return;
   }
-  for (const project of state.projects) {
+  for (const project of shown) {
     const card = document.createElement("article");
     card.className = "env";
     const info = document.createElement("div");
     const title = document.createElement("h3");
     title.textContent = project.name;
     const meta = document.createElement("p");
-    const count = project.files.length;
-    meta.textContent = `${count} program${count === 1 ? "" : "s"}${project.from ? " · from " + project.from : ""}`;
+    meta.textContent = projectMeta(project);
     info.append(title, meta);
     const row = document.createElement("div");
     row.className = "row";
@@ -2308,10 +2843,24 @@ function renderProjects() {
     run.type = "button";
     run.className = "ghost";
     run.textContent = "Run";
-    const strand = (project.files || []).find((file) => fileExt(file) === "strand") || "main.strand";
+    const files = project.files || [];
+    const strand = files.includes("main.strand") ? "main.strand" : files.find((file) => fileExt(file) === "strand") || "main.strand";
     run.addEventListener("click", () => runProjectFile(project.name, strand));
     const nest = document.createElement("div");
     nest.className = "nest";
+    nest.hidden = !state.openCards.has(project.name);
+    const more = document.createElement("button");
+    more.type = "button";
+    more.className = "ghost";
+    more.textContent = nest.hidden ? "Files ▸" : "Files ▾";
+    more.setAttribute("aria-expanded", String(!nest.hidden));
+    more.addEventListener("click", () => {
+      nest.hidden = !nest.hidden;
+      if (nest.hidden) state.openCards.delete(project.name);
+      else state.openCards.add(project.name);
+      more.textContent = nest.hidden ? "Files ▸" : "Files ▾";
+      more.setAttribute("aria-expanded", String(!nest.hidden));
+    });
     renderNodes(
       nest,
       project.tree,
@@ -2324,11 +2873,9 @@ function renderProjects() {
     const del = document.createElement("button");
     del.type = "button";
     del.className = "danger";
-    del.textContent = "Delete";
-    del.addEventListener("click", async () => {
-      if (del.dataset.arm !== "1") { del.dataset.arm = "1"; del.textContent = "Confirm delete"; return; }
+    confirmFirst(del, "Delete", () => "Confirm delete", async () => {
       const data = await api("/api/projects/" + encodeURIComponent(project.name), { method: "DELETE" });
-      if (!data.ok) { del.textContent = data.message || "Could not delete"; return; }
+      if (!data.ok) { notify(data.message || "Could not delete the project"); return; }
       if (state.project && state.project.name === project.name) {
         clearWorkspace();
         showClosedProject();
@@ -2337,8 +2884,8 @@ function renderProjects() {
       renderProjects();
       renderHomeLists();
     });
-    row.append(open, run, del);
-    card.append(info, nest, row);
+    row.append(more, run, open, del);
+    card.append(info, row, nest);
     host.appendChild(card);
   }
 }
@@ -2417,8 +2964,9 @@ function renderAside() {
   const el = document.getElementById("aside-status");
   const ready = state.status && state.status.c_compiler;
   el.innerHTML = ready
-    ? `<span class="dot ok"></span> C compiler ready`
-    : `<span class="dot bad"></span> No C compiler`;
+    ? `<span class="dot ok"></span><span class="words"> C compiler ready</span>`
+    : `<span class="dot bad"></span><span class="words"> No C compiler</span>`;
+  el.title = ready ? "C compiler ready" : "No C compiler";
 }
 
 function treeHas(nodes, path) {
@@ -2454,6 +3002,7 @@ function renderNodes(host, nodes, depth, prefix, onFile, onRun, refresh) {
       button.type = "button";
       button.className = node.path === state.file ? "file on" : "file";
       button.textContent = node.name;
+      button.title = node.path;
       button.addEventListener("click", () => onFile(node.path));
       row.appendChild(button);
       if (fileExt(node.name) === "strand") {
@@ -2474,6 +3023,7 @@ function renderNodes(host, nodes, depth, prefix, onFile, onRun, refresh) {
 
 function clearWorkspace() {
   workspaceGen += 1;
+  leaveLive();
   state.project = null;
   state.file = "";
   state.dirty = false;
@@ -2550,20 +3100,23 @@ async function openProject(name, file) {
   workspaceGen += 1;
   const gen = workspaceGen;
   if (!same) {
+    leaveLive();
     document.getElementById("file-tree").innerHTML = "";
     document.getElementById("ide-file").textContent = "";
     document.getElementById("output").textContent = "";
     document.getElementById("c-view").textContent = "";
     document.getElementById("cuda-view").textContent = "";
+    document.getElementById("continue").hidden = true;
     input.value = "";
     state.problems = [];
+    state.breakLine = 0;
     resetNotebookSession();
     paint();
   }
   const data = await api("/api/projects/" + encodeURIComponent(name));
   if (gen !== workspaceGen) return;
   if (!data.ok) {
-    document.getElementById("create-error").textContent = data.message || "Could not open the project";
+    notify(data.message || "Could not open the project");
     if (state.project) {
       renderTree();
       const again = await api(`/api/projects/${encodeURIComponent(state.project.name)}/files/${encodeURIComponent(state.file)}`);
@@ -2578,6 +3131,7 @@ async function openProject(name, file) {
   const preferred = data.files.includes("main.strand") ? "main.strand" : (data.files[0] || "main.strand");
   state.file = file && (data.files.includes(file) || treeHas(data.tree, file)) ? file : preferred;
   localStorage.setItem("strand-nav-project", name);
+  rememberProject(name);
   const fileData = await api(`/api/projects/${encodeURIComponent(name)}/files/${encodeURIComponent(state.file)}`);
   if (gen !== workspaceGen) return;
   input.value = fileData.source || "";
@@ -2611,7 +3165,16 @@ async function save() {
 }
 
 async function switchFile(file) {
-  if (!state.project || file === state.file) return;
+  if (!state.project) return;
+  const ext = fileExt(file);
+  const shown = !state.live && (PAGE_EXT.has(ext) || IMAGE_EXT.has(ext) || ext === "pdf");
+  // A picture has no text to edit.
+  if (ext === "pdf" || IMAGE_EXT.has(ext) && ext !== "svg") {
+    if (shown) previewFile(file);
+    else window.open(rawUrl(file), "_blank", "noopener");
+    return;
+  }
+  if (file === state.file) { if (shown) previewFile(file); return; }
   if (state.dirty) {
     const saved = await save();
     if (!saved) return;
@@ -2630,6 +3193,7 @@ async function switchFile(file) {
   paint();
   updateCursor();
   showEditorMode();
+  if (shown) previewFile(file);
 }
 
 function fileExt(name) {
@@ -2793,6 +3357,7 @@ function addNotebookCell(md) {
   cells.push({ md, text: "" });
   input.value = serializeNotebook(cells);
   state.dirty = true;
+  document.getElementById("dirty").hidden = false;
   renderNotebook();
 }
 
@@ -2860,7 +3425,16 @@ async function runNotebook(through) {
   showRunStats({ run: Number(data.ms), cpuUs: Number(data.cpu_us), lifeUs: Number(data.life_us), cores: Number(data.cpu_cores || data.cores), cpuCores: Number(data.cpu_cores || data.cores), gpuCores: Number(data.gpu_cores) || 0, gpuUs: Number(data.gpu_us) || 0, code: data.code, timedOut: !!data.timed_out, times: data.times || "" });
 }
 
+function checkSource(source) {
+  return api(`/api/projects/${encodeURIComponent(state.project.name)}/check`, {
+    method: "POST",
+    headers: { "Content-Type": "application/json" },
+    body: JSON.stringify({ file: state.file, source })
+  });
+}
+
 async function check() {
+  if (!state.project) return;
   if (viewFile()) {
     showProblems([]);
     showOutput("This file is shown as text. Run a .strand program.");
@@ -2871,7 +3445,7 @@ async function check() {
     const cells = parseNotebook(input.value);
     const program = cells.filter(cell => !cell.md).map(cell => cell.text).filter(Boolean).join("\n");
     setBusy(true, "Checking");
-    const data = await api("/api/check", { method: "POST", headers: { "Content-Type": "text/plain; charset=utf-8" }, body: program });
+    const data = await checkSource(program);
     setBusy(false);
     showProblems([]);
     showOutput(data.ok ? "Typecheck passed." : (data.message || "Typecheck failed."));
@@ -2885,7 +3459,7 @@ async function check() {
     return;
   }
   setBusy(true, "Checking");
-  const data = await api("/api/check", { method: "POST", headers: { "Content-Type": "text/plain; charset=utf-8" }, body: input.value });
+  const data = await checkSource(input.value);
   setBusy(false);
   if (data.ok) {
     showProblems([]);
@@ -2917,14 +3491,17 @@ async function build(link, show) {
     return { ok: false };
   }
   setBusy(true, link ? "Building" : "Emitting");
+  if (link) leaveLive();
   const gen = workspaceGen;
   const projectName = state.project.name;
   const data = await api(`/api/projects/${encodeURIComponent(projectName)}/build`, {
     method: "POST",
     headers: { "Content-Type": "application/json" },
-    body: JSON.stringify({ file: state.file, link, show: !!show, source: input.value, break: state.breakLine || 0 })
+    body: JSON.stringify({ file: state.file, link, show: !!show, source: input.value, break: breakHere() })
   });
   setBusy(false);
+  // Building stops a program that was paused on a breakpoint, and an app that was running.
+  if (link) document.getElementById("continue").hidden = true;
   if (gen !== workspaceGen || !state.project || state.project.name !== projectName) return data;
   state.dirty = false;
   document.getElementById("c-view").textContent = data.c || "";
@@ -2945,6 +3522,8 @@ async function build(link, show) {
 }
 
 async function run() {
+  // Ctrl+Enter, F5, and the file list reach this while the Run button is disabled.
+  if (state.busy) return;
   if (viewFile()) {
     showOutput("This file is shown as text. Run a .strand program.");
     document.getElementById("activity").textContent = state.file;
@@ -2968,13 +3547,13 @@ async function run() {
     if (gen !== workspaceGen || !state.project || state.project.name !== projectName) return;
     state.dirty = false;
     let text = "";
-    if (data.timed_out) text += "Stopped after 20 seconds.\n";
+    if (data.timed_out) text += timeLimitText(data);
     text += data.stdout || "";
     if (data.stderr) text += (text.endsWith("\n") || !text ? "" : "\n") + data.stderr;
     if (!data.stdout && !data.stderr) text += data.message || "(no output)\n";
     if (typeof data.code === "number") text += `\nexited ${data.code}`;
     showOutput(text);
-    selectTab("output");
+    if (data.files && data.files.length) { state.made = data.files; showMade(data.files); refreshTree(); }
     document.getElementById("activity").textContent = data.timed_out ? "Timed out" : `Exited ${data.code}`;
     showRunStats({ run: Number(data.ms), cpuUs: Number(data.cpu_us), lifeUs: Number(data.life_us), cores: Number(data.cpu_cores || data.cores), cpuCores: Number(data.cpu_cores || data.cores), gpuCores: Number(data.gpu_cores) || 0, gpuUs: Number(data.gpu_us) || 0, code: data.code, timedOut: !!data.timed_out, times: data.times || "" });
     return;
@@ -2991,23 +3570,37 @@ async function run() {
   const data = await api(`/api/projects/${encodeURIComponent(projectName)}/run`, {
     method: "POST",
     headers: { "Content-Type": "application/json" },
-    body: JSON.stringify({ file: state.file, break: state.breakLine || 0 })
+    body: JSON.stringify({ file: state.file, break: breakHere() })
   });
   setBusy(false);
   if (gen !== workspaceGen || !state.project || state.project.name !== projectName) return;
   presentRun(built, data);
 }
 
+function timeLimitText(data) {
+  return `Stopped at this project's ${data.limit} second limit. Set "timeout" in project.json to allow more.\n`;
+}
+
 function presentRun(built, data) {
   const cont = document.getElementById("continue");
   if (cont) cont.hidden = !data.paused;
+  if (data.live) {
+    state.live = { project: state.project.name, url: data.url, said: (data.stdout || "") + (data.stderr || "") };
+    document.getElementById("stop").hidden = false;
+    document.getElementById("activity").textContent = "Running at " + data.url;
+    fillOutput(liveText(data));
+    previewApp(data.url);
+    showRunStats({ build: built && Number(built.ms), code: null });
+    watchLive();
+    return;
+  }
   let text = built && built.message ? (built.message + "\n\n") : "";
   if (data.paused) {
     text += "Paused on line " + data.line + "\n" + (data.locals || "");
     if (data.stdout) text += "\n" + data.stdout;
     document.getElementById("activity").textContent = "Paused on line " + data.line;
   } else {
-    if (data.timed_out) text += "Stopped after 20 seconds.\n";
+    if (data.timed_out) text += timeLimitText(data);
     text += data.stdout || "";
     if (data.stderr) text += (text.endsWith("\n") || !text ? "" : "\n") + data.stderr;
     if (!data.stdout && !data.stderr && !data.paused) text += "(no output)\n";
@@ -3015,12 +3608,19 @@ function presentRun(built, data) {
     document.getElementById("activity").textContent = data.timed_out ? "Timed out" : `Exited ${data.code}`;
   }
   showOutput(text);
-  selectTab("output");
+  const made = data.files || [];
+  if (made.length) {
+    state.made = made;
+    showMade(made);
+    refreshTree();
+    const page = made.find(file => PAGE_EXT.has(fileExt(file)));
+    if (page) openReport(page);
+  }
   showRunStats({ build: built && Number(built.ms), run: Number(data.ms), cpuUs: Number(data.cpu_us), lifeUs: Number(data.life_us), cores: Number(data.cpu_cores || data.cores), cpuCores: Number(data.cpu_cores || data.cores), gpuCores: Number(data.gpu_cores) || 0, gpuUs: Number(data.gpu_us) || 0, code: data.paused ? null : data.code, timedOut: !!data.timed_out, times: data.times || "" });
 }
 
 async function resume() {
-  if (!state.project) return;
+  if (!state.project || state.busy) return;
   setBusy(true, "Continuing");
   const gen = workspaceGen;
   const projectName = state.project.name;
@@ -3042,7 +3642,7 @@ async function quickExample(example) {
     headers: { "Content-Type": "application/json" },
     body: JSON.stringify({ name, example })
   });
-  if (!data.ok) { document.getElementById("create-error").textContent = data.message || "Could not create the project"; show("home"); return; }
+  if (!data.ok) { notify(data.message || "Could not create the project"); return; }
   await refreshProjects();
   await openProject(name);
 }
@@ -3104,8 +3704,9 @@ function inline(text) {
   return esc(text).replace(/`([^`]+)`/g, "<code>$1</code>");
 }
 
+// The prefix keeps a guide heading such as "Output" from taking the id of a control.
 function slug(text) {
-  return text.toLowerCase().replace(/[^a-z0-9]+/g, "-").replace(/^-|-$/g, "");
+  return "doc-" + text.toLowerCase().replace(/[^a-z0-9]+/g, "-").replace(/^-|-$/g, "");
 }
 
 function parseDocTabs(md) {
@@ -3167,8 +3768,234 @@ document.body.addEventListener("click", (event) => {
   if (tab) selectTab(tab.dataset.tab);
 });
 
-document.getElementById("welcome-create").addEventListener("click", () => { show("home"); document.getElementById("new-name").focus(); });
-document.getElementById("projects-new").addEventListener("click", () => { show("home"); document.getElementById("new-name").focus(); });
+const createDialog = document.getElementById("create-dialog");
+function openCreate() {
+  document.getElementById("create-error").textContent = "";
+  createDialog.showModal();
+  document.getElementById("new-name").focus();
+}
+for (const id of ["home-new", "projects-new", "welcome-create"]) document.getElementById(id).addEventListener("click", openCreate);
+document.getElementById("create-cancel").addEventListener("click", () => createDialog.close());
+document.getElementById("home-all").addEventListener("click", () => show("projects"));
+document.getElementById("project-filter").addEventListener("input", renderProjects);
+
+// Quick search: one list of pages, commands, files, projects, templates, and guide sections.
+const palette = document.getElementById("palette");
+const paletteInput = document.getElementById("palette-input");
+const paletteList = document.getElementById("palette-list");
+let paletteItems = [];
+let paletteIndex = 0;
+
+function treeFiles(nodes) {
+  return (nodes || []).flatMap(node => node.dir ? treeFiles(node.children) : [node.path]);
+}
+
+function paletteSource(searching) {
+  const items = [];
+  const add = (group, label, meta, act) => items.push({ group, label, meta: meta || "", act });
+  if (state.project && state.page === "ide") {
+    if (!state.busy) {
+      add("Commands", "Run", "Ctrl+Enter", run);
+      add("Commands", "Check", "", check);
+      add("Commands", "Build", "", () => build(true));
+      add("Commands", "Emit C", "", () => build(false));
+    }
+    add("Commands", "Save", "Ctrl+S", save);
+    add("Commands", "Toggle output panel", "Ctrl+J", togglePanel);
+    add("Commands", "Close project", "", closeProject);
+  }
+  add("Commands", "New project", "", openCreate);
+  add("Commands", "Toggle sidebar", "Ctrl+B", toggleRail);
+  if (state.project) {
+    for (const file of treeFiles(state.project.tree)) {
+      add("Files in " + state.project.name, file, file === state.file ? "Open" : "", () => openProject(state.project.name, file));
+    }
+  }
+  const recent = recentProjects();
+  for (const p of searching ? state.projects : recent.slice(0, 6)) add(searching ? "Projects" : "Recent projects", p.name, projectMeta(p), () => openProject(p.name));
+  for (const [page, label] of [["home", "Home"], ["projects", "Projects"], ["ide", "Workspace"], ["learn", "Documentation"], ["toolchain", "Toolchain"]]) {
+    add("Pages", label, "", () => show(page));
+  }
+  if (searching) {
+    for (const example of state.examples) add("Templates", example.name, example.blurb, () => quickExample(example.name));
+    state.docTabs.forEach((tab, index) => {
+      for (const line of tab.body.split("\n")) {
+        if (!line.startsWith("## ")) continue;
+        const title = line.slice(3).trim();
+        add("Documentation", title.replace(/`/g, ""), tab.name, async () => {
+          await show("learn");
+          showDocTab(index);
+          const head = document.getElementById(slug(title));
+          if (head) head.scrollIntoView();
+        });
+      }
+    });
+  }
+  return items;
+}
+
+function renderPalette() {
+  const query = paletteInput.value.trim().toLowerCase();
+  const words = query.split(/\s+/).filter(Boolean);
+  let items = paletteSource(words.length > 0);
+  if (words.length) {
+    const rank = (item) => {
+      const label = item.label.toLowerCase();
+      return label === query ? 0 : label.startsWith(query) ? 1 : label.includes(query) ? 2 : 3;
+    };
+    items = items.filter(item => words.every(word => (item.label + " " + item.meta + " " + item.group).toLowerCase().includes(word)));
+    // The group holding the best match comes first, so Enter picks it.
+    const best = new Map();
+    for (const item of items) best.set(item.group, Math.min(best.has(item.group) ? best.get(item.group) : 9, rank(item)));
+    const order = [...best.keys()];
+    items.sort((a, b) => best.get(a.group) - best.get(b.group) || order.indexOf(a.group) - order.indexOf(b.group) || rank(a) - rank(b));
+    items = items.slice(0, 60);
+  }
+  paletteItems = items;
+  paletteIndex = 0;
+  paletteList.replaceChildren();
+  if (!items.length) {
+    const none = document.createElement("div");
+    none.className = "none";
+    none.textContent = "No results. Try a project, file, or topic name.";
+    paletteList.append(none);
+  }
+  let group = "";
+  items.forEach((item, index) => {
+    if (item.group !== group) {
+      group = item.group;
+      const head = document.createElement("div");
+      head.className = "group";
+      head.setAttribute("role", "presentation");
+      head.textContent = group;
+      paletteList.append(head);
+    }
+    const row = document.createElement("div");
+    row.className = "item";
+    row.id = "palette-item-" + index;
+    row.setAttribute("role", "option");
+    const label = document.createElement("span");
+    label.textContent = item.label;
+    const meta = document.createElement("span");
+    meta.className = "meta";
+    meta.textContent = item.meta;
+    row.append(label, meta);
+    row.addEventListener("mousemove", () => { if (paletteIndex !== index) movePalette(index, false); });
+    row.addEventListener("click", () => choosePalette(index));
+    paletteList.append(row);
+  });
+  movePalette(0, true);
+}
+
+function movePalette(index, scroll) {
+  paletteIndex = index;
+  paletteList.querySelectorAll(".item").forEach((row, i) => {
+    row.classList.toggle("on", i === index);
+    row.setAttribute("aria-selected", String(i === index));
+    if (i === index && scroll) row.scrollIntoView({ block: "nearest" });
+  });
+  if (index === 0 && scroll) paletteList.scrollTop = 0;
+  if (paletteItems.length) paletteInput.setAttribute("aria-activedescendant", "palette-item-" + index);
+  else paletteInput.removeAttribute("aria-activedescendant");
+}
+
+function choosePalette(index) {
+  const item = paletteItems[index];
+  if (!item) return;
+  palette.close();
+  item.act();
+}
+
+async function openPalette() {
+  if (palette.open || createDialog.open) return;
+  hideComplete();
+  hideTip();
+  paletteInput.value = "";
+  palette.showModal();
+  renderPalette();
+  paletteInput.focus();
+  if (!state.docs) {
+    await loadDocs();
+    if (palette.open && paletteInput.value) renderPalette();
+  }
+}
+
+document.getElementById("open-palette").addEventListener("click", openPalette);
+paletteInput.addEventListener("input", renderPalette);
+paletteInput.addEventListener("keydown", (event) => {
+  if (event.key === "ArrowDown" || event.key === "ArrowUp") {
+    event.preventDefault();
+    const n = paletteItems.length;
+    if (n) movePalette((paletteIndex + (event.key === "ArrowDown" ? 1 : n - 1)) % n, true);
+  } else if (event.key === "Enter") {
+    event.preventDefault();
+    choosePalette(paletteIndex);
+  }
+});
+palette.addEventListener("click", (event) => { if (event.target === palette) palette.close(); });
+
+// The sidebar is icons only on a small window, until the user picks a width.
+function applyRail() {
+  const saved = localStorage.getItem("strand-nav-rail");
+  const rail = saved ? saved === "1" : window.innerWidth < 1100;
+  document.body.classList.toggle("rail", rail);
+  const toggle = document.getElementById("toggle-rail");
+  const label = rail ? "Expand sidebar" : "Collapse sidebar";
+  toggle.title = label + " (Ctrl+B)";
+  toggle.setAttribute("aria-label", label);
+}
+function toggleRail() {
+  localStorage.setItem("strand-nav-rail", document.body.classList.contains("rail") ? "0" : "1");
+  applyRail();
+}
+document.getElementById("toggle-rail").addEventListener("click", toggleRail);
+window.addEventListener("resize", applyRail);
+applyRail();
+
+const splitter = document.getElementById("splitter");
+const panelHeight = () => document.querySelector(".panel").offsetHeight;
+splitter.addEventListener("pointerdown", (event) => {
+  event.preventDefault();
+  splitter.setPointerCapture(event.pointerId);
+  const from = event.clientY;
+  const start = panelHeight();
+  const move = (e) => setPanelHeight(start + from - e.clientY);
+  const stop = () => {
+    splitter.removeEventListener("pointermove", move);
+    splitter.removeEventListener("pointerup", stop);
+    splitter.removeEventListener("pointercancel", stop);
+  };
+  splitter.addEventListener("pointermove", move);
+  splitter.addEventListener("pointerup", stop);
+  splitter.addEventListener("pointercancel", stop);
+});
+splitter.addEventListener("keydown", (event) => {
+  if (event.key !== "ArrowUp" && event.key !== "ArrowDown") return;
+  event.preventDefault();
+  setPanelHeight(panelHeight() + (event.key === "ArrowUp" ? 24 : -24));
+});
+document.getElementById("toggle-panel").addEventListener("click", togglePanel);
+const savedPanel = Number(localStorage.getItem("strand-nav-panel"));
+if (savedPanel > 0) document.getElementById("ide-app").style.setProperty("--panel", `min(${savedPanel}px, 60vh)`);
+
+// The editor handles its own keys first. These cover focus anywhere else.
+document.addEventListener("keydown", (event) => {
+  if (event.defaultPrevented) return;
+  const ctrl = (event.ctrlKey || event.metaKey) && !event.altKey && !event.shiftKey;
+  const key = event.key.toLowerCase();
+  if (ctrl && key === "k") {
+    event.preventDefault();
+    if (palette.open) palette.close();
+    else openPalette();
+    return;
+  }
+  if (palette.open || createDialog.open) return;
+  if (ctrl && key === "b") { event.preventDefault(); toggleRail(); return; }
+  if (state.page !== "ide" || !state.project) return;
+  if (ctrl && key === "j") { event.preventDefault(); togglePanel(); }
+  else if (ctrl && key === "s") { event.preventDefault(); save(); }
+  else if ((ctrl && key === "enter") || event.key === "F5") { event.preventDefault(); run(); }
+});
 document.getElementById("create-form").addEventListener("submit", async (event) => {
   event.preventDefault();
   const name = document.getElementById("new-name").value.trim();
@@ -3181,6 +4008,7 @@ document.getElementById("create-form").addEventListener("submit", async (event) 
   if (!data.ok) { document.getElementById("create-error").textContent = data.message || "Could not create the project"; return; }
   document.getElementById("create-error").textContent = "";
   document.getElementById("new-name").value = "";
+  createDialog.close();
   await refreshProjects();
   await openProject(name);
 });
@@ -3238,10 +4066,11 @@ document.getElementById("new-file-form").addEventListener("submit", async (event
   event.preventDefault();
   if (!state.project) return;
   let name = document.getElementById("new-file-name").value.trim();
+  if (!name) { document.getElementById("tree-error").textContent = "Type a file name first."; return; }
   if (!name.includes(".")) name += ".strand";
   const source = name.endsWith(".snb") ? "%%\nprint(1)\n\n%%\nprint(2)\n" : name.endsWith(".strand") ? "return 0\n" : "";
   const data = await api(`/api/projects/${encodeURIComponent(state.project.name)}/files/${encodeURIComponent(name)}`, {
-    method: "PUT",
+    method: "POST",
     headers: { "Content-Type": "text/plain; charset=utf-8" },
     body: source
   });
@@ -3250,14 +4079,13 @@ document.getElementById("new-file-form").addEventListener("submit", async (event
   document.getElementById("tree-error").textContent = "";
   await openProject(state.project.name, name);
 });
-document.getElementById("remove-file").addEventListener("click", async () => {
+confirmFirst(document.getElementById("remove-file"), "Delete file", () => "Confirm: delete " + state.file.split("/").pop(), async () => {
   if (!state.project) return;
-  if (state.project.files.length <= 1) {
-    document.getElementById("tree-error").textContent = "A project keeps at least one program.";
-    return;
-  }
   const data = await api(`/api/projects/${encodeURIComponent(state.project.name)}/files/${encodeURIComponent(state.file)}`, { method: "DELETE" });
   if (!data.ok) { document.getElementById("tree-error").textContent = data.message || "Could not remove the file"; return; }
+  document.getElementById("tree-error").textContent = "";
+  // openProject saves unsaved edits first, which would write this file back.
+  state.dirty = false;
   const next = state.project.files.find(file => file !== state.file);
   await openProject(state.project.name, next);
 });
@@ -3290,10 +4118,21 @@ input.addEventListener("keydown", (event) => {
 gutter.addEventListener("click", (event) => {
   const line = Number(event.target.dataset.line);
   if (!line) return;
-  state.breakLine = state.breakLine === line ? 0 : line;
+  state.breakLine = breakHere() === line ? 0 : line;
+  state.breakFile = state.file;
   paint();
 });
 document.getElementById("continue").addEventListener("click", resume);
+document.getElementById("stop").addEventListener("click", stopLive);
+document.getElementById("preview-reload").addEventListener("click", reloadPreview);
+document.getElementById("preview-file").addEventListener("change", (event) => previewFile(event.target.value));
+document.getElementById("preview-full").addEventListener("click", () => {
+  setPreviewFull(!document.getElementById("ide-app").classList.contains("panel-full"));
+});
+window.addEventListener("pagehide", () => {
+  if (state.live) navigator.sendBeacon(`/api/projects/${encodeURIComponent(state.live.project)}/stop`);
+});
+clearPreview();
 window.addEventListener("beforeunload", (event) => {
   if (state.dirty) { event.preventDefault(); event.returnValue = ""; }
 });

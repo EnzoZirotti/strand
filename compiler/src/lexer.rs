@@ -251,10 +251,20 @@ impl<'a> Lexer<'a> {
                     }
                 }
                 Some(b'\n') => return Err(self.err(span, "unterminated string")),
-                Some(c) => out.push(c as char),
+                Some(_) => self.push_char(&mut out),
             }
         }
         Ok(self.token(TokenKind::String, span, &out))
+    }
+
+    /// Appends the character whose first byte was just read. A character
+    /// outside ASCII is several bytes, and they belong together.
+    fn push_char(&mut self, out: &mut String) {
+        let start = self.i - 1;
+        while matches!(self.peek(), Some(0x80..=0xBF)) {
+            self.bump();
+        }
+        out.push_str(std::str::from_utf8(&self.src[start..self.i]).unwrap());
     }
 
     fn lex_raw_string(&mut self, span: Span, quote: u8) -> Result<Token> {
@@ -265,7 +275,7 @@ impl<'a> Lexer<'a> {
                 None => return Err(self.err(span, "unterminated string")),
                 Some(c) if c == quote => break,
                 Some(b'\n') => return Err(self.err(span, "unterminated string")),
-                Some(c) => out.push(c as char),
+                Some(_) => self.push_char(&mut out),
             }
         }
         Ok(self.token(TokenKind::String, span, &out))

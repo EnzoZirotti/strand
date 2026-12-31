@@ -1483,7 +1483,7 @@ char *strand_viz_embed_html(const void *p) {
     char *svg = strand_viz_svg(ch);
     VizTheme th = get_theme(ch->dark);
     VBuf b = {0};
-    char hdr[512];
+    char hdr[1024]; /* The markup alone is over 600 bytes. Cut short, it swallows the chart. */
     snprintf(hdr, sizeof(hdr),
         "<div class=\"sv-card\" style=\"background:%s;border:1px solid %s;border-radius:12px;padding:12px;overflow:hidden\">"
         "<div style=\"display:flex;justify-content:flex-end;gap:6px;margin-bottom:4px\">"

@@ -3184,11 +3184,12 @@ fn c_string(value: &str) -> String {
             '\n' => out.push_str("\\n"),
             '\r' => out.push_str("\\r"),
             '\t' => out.push_str("\\t"),
-            '\0' => out.push_str("\\0"),
             c if c.is_ascii() && !c.is_control() => out.push(c),
             c => {
+                // Three octal digits end the escape. \x would swallow a
+                // following a-f or 0-9, and \0 a following digit.
                 for byte in c.to_string().as_bytes() {
-                    out.push_str(&format!("\\x{byte:02x}"));
+                    out.push_str(&format!("\\{byte:03o}"));
                 }
             }
         }

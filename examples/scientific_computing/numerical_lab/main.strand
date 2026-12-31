@@ -62,6 +62,10 @@ nd_ok = (a.shape().eq('3,4')
   and masked.size() == 6
   and near(row_means[0], 1.5, 1e-12)
   and near(col_sums[0], 12.0, 1e-12))
+print('N-D arrays')
+print(format('  shape of (3,4) + (4,)      {}', bc.shape()))
+print(format('  row means                  {}', row_means))
+print(format('  column sums                {}', col_sums))
 print(format('ARRAY_OK={}', nd_ok))
 
 // ------------------------------------------------------------------
@@ -128,6 +132,12 @@ la_ok = (max_abs_diff(check_rhs, rhs) < 1e-11
   and linalg.rank(rect) == 3
   and max_abs_diff(eig_rec, m) < 1e-11
   and near(er[0], 2.0, 1e-9) and near(er[1], 5.0, 1e-9) and near(er[2], 9.0, 1e-9))
+print('')
+print('Linear algebra')
+print(format('  solution of M x = b        {}', sol))
+print(format('  determinant of M           {}', det_m))
+print(format('  eigenvalues of M           {}', ew))
+print(format('  singular values (4x3)      {}', ss))
 print(format('LINALG_OK={}', la_ok))
 
 // ------------------------------------------------------------------
@@ -155,6 +165,10 @@ fft_ok = (peak_bin == 5
   and max_abs_diff(rec, sig) < 1e-11
   and max_abs_diff(p13_rec, p13) < 1e-11
   and conv.size() == 5 and near(conv[2], 2.5, 1e-12))
+print('')
+print('FFT of a 5 Hz + 12 Hz signal')
+print(format('  strongest frequency        {} Hz', peak_bin))
+print(format('  magnitude at 5 and 12 Hz   {} and {}', mag[5], mag[12]))
 print(format('FFT_OK={}', fft_ok))
 
 // ------------------------------------------------------------------
@@ -209,6 +223,12 @@ sci_ok = (near(q_sin, 2.0, 1e-11)
   and near(m_1d, 3.25, 1e-7)
   and near(opt_nm[0], 1.0, 1e-4) and near(opt_nm[1], 1.0, 1e-4)
   and near(opt_bfgs[0], 1.0, 1e-5) and near(opt_bfgs[1], 1.0, 1e-5))
+print('')
+print('Integration, ODEs, and optimization')
+print(format('  integral of sin, 0 to pi   {}', q_sin))
+print(format('  y(4) of dy/dt = -0.5 y     {}  (exact {})', y4_rk45, exact_y4))
+print(format('  root of cos(x) = x         {}', r_dottie))
+print(format('  Rosenbrock minimum (BFGS)  {}, {}', opt_bfgs[0], opt_bfgs[1]))
 print(format('NUMERICS_OK={}', sci_ok))
 
 // ------------------------------------------------------------------
@@ -247,6 +267,12 @@ stats_ok = (near(n_cdf, 0.975, 1e-6)
   and near(pr.num('r'), 1.0, 1e-10)
   and near(sr.num('rho'), 1.0, 1e-10)
   and mw.num('pvalue') < 0.01)
+print('')
+print('Statistics')
+print(format('  97.5% normal quantile      {}', n_ppf))
+print(format('  two-sample t-test p-value  {}', tti.num('pvalue')))
+print(format('  one-way ANOVA F            {}', av.num('statistic')))
+print(format('  Pearson r                  {}', pr.num('r')))
 print(format('STATS_OK={}', stats_ok))
 
 // Clean up sample handles

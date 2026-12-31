@@ -1706,12 +1706,14 @@ int64_t strand_serve(int64_t port, const void *table) {
     if (got < 0) got = 0;
     req[got] = 0;
     int as_json = strstr(req, "json") != NULL;
+    /* A browser saves text/csv to disk. A person who opened the address wants to read it. */
+    int as_page = strstr(req, "text/html") != NULL;
     char *body = as_json ? strand_json_text(table) : strand_csv_text(table);
     const char *payload = body ? body : "";
     char head[256];
     snprintf(head, sizeof(head),
              "HTTP/1.1 200 OK\r\nContent-Type: %s\r\nContent-Length: %zu\r\nConnection: close\r\n\r\n",
-             as_json ? "application/json" : "text/csv", strlen(payload));
+             as_json ? "application/json" : as_page ? "text/plain; charset=utf-8" : "text/csv", strlen(payload));
 #ifdef _WIN32
     send(client, head, (int)strlen(head), 0);
     send(client, payload, (int)strlen(payload), 0);

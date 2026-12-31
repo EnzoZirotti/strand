@@ -201,7 +201,7 @@ server.doc_route('DELETE', '/api/products/<int:id>', 'Delete a product', 'produc
 server.doc_route('POST', '/api/reports/inventory', 'Run async inventory aggregation task', 'reports', False)
 map.free(ps)
 
-if env('STRAND_API_TEST').eq('1') or env('STRAND_NAV').eq('1'):
+if env('STRAND_API_TEST').eq('1'):
   port = server.start(0)
   base = 'http://127.0.0.1:' + to_text(port)
 

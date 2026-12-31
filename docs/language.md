@@ -44,6 +44,8 @@ compiler/target/release/strand-nav.exe
 
 It serves a page on `127.0.0.1` and opens a browser. Projects are folders under `.strand/projects` in the home directory. A project holds `.strand` programs and other source files. Use `import 'helpers'` to share functions and types across `.strand` files.
 
+Ctrl+K opens search, which goes to any project, file, command, template, or section of this guide. Ctrl+B collapses the sidebar and Ctrl+J collapses the output panel. Drag the bar above the output panel to resize it.
+
 Function names are blue, keywords are green, and types are gold. Ctrl+Space completes a function, a method, a keyword, or a name defined with `fn` or `def`. A suggestion also opens while a name is being typed. The selected name, and a function the cursor is on, shows a small card. Scroll inside the card for every way that call can be written, with an example of each.
 
 Clicking a file loads its text and does not run it. Check typechecks a `.strand` buffer. Emit C writes the generated C and CUDA without linking. Build links a native binary. Run builds and executes a `.strand` program, or executes the other source file that is open, with no extra arguments. When the program does not call `print`, Run shows the value named on the last line, so `df = open_file(r'C:\Users\ada\book.xlsx')` opens as a spreadsheet. Check, Emit C, and Build leave that other file alone. A generated `.c` or `.cu` beside a `.strand` program stays out of the file list, and so do CSV, xlsx, and images. A new name with no dot becomes `.strand`. Stdout is the output panel. `print` is what writes a value there. The same five actions exist on the command line through `strandc`.
@@ -52,7 +54,7 @@ A `.snb` file is a Strand notebook, not a `.strand` program. A line that is `%%`
 
 ## Last run
 
-The gauge at the top of the navigator is the program that just finished. It counts that process only.
+The gauge on the output panel is the program that just finished. It counts that process only.
 
 The green arc is that process's share of the CPU cores. 100% means every CPU core was busy for the whole run. One busy core on a 20-core machine is 5%. When a GPU is present, the amber arc is how much of the run its kernels occupied, and 100% there means the GPU was busy the whole run. The number on the gauge is the larger of those two, and the line under it names the other. The line beside the gauge repeats both percents, how many CPU cores that time adds up to, the GPU cores busy, the build time when the run compiled, the wall time, the CPU time, and the exit code. CPU time is the sum across cores, so it grows when more than one core worked. A program that finishes in a few milliseconds can sit near 0%, because the operating system records CPU time in steps of about 16 ms. The same gauge is used for a `.strand` file and a notebook.
 
@@ -523,7 +525,7 @@ Open once into a variable. Filter, rename, and fill on that variable. `join` whe
 
 ### A long numeric scan
 
-A scan of a numeric array belongs in `data.float` and `parallel for` on the Systems tab. The IDE stops a run at 20 seconds. A project can set `"timeout"` in `project.json`, in seconds, from 1 to 3600. A longer job is the built executable from the command line. The gauge shows the machine's core count before the first run.
+A scan of a numeric array belongs in `data.float` and `parallel for` on the Systems tab. The IDE stops a run at 20 seconds. A project can set `"timeout"` in `project.json`, in seconds, from 1 to 3600. A web app has no limit there: it runs until Stop. A longer job is the built executable from the command line. The gauge shows the machine's core count before the first run.
 
 ### One record per output
 
@@ -546,7 +548,7 @@ Four programs read a saved public file and run the same kind of pairwise scan lo
 - `examples/stars.strand` reads `stars.csv`, 2048 HYG stars as unit vectors, and counts pairs inside half a degree.
 - `examples/quakes.strand` reads `quakes.csv`, a USGS month of magnitude 2.5 and above, and counts events inside 25 km.
 
-The files live in `test files/`. A project run looks for the same file name beside the program. Each one finishes inside the 20 second stop.
+The files live in `test files/`. A project run looks for the same file name beside the program, and the Navigator copies it there for these templates. Each one finishes inside the 20 second stop.
 
 ### A live feed
 
@@ -554,7 +556,7 @@ The files live in `test files/`. A project run looks for the same file name besi
 
 ### APIs and sockets
 
-`examples/json_api.strand` reads two USGS addresses and pulls fields with `json_get`. The count is magnitude 2.5 and above on 2026-12-01, which stays 75, and the place is event `us6000ufka`. `examples/post_api.strand` POSTs JSON and an `Authorization` header to `https://httpbin.org/post`, which echoes them. `examples/tcp.strand` opens a socket to `example.com` port 80 and prints the status line. `examples/serve.strand` answers one request on `127.0.0.1:8080` as CSV, or as JSON when the request text contains `json`. Run waits for that request. The projects are `json-api`, `post-api`, `tcp`, and `serve`. Set `STRAND_JSON` or `STRAND_POST` to any value to read the saved file instead of the network.
+`examples/json_api.strand` reads two USGS addresses and pulls fields with `json_get`. The count is magnitude 2.5 and above on 2026-12-01, which stays 75, and the place is event `us6000ufka`. `examples/post_api.strand` POSTs JSON and an `Authorization` header to `https://httpbin.org/post`, which echoes them. `examples/tcp.strand` opens a socket to `example.com` port 80 and prints the status line. `examples/serve.strand` answers one request on `127.0.0.1:8080`, or on the port in `PORT`, as CSV, or as JSON when the request text contains `json`. A browser gets the CSV as plain text, so it shows it instead of saving it. In the IDE, the Preview tab makes that request. The projects are `json-api`, `post-api`, `tcp`, and `serve`. Set `STRAND_JSON` or `STRAND_POST` to any value to read the saved file instead of the network.
 
 ## Models
 
@@ -992,6 +994,8 @@ server.free()
 | `server.secret(key)` / `server.set(k, v)` / `server.attach_db(conn)` | Configures HMAC session secret, app config, and thread-safe SQL DB. |
 | `server.listen(port)` / `listen_host(host, port)` / `start(port)` / `stop()` | Blocking or background HTTP/1.1 server lifecycle (`start(0)` picks an ephemeral port). |
 | `server.dispatch(method, target, headers, body)` | In-process test client returning a response `map`. |
+
+In the Navigator, Run keeps a program that listens on a port running and shows it in the Preview tab, until Stop. The Navigator sets `PORT` to a free port and `STRAND_PREVIEW` to `1`. Read `PORT` so two apps never want the same one. If the program prints an address with a path, such as `/docs`, the preview opens that page. A page sent with `X-Frame-Options: DENY` cannot be shown there, and Open in browser still works.
 
 Context methods on `c: web`: `c.method()`, `c.path()`, `c.param(k)`, `c.query(k)`, `c.query_or(k, def)`, `c.header(k)`, `c.form(k)`, `c.body()`, `c.json_body()`, `c.json_list()`, `c.cookie(k)`, `c.session_get(k)`, `c.session_set(k, v)`, `c.session_clear()`, `c.local_set(k, v)`, `c.local_get(k)`, `c.config(k)`, `c.db()`, `c.status(code)`, `c.set_header(k, v)`, `c.set_cookie(k, v)`, `c.clear_cookie(k)`, `c.text(s)`, `c.html(s)`, `c.json(v)`, `c.json_table(tbl)`, `c.json_row(tbl, i)`, `c.json_error(code, msg)`, `c.redirect(url)`, `c.send_file(path)`, `c.send_chart_png(ch)`, `c.render(name, map)`, `c.abort(code, msg)`.
 
